@@ -1,0 +1,51 @@
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm 16mm 18mm;
+  }
+
+  :root {
+    color-scheme: light !important;
+    --bg-canvas: #ffffff !important;
+    --bg-elevated: #f6f6f8 !important;
+    --bg-card: #ffffff !important;
+    --text-primary: #111111 !important;
+    --text-secondary: #4a4a4f !important;
+    --text-tertiary: #6e6e73 !important;
+    --accent: #0055b3 !important;
+    --border-hairline: rgba(0, 0, 0, 0.14) !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+    font-size: 10.5pt;
+  }
+
+  .site-header,
+  .report-toolbar,
+  .specimen-banner,
+  .site-footer,
+  dialog {
+    display: none !important;
+  }
+
+  .report-shell {
+    padding: 0 !important;
+    gap: 1.5rem !important;
+  }
+
+  .diagram-card,
+  .comparison-card,
+  .insight-card,
+  .quote-card,
+  .accordion-item {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .accordion-item::details-content {
+    block-size: auto !important;
+    content-visibility: visible !important;
+  }
+}

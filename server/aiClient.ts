@@ -1,0 +1,331 @@
+import { GoogleGenAI } from '@google/genai';
+import type { HealthResponse } from '../shared/types';
+import { hasAuthAccount } from './auth';
+import { deleteServerSetting, getServerSetting, setServerSetting } from './db';
+import { isProductionEnvironment, sanitizeSensitiveText } from './security/core';
+import { getTelegramToken } from './telegramBot';
+
+export class AiServiceError extends Error {
+  code: string;
+  hint: string;
+  statusCode: number;
+
+  constructor(code: string, message: string, hint: string, statusCode = 502) {
+    super(message);
+    this.name = 'AiServiceError';
+    this.code = code;
+    this.hint = hint;
+    this.statusCode = statusCode;
+  }
+}
+
+export interface ResolvedAiConfig {
+  provider: 'gemini' | 'openai_compatible';
+  apiKey: string;
+  baseUrl?: string;
+  model: string;
+}
+
+const KEYS = {
+  provider: 'ai_provider',
+  apiKey: 'ai_api_key',
+  baseUrl: 'ai_base_url',
+  model: 'ai_model',
+};
+
+export function saveServerAiSettings(input: {
+  provider: 'gemini' | 'openai_compatible';
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+}): void {
+  setServerSetting(KEYS.provider, input.provider);
+  if (input.apiKey !== undefined) {
+    const trimmed = input.apiKey.trim();
+    if (trimmed) {
+      setServerSetting(KEYS.apiKey, trimmed);
+    } else if (input.provider === 'gemini') {
+      deleteServerSetting(KEYS.apiKey);
+    }
+  }
+  if (input.baseUrl !== undefined) {
+    const trimmedUrl = input.baseUrl.trim();
+    if (trimmedUrl) setServerSetting(KEYS.baseUrl, trimmedUrl);
+    else deleteServerSetting(KEYS.baseUrl);
+  }
+  if (input.model !== undefined) {
+    const trimmedModel = input.model.trim();
+    if (trimmedModel) setServerSetting(KEYS.model, trimmedModel);
+    else deleteServerSetting(KEYS.model);
+  }
+}
+
+export function clearServerAiSettings(): void {
+  deleteServerSetting(KEYS.provider);
+  deleteServerSetting(KEYS.apiKey);
+  deleteServerSetting(KEYS.baseUrl);
+  deleteServerSetting(KEYS.model);
+}
+
+export function resolveAiConfig(): ResolvedAiConfig | null {
+  // 1. Server environment variables (preferred production configuration)
+  const envGemini = process.env.GEMINI_API_KEY?.trim();
+  const envOpenAi = process.env.OPENAI_API_KEY?.trim();
+  const envBaseUrl = process.env.AI_BASE_URL?.trim();
+  const envModel = process.env.AI_MODEL?.trim();
+
+  // 2. Server-only SQLite settings (never exposed to browser)
+  const dbProvider = getServerSetting(KEYS.provider) as 'gemini' | 'openai_compatible' | null;
+  const dbKey = getServerSetting(KEYS.apiKey)?.trim() || '';
+  const dbBaseUrl = getServerSetting(KEYS.baseUrl)?.trim() || '';
+  const dbModel = getServerSetting(KEYS.model)?.trim() || '';
+
+  if (dbProvider === 'openai_compatible' && (dbKey || dbBaseUrl)) {
+    return {
+      provider: 'openai_compatible',
+      apiKey: dbKey,
+      baseUrl: dbBaseUrl || envBaseUrl || 'https://api.openai.com/v1',
+      model: dbModel || envModel || 'gpt-4o-mini',
+    };
+  }
+
+  if (dbProvider === 'gemini' && (dbKey || envGemini)) {
+    return {
+      provider: 'gemini',
+      apiKey: dbKey || envGemini || '',
+      model: dbModel || envModel || 'gemini-helium',
+    };
+  }
+
+  if (envGemini) {
+    return {
+      provider: 'gemini',
+      apiKey: envGemini,
+      model: dbModel || envModel || 'gemini-helium',
+    };
+  }
+
+  if (envOpenAi || envBaseUrl) {
+    return {
+      provider: 'openai_compatible',
+      apiKey: envOpenAi || '',
+      baseUrl: envBaseUrl || 'https://api.openai.com/v1',
+      model: dbModel || envModel || 'gpt-4o-mini',
+    };
+  }
+
+  return null;
+}
+
+export function getHealthStatus(): HealthResponse {
+  const resolved = resolveAiConfig();
+  return {
+    configured: Boolean(resolved),
+    provider: resolved ? resolved.provider : 'none',
+    model: resolved ? resolved.model : null,
+    storageReady: true,
+    encryptionEnabled: true,
+    pushSupported: true,
+    telegramConfigured: Boolean(getTelegramToken()),
+    minorsCareEnabled: process.env.CARE_MINORS_ENABLED === 'true',
+    singleUserDemoMode: !hasAuthAccount() && !isProductionEnvironment(),
+    schemaVersion: 'phaseA_v5',
+  };
+}
+
+function stripJsonFences(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('```')) {
+    return trimmed
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+  }
+  return trimmed;
+}
+
+export async function generateStructuredJson<T>(params: {
+  config: ResolvedAiConfig;
+  systemInstruction: string;
+  userPrompt: string;
+  jsonSchema: Record<string, unknown>;
+  timeoutMs?: number;
+}): Promise<T> {
+  const { config, systemInstruction, userPrompt, jsonSchema, timeoutMs = 60000 } = params;
+
+  if (config.provider === 'gemini') {
+    if (!config.apiKey) {
+      throw new AiServiceError(
+        'AI_NOT_CONFIGURED',
+        'Серверный ключ Gemini API не настроен.',
+        'Задайте GEMINI_API_KEY в файле .env на сервере или сохраните ключ в серверных настройках ИИ.',
+        401
+      );
+    }
+
+    try {
+      const client = new GoogleGenAI({ apiKey: config.apiKey });
+      const interaction = await client.interactions.create(
+        {
+          model: config.model || 'gemini-helium',
+          system_instruction: systemInstruction,
+          input: userPrompt,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: jsonSchema,
+          },
+        },
+        { timeout: timeoutMs }
+      );
+
+      const text = interaction.output_text;
+      if (!text || !text.trim()) {
+        throw new AiServiceError(
+          'AI_EMPTY_RESPONSE',
+          'Модель вернула пустой ответ без содержимого.',
+          'Повторите запрос или выберите другую модель в серверных настройках.',
+          502
+        );
+      }
+
+      try {
+        return JSON.parse(stripJsonFences(text)) as T;
+      } catch {
+        throw new AiServiceError(
+          'AI_INVALID_JSON',
+          'Ответ ИИ не соответствует ожидаемой структуре JSON.',
+          'Повторите операцию или переключитесь на модель с поддержкой structured output.',
+          502
+        );
+      }
+    } catch (err) {
+      if (err instanceof AiServiceError) throw err;
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const status = (err as { status?: number })?.status;
+
+      if (status === 401 || status === 403 || /API_KEY_INVALID|unauthorized|forbidden/i.test(rawMessage)) {
+        throw new AiServiceError(
+          'AI_AUTH_ERROR',
+          'Ключ доступа к Gemini API отклонён или недействителен.',
+          'Проверьте GEMINI_API_KEY в конфигурации сервера.',
+          401
+        );
+      }
+      if (status === 429 || /rate limit|quota/i.test(rawMessage)) {
+        throw new AiServiceError(
+          'AI_RATE_LIMIT',
+          'Превышен лимит запросов к Gemini API.',
+          'Подождите несколько секунд и повторите попытку.',
+          429
+        );
+      }
+      if (/timeout|aborted|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|fetch failed/i.test(rawMessage)) {
+        throw new AiServiceError(
+          'AI_UNREACHABLE',
+          'Сервер Gemini API недоступен.',
+          'Проверьте сетевое соединение сервера и повторите запрос.',
+          504
+        );
+      }
+      throw new AiServiceError(
+        'AI_PROVIDER_ERROR',
+        `Ошибка внешнего ИИ-сервиса: ${sanitizeSensitiveText(rawMessage).slice(0, 180)}`,
+        'Проверьте параметры модели и повторите запрос.',
+        502
+      );
+    }
+  }
+
+  const baseUrl = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const endpoint = `${baseUrl}/chat/completions`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (config.apiKey) {
+    headers.Authorization = `Bearer ${config.apiKey}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+      body: JSON.stringify({
+        model: config.model,
+        temperature: 0.25,
+        response_format: { type: 'json_object' },
+        messages: [
+          {
+            role: 'system',
+            content: `${systemInstruction}\n\nВерни строго валидный JSON без markdown-блоков, соответствующий схеме:\n${JSON.stringify(jsonSchema)}`,
+          },
+          {
+            role: 'user',
+            content: userPrompt,
+          },
+        ],
+      }),
+    });
+  } catch (err) {
+    const msg = sanitizeSensitiveText(err instanceof Error ? err.message : String(err));
+    throw new AiServiceError(
+      'AI_UNREACHABLE',
+      'Не удалось подключиться к серверу ИИ-модели.',
+      `Убедитесь, что локальный или удалённый сервер модели доступен (${msg.slice(0, 120)}).`,
+      504
+    );
+  }
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    if (response.status === 401 || response.status === 403) {
+      throw new AiServiceError(
+        'AI_AUTH_ERROR',
+        'Ошибка авторизации в API модели.',
+        'Проверьте ключ в серверной конфигурации.',
+        401
+      );
+    }
+    if (response.status === 429) {
+      throw new AiServiceError(
+        'AI_RATE_LIMIT',
+        'Превышен лимит запросов у провайдера ИИ.',
+        'Повторите запрос немного позже.',
+        429
+      );
+    }
+    throw new AiServiceError(
+      'AI_PROVIDER_ERROR',
+      `API вернул HTTP ${response.status}${errText ? `: ${errText.slice(0, 160)}` : '.'}`,
+      'Проверьте имя модели и адрес конечной точки.',
+      502
+    );
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string | null } }>;
+  };
+  const content = payload.choices?.[0]?.message?.content;
+  if (!content || !content.trim()) {
+    throw new AiServiceError(
+      'AI_EMPTY_RESPONSE',
+      'Модель вернула пустой ответ.',
+      'Повторите запрос.',
+      502
+    );
+  }
+
+  try {
+    return JSON.parse(stripJsonFences(content)) as T;
+  } catch {
+    throw new AiServiceError(
+      'AI_INVALID_JSON',
+      'Не удалось разобрать JSON-структуру ответа модели.',
+      'Повторите запрос или выберите модель с поддержкой JSON.',
+      502
+    );
+  }
+}

@@ -1,0 +1,1105 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type {
+  AccountRole,
+  AnswerEntry,
+  AssistantTopic,
+  CalendarEventItem,
+  CareStaffRole,
+  FearEntry,
+  HabitAnswer,
+  HabitCategory,
+  HabitCravingLog,
+  PersonalGoal,
+  ProfileMode,
+  StateCheckin,
+  UserProfile,
+} from '../shared/types';
+import {
+  AiServiceError,
+  clearServerAiSettings,
+  generateStructuredJson,
+  getHealthStatus,
+  resolveAiConfig,
+  saveServerAiSettings,
+} from './aiClient';
+import {
+  decomposeGoalWithAi,
+  evaluateAdaptiveProbe,
+  generateAssistantReply,
+  generateHabitPlanWithAi,
+  generatePeriodReviewWithAi,
+  runFullReportPipeline,
+  supportMissedTaskWithAi,
+} from './aiServices';
+import {
+  AuthError,
+  bindProfileToAccount,
+  disableAuthAccount,
+  hasAuthAccount,
+  listAuthAccounts,
+  loginAccount,
+  logoutSession,
+  registerAccount,
+  setAutoLockMinutes,
+  validateAndTouchSession,
+} from './auth';
+import {
+  addCareHelpRequest,
+  addClinicalAlert,
+  appendMessage,
+  createConversation,
+  createProfile,
+  db,
+  deleteAnswer,
+  deleteCalendarEvent,
+  deleteCheckin,
+  deleteConversation,
+  deleteGoal,
+  deleteHabitCraving,
+  deletePushSubscription,
+  exportProfileData,
+  getConsent,
+  getReminderSettings,
+  listAnswers,
+  listAuditLogs,
+  listCalendarEvents,
+  listCareHelpRequests,
+  listCheckins,
+  listClinicalAlerts,
+  listConversations,
+  listFears,
+  listGoals,
+  listHabitAnswers,
+  listHabitCravings,
+  listHabitPlans,
+  listMessages,
+  listPeriodReviews,
+  listProfiles,
+  listReports,
+  logAudit,
+  saveCheckin,
+  saveFears,
+  saveHabitCraving,
+  savePeriodReview,
+  savePushSubscription,
+  saveReminderSettings,
+  setConsent,
+  updateProfilePreferences,
+  upsertAnswer,
+  upsertCalendarEvent,
+  upsertGoal,
+  upsertHabitAnswer,
+  wipeProfileData,
+} from './db';
+import { buildCalendarIcs } from './ics';
+import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler } from './pushService';
+import { assertCareAccess, findActiveCareDelegation, validateBridgeDirection } from './security/core';
+import {
+  detectAbuseOrImmediateThreat,
+  detectAnswerCrisis,
+  detectCheckinCrisis,
+  detectHabitMedicalEmergency,
+} from './safety';
+import {
+  createTelegramLinkCode,
+  getTelegramLinkStatus,
+  startTelegramBotPolling,
+  unlinkTelegramProfile,
+  verifyAndSaveTelegramToken,
+} from './telegramBot';
+import {
+  authorizeAndResolveProfile,
+  createRateLimiter,
+  getAuthToken,
+  isMinorsCareFlagEnabled,
+  isProfileAccessPermitted,
+  requireAuthIfEnabled,
+  resolveProfile,
+  sendError,
+} from './middleware';
+import { migrateUpPhaseA } from './migrations/phaseA';
+import { governanceRouter } from './modules/governance';
+import { initSchemaV4 } from './modules/schemaV4';
+import { lifeRouter, mindRouter, skillsRouter, studioRouter, wearRouter } from './modules/mindLifeSkills';
+import { deleteProfileVoiceFiles, voiceRouter } from './modules/voice';
+import { bridgeRouter, relationshipsRouter } from './modules/relationshipsBridge';
+import { careExtendedRouter } from './modules/careEnhanced';
+
+initSchemaV4();
+migrateUpPhaseA(db);
+
+if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
+  try {
+    process.loadEnvFile?.();
+  } catch {
+    // Ignore optional .env load failure
+  }
+}
+
+const app = express();
+app.use(express.json({ limit: '12mb' }));
+
+// Security Headers + CORS for Capacitor Android WebView & local development
+app.use((req, res, next) => {
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  );
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  const origin = req.headers.origin;
+  if (origin && (origin.startsWith('http://127.0.0.1') || origin.startsWith('http://localhost') || origin.startsWith('capacitor://'))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-profile-id, x-auth-token');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
+const authRateLimit = createRateLimiter(40, 60_000, 'auth');
+const aiRateLimit = createRateLimiter(90, 60_000, 'ai');
+
+app.use(requireAuthIfEnabled);
+app.use(authorizeAndResolveProfile);
+app.use('/api', governanceRouter);
+
+app.use('/api/mind', mindRouter);
+app.use('/api/assessment-studio', studioRouter);
+app.use('/api/life', lifeRouter);
+app.use('/api/skills', skillsRouter);
+app.use('/api/wear', wearRouter);
+app.use('/api/voice', voiceRouter);
+app.use('/api/relationships', relationshipsRouter);
+app.use('/api/bridge', bridgeRouter);
+app.use('/api/care', careExtendedRouter);
+
+// Health & Auth
+app.get('/api/health', (_req, res) => {
+  res.json(getHealthStatus());
+});
+
+app.get('/api/auth/status', (req, res) => {
+  res.json(validateAndTouchSession(getAuthToken(req)));
+});
+
+app.post('/api/auth/register', authRateLimit, (req, res) => {
+  const { username, password, autoLockMinutes, displayName, accountRole, profileMode, careRole, bindProfileIds } = (req.body || {}) as {
+    username?: string;
+    password?: string;
+    autoLockMinutes?: number;
+    displayName?: string;
+    accountRole?: AccountRole;
+    profileMode?: ProfileMode;
+    careRole?: CareStaffRole;
+    bindProfileIds?: string[];
+  };
+  if (!username?.trim() || !password || password.length < 6) {
+    res.status(400).json({ code: 'INVALID_CREDENTIALS', message: 'Укажите логин и пароль длиной не менее 6 символов.' });
+    return;
+  }
+  try {
+    const out = registerAccount(username, password, autoLockMinutes || 30, {
+      displayName,
+      accountRole,
+      profileMode,
+      careRole,
+      bindProfileIds,
+      actorToken: getAuthToken(req),
+    });
+    res.json(out);
+  } catch (err) {
+    sendError(res, err, 'Ошибка регистрации аккаунта.');
+  }
+});
+
+app.get('/api/auth/accounts', (req, res) => {
+  const st = validateAndTouchSession(getAuthToken(req));
+  if (hasAuthAccount() && (!st.authenticated || (st.accountRole !== 'owner' && st.accountRole !== 'care_admin'))) {
+    res.status(403).json({ code: 'ADMIN_ONLY', message: 'Список учётных записей доступен только владельцу/администратору.' });
+    return;
+  }
+  res.json(listAuthAccounts());
+});
+
+app.post('/api/auth/login', authRateLimit, (req, res) => {
+  const { username, password } = (req.body || {}) as { username?: string; password?: string };
+  if (!username || !password) {
+    res.status(400).json({ code: 'MISSING_FIELDS', message: 'Введите имя пользователя и пароль.' });
+    return;
+  }
+  const out = loginAccount(username, password);
+  if (!out) {
+    res.status(401).json({ code: 'BAD_CREDENTIALS', message: 'Неверное имя пользователя или пароль.' });
+    return;
+  }
+  res.json(out);
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  logoutSession(getAuthToken(req));
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/disable', (req, res) => {
+  try {
+    disableAuthAccount(getAuthToken(req));
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отключить вход по паролю.');
+  }
+});
+
+app.patch('/api/auth/auto-lock', (req, res) => {
+  const st = validateAndTouchSession(getAuthToken(req));
+  if (hasAuthAccount() && !st.authenticated) {
+    res.status(401).json({ code: 'AUTH_REQUIRED', message: 'Требуется авторизация.' });
+    return;
+  }
+  const { minutes } = (req.body || {}) as { minutes?: number };
+  if (typeof minutes === 'number') {
+    setAutoLockMinutes(minutes, st.accountId);
+  }
+  res.json(validateAndTouchSession(getAuthToken(req)));
+});
+
+// Server-side AI settings
+app.post('/api/settings/server-ai', (req, res) => {
+  const st = validateAndTouchSession(getAuthToken(req));
+  if (hasAuthAccount() && st.accountRole !== 'owner' && st.accountRole !== 'care_admin') {
+    res.status(403).json({ code: 'OWNER_OR_ADMIN_REQUIRED', message: 'Изменение серверных ключей ИИ доступно только владельцу или администратору.' });
+    return;
+  }
+  const { provider, apiKey, baseUrl, model, clear } = (req.body || {}) as {
+    provider?: 'gemini' | 'openai_compatible';
+    apiKey?: string;
+    baseUrl?: string;
+    model?: string;
+    clear?: boolean;
+  };
+  if (clear) {
+    clearServerAiSettings();
+    res.json(getHealthStatus());
+    return;
+  }
+  if (provider !== 'gemini' && provider !== 'openai_compatible') {
+    res.status(400).json({ code: 'INVALID_PROVIDER', message: 'Неизвестный тип провайдера.' });
+    return;
+  }
+  saveServerAiSettings({ provider, apiKey, baseUrl, model });
+  res.json(getHealthStatus());
+});
+
+app.post('/api/ai/test', aiRateLimit, async (_req, res) => {
+  const resolved = resolveAiConfig();
+  if (!resolved) {
+    res.status(401).json({
+      ok: false,
+      code: 'AI_NOT_CONFIGURED',
+      message: 'Серверный ключ или адрес ИИ-модели не настроены.',
+      hint: 'Задайте GEMINI_API_KEY в .env или сохраните параметры в серверной конфигурации.',
+    });
+    return;
+  }
+  try {
+    const ping = await generateStructuredJson<{ status: string }>({
+      config: resolved,
+      systemInstruction: 'Верни JSON {"status":"ok"}.',
+      userPrompt: 'Проверка связи с моделью.',
+      jsonSchema: { type: 'object', required: ['status'], properties: { status: { type: 'string' } } },
+      timeoutMs: 15000,
+    });
+    res.json({ ok: true, provider: resolved.provider, model: resolved.model, status: ping.status });
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      res.status(err.statusCode).json({ ok: false, code: err.code, message: err.message, hint: err.hint });
+      return;
+    }
+    res.status(502).json({ ok: false, code: 'TEST_FAILED', message: 'Не удалось подключиться к модели.' });
+  }
+});
+
+// Profiles (PERSONAL MODE vs CARE MODE)
+app.get('/api/profiles', (req, res) => {
+  const auth = validateAndTouchSession(getAuthToken(req));
+  const mode = req.query.mode as ProfileMode | undefined;
+  const minorsAllowed = isMinorsCareFlagEnabled();
+  const list = listProfiles(mode).filter((p) => {
+    if (!minorsAllowed && p.mode === 'care' && p.ageGroup !== 'adult') return false;
+    return isProfileAccessPermitted(auth, p);
+  });
+  res.json(list);
+});
+
+app.post('/api/profiles', (req, res) => {
+  const auth = validateAndTouchSession(getAuthToken(req));
+  const { displayName, mode, ageGroup, careRole, guardianConsent, institutionApproved, isFictionalTest } =
+    (req.body || {}) as {
+      displayName?: string;
+      mode?: ProfileMode;
+      ageGroup?: UserProfile['ageGroup'];
+      careRole?: CareStaffRole;
+      guardianConsent?: boolean;
+      institutionApproved?: boolean;
+      isFictionalTest?: boolean;
+    };
+  if (!displayName?.trim()) {
+    res.status(400).json({ code: 'INVALID_NAME', message: 'Укажите название профиля.' });
+    return;
+  }
+  const targetMode: ProfileMode = mode === 'care' ? 'care' : 'personal';
+  const targetAge: UserProfile['ageGroup'] = ageGroup === 'child' || ageGroup === 'teen' ? ageGroup : 'adult';
+  if (targetAge !== 'adult' && !isMinorsCareFlagEnabled()) {
+    res.status(403).json({
+      code: 'MINORS_CARE_DISABLED',
+      message: 'Профили несовершеннолетних отключены флагом CARE_MINORS_ENABLED=false до отдельной экспертной и правовой проработки.',
+    });
+    return;
+  }
+  if (auth.hasAccount && auth.accountRole === 'member' && targetMode === 'care') {
+    res.status(403).json({
+      code: 'CARE_ROLE_REQUIRED',
+      message: 'Создание профилей CARE MODE недоступно для обычной учётной записи участника.',
+    });
+    return;
+  }
+  const created = createProfile({
+    displayName,
+    mode: targetMode,
+    ageGroup: targetAge,
+    careRole,
+    guardianConsent,
+    institutionApproved,
+    isFictionalTest,
+  });
+  if (auth.hasAccount && auth.accountId && !(auth.accountRole === 'care_admin' && created.mode === 'care')) {
+    bindProfileToAccount(auth.accountId, created.id);
+  }
+  res.status(201).json(created);
+});
+
+app.patch('/api/profiles/:id', (req, res) => {
+  const auth = validateAndTouchSession(getAuthToken(req));
+  const target = listProfiles().find((p) => p.id === req.params.id);
+  if (!target) {
+    res.status(404).json({ code: 'PROFILE_NOT_FOUND', message: 'Профиль не найден.' });
+    return;
+  }
+  if (!isProfileAccessPermitted(auth, target)) {
+    res.status(403).json({ code: 'PROFILE_FORBIDDEN', message: 'Нет прав на изменение чужого профиля.' });
+    return;
+  }
+  const body = (req.body || {}) as Partial<UserProfile>;
+  if (
+    auth.hasAccount &&
+    (body.careRole !== undefined || body.guardianConsent !== undefined || body.institutionApproved !== undefined) &&
+    auth.accountRole !== 'owner' &&
+    auth.accountRole !== 'care_admin'
+  ) {
+    res.status(403).json({
+      code: 'ROLE_ESCALATION_FORBIDDEN',
+      message: 'Изменение ролей CARE и институциональных допусков требует прав owner или care_admin.',
+    });
+    return;
+  }
+  const updated = updateProfilePreferences(req.params.id, body);
+  if (!updated) {
+    res.status(404).json({ code: 'NOT_FOUND', message: 'Профиль не найден.' });
+    return;
+  }
+  res.json(updated);
+});
+
+// Consent
+app.get('/api/consent', (req, res) => {
+  res.json(getConsent(resolveProfile(req).id));
+});
+
+app.post('/api/consent', (req, res) => {
+  const { granted } = (req.body || {}) as { granted?: boolean };
+  res.json(setConsent(resolveProfile(req).id, Boolean(granted)));
+});
+
+// Assessment & Fears
+app.get('/api/answers', (req, res) => {
+  res.json(listAnswers(resolveProfile(req).id));
+});
+
+app.post('/api/answers', (req, res) => {
+  const profile = resolveProfile(req);
+  const body = (req.body || {}) as Partial<AnswerEntry>;
+  if (!body.questionId || !body.domainId || !body.questionPrompt) {
+    res.status(400).json({ code: 'INVALID_ANSWER', message: 'Некорректные поля ответа.' });
+    return;
+  }
+  const saved = upsertAnswer({
+    profileId: profile.id,
+    questionId: body.questionId,
+    domainId: body.domainId,
+    topicTag: body.topicTag || '',
+    questionPrompt: body.questionPrompt,
+    temporalContext: body.temporalContext || '',
+    kind: body.kind || 'choice',
+    choiceId: body.choiceId,
+    choiceLabel: body.choiceLabel,
+    weight: body.weight,
+    textValue: body.textValue,
+    rationale: body.rationale,
+    parentQuestionId: body.parentQuestionId,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const crisisTriggered = detectAnswerCrisis(saved);
+  const abuseThreat = saved.textValue ? detectAbuseOrImmediateThreat(saved.textValue) : false;
+
+  if ((crisisTriggered || abuseThreat) && profile.mode === 'care') {
+    addClinicalAlert(
+      profile.id,
+      `CARE MODE · ${saved.questionId}`,
+      abuseThreat
+        ? 'Зафиксирован возможный сигнал угрозы безопасности/насилия. Направлено только доверенному специалисту учреждения.'
+        : `Критический сигнал безопасности в вопросе: «${saved.questionPrompt}».`
+    );
+  }
+
+  res.json({ answer: saved, crisisTriggered: crisisTriggered || abuseThreat, abuseThreat });
+});
+
+app.delete('/api/answers/:questionId', (req, res) => {
+  const profile = resolveProfile(req);
+  deleteAnswer(profile.id, req.params.questionId);
+  logAudit(profile.id, 'web', 'ANSWER_DELETED', `Удалён ответ ${req.params.questionId}`);
+  res.json({ ok: true });
+});
+
+app.get('/api/fears', (req, res) => {
+  res.json(listFears(resolveProfile(req).id));
+});
+
+app.put('/api/fears', (req, res) => {
+  const { fears } = (req.body || {}) as { fears?: FearEntry[] };
+  res.json(saveFears(resolveProfile(req).id, Array.isArray(fears) ? fears : []));
+});
+
+// Habits & Addictions Module
+app.get('/api/habits/answers', (req, res) => {
+  res.json(listHabitAnswers(resolveProfile(req).id));
+});
+
+app.post('/api/habits/answers', (req, res) => {
+  const profile = resolveProfile(req);
+  const body = (req.body || {}) as Partial<HabitAnswer>;
+  if (!body.questionId || !body.category || !body.prompt) {
+    res.status(400).json({ code: 'INVALID_HABIT_ANSWER', message: 'Некорректные данные ответа.' });
+    return;
+  }
+  const saved = upsertHabitAnswer(profile.id, {
+    questionId: body.questionId,
+    category: body.category,
+    prompt: body.prompt,
+    choiceId: body.choiceId,
+    choiceLabel: body.choiceLabel,
+    weight: body.weight,
+    textValue: body.textValue,
+    updatedAt: new Date().toISOString(),
+  });
+  const medicalWarning = detectHabitMedicalEmergency(saved);
+  res.json({ answer: saved, medicalWarning });
+});
+
+app.get('/api/habits/cravings', (req, res) => {
+  res.json(listHabitCravings(resolveProfile(req).id));
+});
+
+app.post('/api/habits/cravings', (req, res) => {
+  const profile = resolveProfile(req);
+  const body = (req.body || {}) as Partial<HabitCravingLog>;
+  const now = new Date().toISOString();
+  const saved = saveHabitCraving({
+    id: body.id || `crv_${Date.now()}`,
+    profileId: profile.id,
+    category: (body.category || 'nicotine') as Exclude<HabitCategory, 'reasons'>,
+    date: body.date || now.slice(0, 10),
+    substanceOrBehavior: body.substanceOrBehavior || 'Никотин',
+    trigger: body.trigger || '',
+    intensity: body.intensity || 3,
+    outcome: body.outcome || 'resisted',
+    alternativeUsed: body.alternativeUsed || '',
+    reflection: body.reflection || '',
+    createdAt: body.createdAt || now,
+  });
+  res.json(saved);
+});
+
+app.delete('/api/habits/cravings/:id', (req, res) => {
+  deleteHabitCraving(resolveProfile(req).id, req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/api/habits/plans', (req, res) => {
+  res.json(listHabitPlans(resolveProfile(req).id));
+});
+
+app.post('/api/habits/plans/generate', async (req, res) => {
+  const profile = resolveProfile(req);
+  const { category } = (req.body || {}) as { category?: Exclude<HabitCategory, 'reasons'> };
+  try {
+    const plan = await generateHabitPlanWithAi({
+      profile,
+      category: category || 'nicotine',
+    });
+    res.json(plan);
+  } catch (err) {
+    sendError(res, err, 'Не удалось сформировать план работы с привычкой.');
+  }
+});
+
+// Adaptive AI Probing
+app.post('/api/interview/probe', async (req, res) => {
+  const profile = resolveProfile(req);
+  const { latestAnswer, alreadyAskedPrompts } = (req.body || {}) as {
+    latestAnswer?: AnswerEntry;
+    alreadyAskedPrompts?: string[];
+  };
+  if (!latestAnswer) {
+    res.status(400).json({ code: 'MISSING_ANSWER', message: 'Не передан ответ для оценки.' });
+    return;
+  }
+  try {
+    const out = await evaluateAdaptiveProbe({
+      profile,
+      latestAnswer,
+      alreadyAskedPrompts: Array.isArray(alreadyAskedPrompts) ? alreadyAskedPrompts : [],
+    });
+    res.json(out);
+  } catch (err) {
+    sendError(res, err, 'Ошибка адаптивного анализа ответа.');
+  }
+});
+
+// Reports
+app.get('/api/reports', (req, res) => {
+  res.json(listReports(resolveProfile(req).id));
+});
+
+app.post('/api/report/analyze', aiRateLimit, async (req, res) => {
+  const profile = resolveProfile(req);
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let closed = false;
+  res.on('close', () => {
+    if (!res.writableEnded) closed = true;
+  });
+
+  await runFullReportPipeline({
+    profile,
+    emit: (evt) => {
+      if (!closed && !res.writableEnded) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+    },
+  });
+
+  if (!closed && !res.writableEnded) res.end();
+});
+
+// Personal AI Assistant
+app.get('/api/assistant/conversations', (req, res) => {
+  res.json(listConversations(resolveProfile(req).id));
+});
+
+app.post('/api/assistant/conversations', (req, res) => {
+  const profile = resolveProfile(req);
+  const { topic, title } = (req.body || {}) as { topic?: AssistantTopic; title?: string };
+  const now = new Date().toISOString();
+  res.status(201).json(
+    createConversation({
+      id: `conv_${Date.now()}`,
+      profileId: profile.id,
+      topic: topic || 'free_dialog',
+      title: title?.trim() || 'Новый диалог',
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+app.delete('/api/assistant/conversations/:id', (req, res) => {
+  deleteConversation(resolveProfile(req).id, req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/api/assistant/conversations/:id/messages', (req, res) => {
+  res.json(listMessages(resolveProfile(req).id, req.params.id));
+});
+
+app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
+  const profile = resolveProfile(req);
+  const { text, topic, createActionPlan } = (req.body || {}) as {
+    text?: string;
+    topic?: AssistantTopic;
+    createActionPlan?: boolean;
+  };
+  if (!text?.trim()) {
+    res.status(400).json({ code: 'EMPTY_MESSAGE', message: 'Введите сообщение.' });
+    return;
+  }
+
+  const convId = req.params.id;
+  const history = listMessages(profile.id, convId);
+  const userMsg = appendMessage(profile.id, {
+    id: `msg_${Date.now()}_u`,
+    conversationId: convId,
+    role: 'user',
+    content: text.trim(),
+    createdAt: new Date().toISOString(),
+  });
+
+  try {
+    const aiOut = await generateAssistantReply({
+      profile,
+      topic: topic || 'free_dialog',
+      history,
+      userText: text.trim(),
+      createActionPlan: Boolean(createActionPlan),
+    });
+
+    if (aiOut.crisisTriggered && profile.mode === 'care') {
+      addClinicalAlert(profile.id, 'CARE MODE · Помощник', 'Критический сигнал безопасности в диалоге с помощником.');
+    }
+
+    const assistantMsg = appendMessage(profile.id, {
+      id: `msg_${Date.now()}_a`,
+      conversationId: convId,
+      role: aiOut.crisisTriggered ? 'system_crisis' : 'assistant',
+      content: aiOut.replyText,
+      structuredPlan: aiOut.structuredPlan,
+      suggestedGoalTitle: aiOut.suggestedGoalTitle,
+      evidenceBasis: aiOut.evidenceBasis,
+      crisisTriggered: aiOut.crisisTriggered,
+      createdAt: new Date().toISOString(),
+    });
+
+    res.json({ userMsg, assistantMsg });
+  } catch (err) {
+    sendError(res, err, 'Ошибка при обращении к персональному помощнику.');
+  }
+});
+
+// Goals
+app.get('/api/goals', (req, res) => {
+  res.json(listGoals(resolveProfile(req).id));
+});
+
+app.post('/api/goals', (req, res) => {
+  const profile = resolveProfile(req);
+  const body = (req.body || {}) as Partial<PersonalGoal>;
+  if (!body.title?.trim()) {
+    res.status(400).json({ code: 'INVALID_GOAL', message: 'Укажите название цели.' });
+    return;
+  }
+  const now = new Date().toISOString();
+  res.json(
+    upsertGoal({
+      id: body.id || `goal_${Date.now()}`,
+      profileId: profile.id,
+      category: body.category || 'Личная цель',
+      title: body.title.trim(),
+      description: body.description?.trim() || '',
+      status: body.status || 'active',
+      subtasks: Array.isArray(body.subtasks) ? body.subtasks : [],
+      createdAt: body.createdAt || now,
+      updatedAt: now,
+    })
+  );
+});
+
+app.post('/api/goals/:id/decompose', async (req, res) => {
+  const profile = resolveProfile(req);
+  const goal = listGoals(profile.id).find((g) => g.id === req.params.id);
+  if (!goal) {
+    res.status(404).json({ code: 'NOT_FOUND', message: 'Цель не найдена.' });
+    return;
+  }
+  try {
+    const subtasks = await decomposeGoalWithAi({ profile, goal });
+    res.json(
+      upsertGoal({ ...goal, subtasks: [...goal.subtasks, ...subtasks], updatedAt: new Date().toISOString() })
+    );
+  } catch (err) {
+    sendError(res, err, 'Не удалось разбить цель на шаги.');
+  }
+});
+
+app.delete('/api/goals/:id', (req, res) => {
+  deleteGoal(resolveProfile(req).id, req.params.id);
+  res.json({ ok: true });
+});
+
+// Calendar & ICS
+app.get('/api/calendar', (req, res) => {
+  res.json(listCalendarEvents(resolveProfile(req).id));
+});
+
+app.post('/api/calendar', (req, res) => {
+  const profile = resolveProfile(req);
+  const body = (req.body || {}) as Partial<CalendarEventItem>;
+  if (!body.title?.trim() || !body.date) {
+    res.status(400).json({ code: 'INVALID_EVENT', message: 'Укажите название и дату.' });
+    return;
+  }
+  res.json(
+    upsertCalendarEvent({
+      id: body.id || `cal_${Date.now()}`,
+      profileId: profile.id,
+      title: body.title.trim(),
+      notes: body.notes?.trim() || '',
+      kind: body.kind || 'task',
+      date: body.date,
+      time: body.time || undefined,
+      recurrence: body.recurrence || 'none',
+      goalId: body.goalId || undefined,
+      completed: Boolean(body.completed),
+      completedAt: body.completed ? body.completedAt || new Date().toISOString() : undefined,
+      missedSupportNote: body.missedSupportNote,
+      createdAt: body.createdAt || new Date().toISOString(),
+    })
+  );
+});
+
+app.post('/api/calendar/:id/missed-support', async (req, res) => {
+  const profile = resolveProfile(req);
+  const task = listCalendarEvents(profile.id).find((e) => e.id === req.params.id);
+  if (!task) {
+    res.status(404).json({ code: 'NOT_FOUND', message: 'Задача не найдена.' });
+    return;
+  }
+  const { reason } = (req.body || {}) as { reason?: string };
+  try {
+    res.json(await supportMissedTaskWithAi({ profile, task, userReason: reason || '' }));
+  } catch (err) {
+    sendError(res, err, 'Ошибка разбора пропущенной задачи.');
+  }
+});
+
+app.delete('/api/calendar/:id', (req, res) => {
+  deleteCalendarEvent(resolveProfile(req).id, req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/api/calendar/export.ics', (req, res) => {
+  try {
+    const auth = validateAndTouchSession(getAuthToken(req));
+    const profile = resolveProfile(req, res);
+    validateBridgeDirection({ direction: 'export', actorProfile: profile, auth });
+    const icsContent = buildCalendarIcs(listCalendarEvents(profile.id), profile.displayName);
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="deep-profile-calendar.ics"');
+    res.send(icsContent);
+  } catch (err) {
+    sendError(res, err, 'Ошибка экспорта календаря.');
+  }
+});
+
+// State Tracker & Period Reviews
+app.get('/api/checkins', (req, res) => {
+  res.json(listCheckins(resolveProfile(req).id));
+});
+
+app.post('/api/checkins', (req, res) => {
+  const profile = resolveProfile(req);
+  const body = (req.body || {}) as Partial<StateCheckin>;
+  const now = new Date().toISOString();
+  const draft: StateCheckin = {
+    id: body.id || `chk_${Date.now()}`,
+    profileId: profile.id,
+    cadence: body.cadence || 'daily',
+    date: body.date || now.slice(0, 10),
+    moodLevel: body.moodLevel || 3,
+    moodLabel: body.moodLabel || 'Ровный фон',
+    mainEvent: body.mainEvent || '',
+    anxietyPresent: Boolean(body.anxietyPresent),
+    stressLevel: body.stressLevel || 3,
+    sleepQuality: body.sleepQuality || 3,
+    energyLevel: body.energyLevel || 3,
+    habitCravingStrong: Boolean(body.habitCravingStrong),
+    substanceChangeNote: body.substanceChangeNote || '',
+    apathyPresent: Boolean(body.apathyPresent),
+    lossOfControlEpisode: Boolean(body.lossOfControlEpisode),
+    tasksCompletion: body.tasksCompletion || 'partial',
+    whatHelped: body.whatHelped || '',
+    problemToDiscuss: body.problemToDiscuss || '',
+    extraNotes: body.extraNotes || '',
+    safetyThoughtsToday: body.safetyThoughtsToday || 'no',
+    crisisTriggered: false,
+    createdAt: body.createdAt || now,
+  };
+  draft.crisisTriggered = detectCheckinCrisis(draft);
+  saveCheckin(draft);
+
+  if (draft.crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, `CARE MODE · Трекер (${draft.date})`, 'Сигнал безопасности в контрольной записи.');
+  }
+
+  upsertCalendarEvent({
+    id: `cal_chk_${draft.id}`,
+    profileId: profile.id,
+    title: `Контрольная запись: ${draft.moodLabel}`,
+    notes: draft.mainEvent ? `Событие: ${draft.mainEvent}` : 'Запись трекера состояния',
+    kind: 'checkin_marker',
+    date: draft.date,
+    recurrence: 'none',
+    completed: true,
+    completedAt: now,
+    createdAt: now,
+  });
+
+  res.json(draft);
+});
+
+app.delete('/api/checkins/:id', (req, res) => {
+  deleteCheckin(resolveProfile(req).id, req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/api/reviews', (req, res) => {
+  res.json(listPeriodReviews(resolveProfile(req).id));
+});
+
+app.post('/api/reviews/generate', async (req, res) => {
+  const profile = resolveProfile(req);
+  const { periodType } = (req.body || {}) as { periodType?: 'weekly' | 'monthly' };
+  const checkins = listCheckins(profile.id);
+  if (checkins.length === 0) {
+    res.status(400).json({
+      code: 'NO_CHECKINS',
+      message: 'Нет записей состояния для составления обзора.',
+      hint: 'Сохраните хотя бы одну запись в трекере.',
+    });
+    return;
+  }
+  try {
+    const days = periodType === 'monthly' ? 30 : 7;
+    const cutoff = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    const slice = checkins.filter((c) => c.date >= cutoff);
+    const review = await generatePeriodReviewWithAi({
+      profile,
+      periodType: periodType === 'monthly' ? 'monthly' : 'weekly',
+      checkins: slice.length > 0 ? slice : checkins.slice(0, 7),
+    });
+    savePeriodReview(review);
+    res.json(review);
+  } catch (err) {
+    sendError(res, err, 'Ошибка генерации обзора периода.');
+  }
+});
+
+// Reminders, Web Push & Telegram Bot
+app.get('/api/reminders', (req, res) => {
+  res.json(getReminderSettings(resolveProfile(req).id));
+});
+
+app.put('/api/reminders', (req, res) => {
+  const profile = resolveProfile(req);
+  const current = getReminderSettings(profile.id);
+  res.json(saveReminderSettings({ ...current, ...(req.body || {}), profileId: profile.id }));
+});
+
+app.get('/api/push/vapid-public-key', (_req, res) => {
+  res.json({ publicKey: getPublicVapidKey() });
+});
+
+app.post('/api/push/subscribe', (req, res) => {
+  const profile = resolveProfile(req);
+  const { subscription } = (req.body || {}) as { subscription?: { endpoint: string } & Record<string, unknown> };
+  if (!subscription?.endpoint) {
+    res.status(400).json({ code: 'INVALID_SUBSCRIPTION', message: 'Некорректная подписка.' });
+    return;
+  }
+  savePushSubscription(profile.id, subscription);
+  res.json({ ok: true });
+});
+
+app.delete('/api/push/subscribe', (req, res) => {
+  const { endpoint } = (req.body || {}) as { endpoint?: string };
+  deletePushSubscription(resolveProfile(req).id, endpoint);
+  res.json({ ok: true });
+});
+
+app.post('/api/push/test', async (req, res) => {
+  const payload = buildNeutralPushPayload(
+    'test-push',
+    new Date().toISOString().slice(0, 10),
+    'Нейтральное уведомление: канал связи активен.'
+  );
+  const result = await sendPushToProfile(resolveProfile(req).id, payload);
+  res.json(result);
+});
+
+app.post('/api/settings/telegram', async (req, res) => {
+  const st = validateAndTouchSession(getAuthToken(req));
+  if (hasAuthAccount() && st.accountRole !== 'owner' && st.accountRole !== 'care_admin') {
+    res.status(403).json({ code: 'OWNER_OR_ADMIN_REQUIRED', message: 'Изменение токена Telegram доступно только владельцу или администратору.' });
+    return;
+  }
+  const { token } = (req.body || {}) as { token?: string };
+  const result = await verifyAndSaveTelegramToken(token || '');
+  if (!result.ok) {
+    res.status(400).json({ code: 'TG_INVALID_TOKEN', message: result.error || 'Неверный токен бота.' });
+    return;
+  }
+  res.json({ ok: true, username: result.username || null, health: getHealthStatus() });
+});
+
+app.get('/api/telegram/status', (req, res) => {
+  res.json(getTelegramLinkStatus(resolveProfile(req).id));
+});
+
+app.post('/api/telegram/link-code', (req, res) => {
+  res.json(createTelegramLinkCode(resolveProfile(req).id));
+});
+
+app.delete('/api/telegram/link', (req, res) => {
+  unlinkTelegramProfile(resolveProfile(req).id);
+  res.json({ ok: true });
+});
+
+// Care Mode Help Requests & Alerts (strictly separated from Personal Mode and gated by CareDelegation)
+app.get('/api/care/help-requests', (req, res) => {
+  try {
+    const auth = validateAndTouchSession(getAuthToken(req));
+    const profile = resolveProfile(req, res);
+    assertCareAccess(auth, profile, 'help_requests');
+    res.json(listCareHelpRequests(profile.id));
+  } catch (err) {
+    sendError(res, err, 'Ошибка загрузки обращений CARE.');
+  }
+});
+
+app.post('/api/care/help-requests', (req, res) => {
+  try {
+    const auth = validateAndTouchSession(getAuthToken(req));
+    const profile = resolveProfile(req, res);
+    assertCareAccess(auth, profile, 'help_requests');
+    const { summary, excludePeopleNote, urgentSafety } = (req.body || {}) as {
+      summary?: string;
+      excludePeopleNote?: string;
+      urgentSafety?: boolean;
+    };
+    if (!summary?.trim()) {
+      res.status(400).json({ code: 'EMPTY_REQUEST', message: 'Опишите кратко, какая помощь нужна.' });
+      return;
+    }
+    const saved = addCareHelpRequest({
+      id: `care_req_${Date.now()}`,
+      profileId: profile.id,
+      summary: summary.trim(),
+      excludePeopleNote: excludePeopleNote?.trim() || '',
+      urgentSafety: Boolean(urgentSafety),
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    });
+    addClinicalAlert(
+      profile.id,
+      'CARE MODE · Обращение подопечного',
+      `Поступил запрос на поддержку специалиста${urgentSafety ? ' (срочный приоритет безопасности)' : ''}. Контакты, указанные как нежелательные, исключены.`
+    );
+    res.status(201).json(saved);
+  } catch (err) {
+    sendError(res, err, 'Ошибка отправки обращения CARE.');
+  }
+});
+
+app.get('/api/care/alerts', (req, res) => {
+  try {
+    const auth = validateAndTouchSession(getAuthToken(req));
+    const profile = resolveProfile(req, res);
+    assertCareAccess(auth, profile, 'alerts');
+    res.json(listClinicalAlerts(profile.id));
+  } catch (err) {
+    sendError(res, err, 'Ошибка загрузки оповещений CARE.');
+  }
+});
+
+// Audit, Export & Full Wipe
+app.get('/api/audit-logs', (req, res) => {
+  res.json(listAuditLogs(resolveProfile(req).id));
+});
+
+app.get('/api/data/export', (req, res) => {
+  try {
+    const auth = validateAndTouchSession(getAuthToken(req));
+    const profile = resolveProfile(req, res);
+    validateBridgeDirection({ direction: 'export', actorProfile: profile, auth });
+    const full = exportProfileData(profile.id);
+    if (auth.hasAccount && auth.accountRole === 'specialist' && auth.accountId) {
+      const hasSoloSummary = Boolean(findActiveCareDelegation(auth.accountId, profile.id, 'solo_summary'));
+      const scopedExport: Record<string, unknown> = {
+        exportedAt: full.exportedAt,
+        profile: full.profile,
+        careHelpRequests: listCareHelpRequests(profile.id),
+        clinicalAlerts: listClinicalAlerts(profile.id),
+        reports: hasSoloSummary ? full.reports : [],
+      };
+      res.setHeader('Content-Disposition', `attachment; filename="deep-profile-${profile.id}.json"`);
+      res.json(scopedExport);
+      return;
+    }
+    res.setHeader('Content-Disposition', `attachment; filename="deep-profile-${profile.id}.json"`);
+    res.json(full);
+  } catch (err) {
+    sendError(res, err, 'Ошибка экспорта данных профиля.');
+  }
+});
+
+app.delete('/api/data/wipe', (req, res) => {
+  const pid = resolveProfile(req).id;
+  wipeProfileData(pid);
+  deleteProfileVoiceFiles(pid);
+  res.setHeader('Clear-Site-Data', '"cache", "storage"');
+  res.json({ ok: true });
+});
+
+// Structured Route Error Handler (AuthError / HttpRouteError / AiServiceError)
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  if (err instanceof AuthError || err instanceof AiServiceError || (err instanceof Error && 'statusCode' in err)) {
+    sendError(res, err);
+    return;
+  }
+  next(err);
+});
+
+// Production Static Hosting
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const distDir = path.resolve(__dirname, '../dist');
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.get('*', (_req, res) => {
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+const port = Number(process.env.PORT || 3001);
+const host = process.env.HOST || '127.0.0.1';
+
+startReminderScheduler();
+startTelegramBotPolling();
+
+app.listen(port, host, () => {
+  console.log(`DEEP PROFILE Ecosystem listening at http://${host}:${port}`);
+});

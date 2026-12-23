@@ -1,0 +1,406 @@
+import React, { useEffect, useState } from 'react';
+import type {
+  AssistantActionPlan,
+  AssistantConversation,
+  AssistantMessage,
+  AssistantTopic,
+  UserProfile,
+} from '../../shared/types';
+import { apiRequest } from '../utils/api';
+import { CalendarIcon, PlusIcon, TrashIcon } from './Icons';
+
+interface AssistantViewProps {
+  profile: UserProfile;
+  conversations: AssistantConversation[];
+  answersCount: number;
+  habitsCount: number;
+  goalsCount: number;
+  checkinsCount: number;
+  aiConfigured: boolean;
+  consentGranted: boolean;
+  onConversationsChanged: () => void;
+  onAddStepToCalendar: (title: string, notes: string) => void;
+  onCreateGoalFromAssistant: (title: string, category: string) => void;
+  onRequestConsent: () => void;
+  onOpenAiSettings: () => void;
+  onCrisisDetected: (source: string) => void;
+}
+
+const TOPICS: Array<{ id: AssistantTopic; label: string }> = [
+  { id: 'problem_analysis', label: 'Разбор конкретной проблемы' },
+  { id: 'fears_anxiety', label: 'Страхи и тревога' },
+  { id: 'apathy_motivation', label: 'Апатия и мотивация' },
+  { id: 'self_esteem', label: 'Самооценка и самокритика' },
+  { id: 'habits_craving', label: 'Вредные привычки и тяга' },
+  { id: 'sleep_routine', label: 'Сон и режим' },
+  { id: 'relationships', label: 'Отношения и границы' },
+  { id: 'free_dialog', label: 'Свободный диалог' },
+];
+
+const QUICK_PROBLEMS = [
+  'Я постоянно боюсь потерять близкого человека',
+  'Мне тяжело заставлять себя что-либо делать',
+  'Я не понимаю, почему постоянно раздражаюсь',
+  'Я чувствую себя одиноким даже среди людей',
+  'Мне страшно думать о будущем',
+  'Я не могу отказаться от курения на фоне стресса',
+];
+
+const STYLE_LABELS: Record<NonNullable<UserProfile['preferredStyle']>, string> = {
+  calm_concise: 'Спокойный и краткий',
+  detailed_analytical: 'Подробный аналитический',
+  gentle_supportive: 'Мягкий поддерживающий',
+};
+
+export const AssistantView: React.FC<AssistantViewProps> = ({
+  profile,
+  conversations,
+  answersCount,
+  habitsCount,
+  goalsCount,
+  checkinsCount,
+  aiConfigured,
+  consentGranted,
+  onConversationsChanged,
+  onAddStepToCalendar,
+  onCreateGoalFromAssistant,
+  onRequestConsent,
+  onOpenAiSettings,
+  onCrisisDetected,
+}) => {
+  const [activeConvId, setActiveConvId] = useState<string>(() => conversations[0]?.id || '');
+  const [messages, setMessages] = useState<AssistantMessage[]>([]);
+  const [selectedTopic, setSelectedTopic] = useState<AssistantTopic>('problem_analysis');
+  const [inputText, setInputText] = useState('');
+  const [requestPlan, setRequestPlan] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const skipFetchConvRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!activeConvId && conversations[0]) {
+      setActiveConvId(conversations[0].id);
+    }
+  }, [conversations, activeConvId]);
+
+  useEffect(() => {
+    if (!activeConvId) {
+      setMessages([]);
+      return;
+    }
+    if (skipFetchConvRef.current === activeConvId) {
+      skipFetchConvRef.current = null;
+      return;
+    }
+    apiRequest<AssistantMessage[]>(`/api/assistant/conversations/${activeConvId}/messages`)
+      .then(setMessages)
+      .catch(() => setMessages([]));
+  }, [activeConvId]);
+
+  const handleNewConversation = async (topicOverride?: AssistantTopic) => {
+    const topic = topicOverride || selectedTopic;
+    const topicLabel = TOPICS.find((t) => t.id === topic)?.label || 'Диалог';
+    const created = await apiRequest<AssistantConversation>('/api/assistant/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ topic, title: topicLabel }),
+    });
+    setActiveConvId(created.id);
+    setMessages([]);
+    onConversationsChanged();
+  };
+
+  const handleDeleteConversation = async (id: string) => {
+    await apiRequest(`/api/assistant/conversations/${id}`, { method: 'DELETE' });
+    if (activeConvId === id) {
+      setActiveConvId('');
+      setMessages([]);
+    }
+    onConversationsChanged();
+  };
+
+  const handleSend = async (textOverride?: string) => {
+    const text = (textOverride ?? inputText).trim();
+    if (!text || sending) return;
+
+    if (!consentGranted) {
+      onRequestConsent();
+      return;
+    }
+
+    setErrorMsg(null);
+    setSending(true);
+    try {
+      let targetConvId = activeConvId;
+      if (!targetConvId) {
+        const topicLabel = TOPICS.find((t) => t.id === selectedTopic)?.label || 'Диалог';
+        const created = await apiRequest<AssistantConversation>('/api/assistant/conversations', {
+          method: 'POST',
+          body: JSON.stringify({ topic: selectedTopic, title: text.slice(0, 42) || topicLabel }),
+        });
+        targetConvId = created.id;
+        skipFetchConvRef.current = created.id;
+        setActiveConvId(created.id);
+        onConversationsChanged();
+      }
+
+      const res = await apiRequest<{ userMsg: AssistantMessage; assistantMsg: AssistantMessage }>(
+        `/api/assistant/conversations/${targetConvId}/messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            text,
+            topic: selectedTopic,
+            createActionPlan: requestPlan,
+          }),
+        }
+      );
+
+      setMessages((prev) => {
+        const map = new Map(prev.map((m) => [m.id, m]));
+        map.set(res.userMsg.id, res.userMsg);
+        map.set(res.assistantMsg.id, res.assistantMsg);
+        return Array.from(map.values());
+      });
+      if (!textOverride) setInputText('');
+      setRequestPlan(false);
+
+      if (res.assistantMsg.crisisTriggered) {
+        onCrisisDetected('Мой персональный помощник');
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Ошибка обращения к помощнику.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const renderPlan = (plan: AssistantActionPlan) => (
+    <div className="structured-plan-card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <strong>План действий: {plan.title}</strong>
+        <span className="card-kicker">{plan.targetArea}</span>
+      </div>
+
+      {plan.situations.length > 0 && (
+        <div>
+          <strong>Ситуации и триггеры:</strong> {plan.situations.join('; ')}
+        </div>
+      )}
+      {plan.characteristicThoughts.length > 0 && (
+        <div>
+          <strong>Характерные мысли:</strong> {plan.characteristicThoughts.join('; ')}
+        </div>
+      )}
+      <div>
+        <strong>Факты vs предположения:</strong> {plan.realityVsAssumptions}
+      </div>
+
+      {plan.exercises.length > 0 && (
+        <div style={{ display: 'grid', gap: '0.4rem' }}>
+          <strong>Безопасные практические упражнения:</strong>
+          {plan.exercises.map((ex, i) => (
+            <div key={i} style={{ padding: '0.5rem 0.65rem', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)' }}>
+              <div><strong>{ex.title}</strong> ({ex.frequency})</div>
+              <div className="muted-text">{ex.description}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ paddingTop: '0.35rem', borderTop: '1px solid var(--border-hairline)', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+        <span><strong>Следующий шаг:</strong> {plan.nextSingleStep}</span>
+        <button
+          type="button"
+          className="icon-pill-btn"
+          onClick={() => onAddStepToCalendar(plan.nextSingleStep, `Из плана: ${plan.title}`)}
+        >
+          <CalendarIcon />
+          <span>В календарь</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <main className="page-shell stage-enter animate-enter">
+      <div className="page-header-row">
+        <div>
+          <span className="card-kicker">Разбор трудностей и доказательные техники</span>
+          <h1 className="page-title">Мой персональный помощник</h1>
+          <p className="page-subtitle">
+            Контекст: исследование ({answersCount}), привычки ({habitsCount}), цели ({goalsCount}), трекер ({checkinsCount}). Стиль: {STYLE_LABELS[profile.preferredStyle || 'calm_concise']} · бюджет шага ~{profile.dailyAvailableMinutes || 20} мин/день.
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
+          <select
+            className="field-select"
+            style={{ width: 'auto' }}
+            value={selectedTopic}
+            onChange={(e) => setSelectedTopic(e.target.value as AssistantTopic)}
+            aria-label="Тема диалога"
+          >
+            {TOPICS.map((t) => (
+              <option key={t.id} value={t.id}>{t.label}</option>
+            ))}
+          </select>
+          <button type="button" className="btn-accent" onClick={() => void handleNewConversation()}>
+            <PlusIcon />
+            <span>Новый диалог</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="assistant-layout">
+        <aside className="threads-panel" aria-label="История диалогов">
+          <span className="card-kicker">Диалоги ({conversations.length})</span>
+          {conversations.length === 0 ? (
+            <p className="muted-text">Начните первый разговор справа или выберите готовую тему.</p>
+          ) : (
+            conversations.map((conv) => (
+              <div
+                key={conv.id}
+                className="thread-item"
+                data-active={conv.id === activeConvId}
+              >
+                <button
+                  type="button"
+                  style={{ flex: 1, background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer', padding: 0 }}
+                  onClick={() => setActiveConvId(conv.id)}
+                >
+                  <div style={{ fontWeight: 500 }}>{conv.title}</div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+                    {TOPICS.find((t) => t.id === conv.topic)?.label || conv.topic}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  className="dialog-close-btn"
+                  style={{ minInlineSize: '28px', minBlockSize: '28px' }}
+                  onClick={() => void handleDeleteConversation(conv.id)}
+                  aria-label="Удалить диалог"
+                >
+                  <TrashIcon />
+                </button>
+              </div>
+            ))
+          )}
+        </aside>
+
+        <section className="chat-panel" aria-label="Окно диалога с помощником">
+          <div className="chat-messages">
+            {messages.length === 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                <p className="muted-text">
+                  Опишите конкретную ситуацию или выберите частый запрос для старта — помощник сопоставит его с вашим профилем и поможет выделить один реалистичный шаг:
+                </p>
+                <div className="fear-chip-grid">
+                  {QUICK_PROBLEMS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      className="fear-chip"
+                      onClick={() => setInputText(p)}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map((msg) => (
+              <div
+                key={msg.id}
+                className={`chat-bubble ${
+                  msg.role === 'user'
+                    ? 'chat-bubble--user'
+                    : msg.role === 'system_crisis'
+                    ? 'chat-bubble--crisis'
+                    : 'chat-bubble--assistant'
+                }`}
+              >
+                <div>{msg.content}</div>
+                {msg.evidenceBasis && (
+                  <div
+                    style={{
+                      marginTop: '0.5rem',
+                      fontSize: '0.78rem',
+                      color: 'var(--text-secondary)',
+                      borderLeft: '2px solid var(--accent)',
+                      paddingLeft: '0.55rem',
+                    }}
+                  >
+                    <strong>Основание ответа:</strong> {msg.evidenceBasis}
+                  </div>
+                )}
+                {msg.structuredPlan && renderPlan(msg.structuredPlan)}
+                {msg.suggestedGoalTitle && (
+                  <div style={{ marginTop: '0.7rem' }}>
+                    <button
+                      type="button"
+                      className="icon-pill-btn"
+                      onClick={() => onCreateGoalFromAssistant(msg.suggestedGoalTitle!, 'Рекомендация ИИ')}
+                    >
+                      <PlusIcon />
+                      <span>Добавить цель: «{msg.suggestedGoalTitle}»</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="chat-composer">
+            {errorMsg && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', color: 'var(--danger)', fontSize: '0.875rem' }}>
+                <span>{errorMsg}</span>
+                {!aiConfigured && (
+                  <button type="button" className="text-action-link" onClick={onOpenAiSettings}>
+                    Настроить серверный ИИ
+                  </button>
+                )}
+              </div>
+            )}
+
+            <textarea
+              className="open-textarea"
+              style={{ minBlockSize: '3.2lh', maxBlockSize: '10lh', padding: '0.85rem 1rem' }}
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder="Опишите трудность, мысль или ситуацию, которую хотите разобрать..."
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  void handleSend();
+                }
+              }}
+            />
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.84375rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={requestPlan}
+                  onChange={(e) => setRequestPlan(e.target.checked)}
+                />
+                <span>Сформировать пошаговый план действий</span>
+              </label>
+
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ padding: '0.68rem 1.4rem' }}
+                disabled={!inputText.trim() || sending}
+                onClick={() => void handleSend()}
+              >
+                {sending ? 'Анализ...' : 'Отправить'}
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+};

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DEEP PROFILE</string>
+    <string name="title_activity_main">DEEP PROFILE</string>
+    <string name="package_name">app.deepprofile.support</string>
+    <string name="custom_url_scheme">app.deepprofile.support</string>
+</resources>

@@ -1,0 +1,101 @@
+{
+  "name": "deep-profile",
+  "version": "4.2.1-closure",
+  "codeVersion": "4.1.1-hotfix",
+  "updatedAt": "2026-12-23T12:20:00+03:00",
+  "currentPhase": "SECURITY HOTFIX COMPLETE (20/20 PASSED; 0 DB MIGRATIONS; AWAITING APPROVAL FOR PHASE B)",
+  "activeArchitecture": {
+    "web": "React 19 + TypeScript + Vite 6 (CSP-clean /theme-init.js, 339.85 kB main chunk)",
+    "backend": "Node 26 + Express + server/middleware.ts (RBAC, rate-limit) + governance + modules/*",
+    "database": "SQLite WAL + AES-256-GCM (phaseA_v5 full column encryption + rollback verified)",
+    "aiCore": "Gemini API (@google/genai) & OpenAI-compatible adapter + 7-pillar Intelligence Quality standards (ADR-007)",
+    "mobile": "Capacitor Android synced in android/",
+    "telegram": "node Bot API + HMAC chat_id lookup + /link"
+  },
+  "phaseProgress": {
+    "phaseA": "verified",
+    "securityHotfix": "verified_13_of_13_tests",
+    "phaseB": "planned_awaiting_approval",
+    "phaseC": "planned",
+    "phaseD": "planned",
+    "phaseE": "planned",
+    "phaseF": "planned",
+    "phaseG": "planned"
+  },
+  "intelligenceQualitySpec": {
+    "criteriaCount": 7,
+    "evaluationAxes": 8,
+    "targetPhases": ["Phase C", "Phase D", "Phase E", "Phase F", "Phase G"]
+  },
+  "productSpecAddenda": {
+    "sectionsIntegrated": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, "DEEP-DUO-EXPANSION-ROUND-2", "MASTER-ECOSYSTEM-SPEC-20-DOCS", "FINAL-ARCHITECTURE-CLOSURE-AUDIT"],
+    "contradictionCheck": "passed_with_adr009_to_adr017_conf01_to_conf08_resolved",
+    "closureDecisions": {
+      "voiceRetirementOption": "OptionA_OneTimeExportInPhaseB_DisableInPhaseC",
+      "duoInviteTtlHours": 48,
+      "minorsCareLocked": true,
+      "researchKAnonymityPreliminaryThreshold": 10,
+      "kmsArchitecture": "external_managed_vendor_agnostic",
+      "duoMediaRights": "separated_no_auto_transfer_90d_clearing"
+    },
+    "voiceExclusionEnforced": true,
+    "navigationMaxTopSpaces": 3,
+    "soloDomainsTarget": 18,
+    "soloFunctionalSystems": 8,
+    "progressSubmodules": 12,
+    "careRolesTarget": "11+",
+    "conceptualEntities": 28,
+    "canonicalDocsIndexCount": 20,
+    "ecosystemScenariosDocumented": 44,
+    "ecosystemScenariosAutomatedPass": 0,
+    "duoExpansionCounts": {
+      "baselineMechanisms": 26,
+      "newSystems": 8,
+      "additionalMechanisms": 15,
+      "conflicts": 8,
+      "securityThreats": 8,
+      "p0Blockers": 5,
+      "paperAuditedScenarios": 27,
+      "duoScenariosAutomatedPass": 0,
+      "decisionsResolved": 9
+    },
+    "duoExpansionSpec": "docs/DEEP_DUO_SPECIFICATION.md",
+    "duoAuditReport": "docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md",
+    "finalReadinessReport": "docs/DEEP_PROFILE_FINAL_READINESS_REPORT.md",
+    "definitionOfDonePoints": 10
+  },
+  "securityThreatModel": {
+    "principlesCount": 7,
+    "scopedDomains": ["SOLO", "DUO", "CARE"],
+    "releaseGates": ["Phase B", "Phase C", "Phase D", "Phase E", "Phase F", "Phase G"],
+    "criticalFindingsTracked": [
+      "FIXED (Security Hotfix): query.authToken removed; Blob download via x-auth-token",
+      "FIXED (Security Hotfix): prompt injection UNTRUSTED_DATA + Output Privacy Validator + 7-scope consent filter & consentEpoch",
+      "FIXED (Security Hotfix): magic-byte binary verification + media_vault consent",
+      "FIXED (Security Hotfix): private Safety Boundary without repairPausedForSafety leak + 128-bit 48h hashed DUO invites",
+      "FIXED (Security Hotfix): care_admin clinical block + CareDelegation + InternalClinicalNote isolation",
+      "OPEN (Phase B-G & Infra): 3-space nav & CARE UI hiding, legacy VOICE retirement, 18 SOLO domains, DUO 01-08 UX, full 11+ CARE UI, KMS/Vault, HTTPS/TLS/HSTS, 30d backup rotation, research showcase, 44 scenarios & external pentest"
+    ]
+  },
+  "database": {
+    "path": "server/data/deep-profile.sqlite",
+    "backupPath": "server/backups/deep-profile-pre-phaseA.sqlite",
+    "backupSha256": "7eb3bc2d4465cefc36bccab30d69d925e0f48b924416cc6089addd43d4aa68d4",
+    "migrationsStatus": "phaseA_v5 untouched (47 tables, 5 profiles preserved, integrity_check=ok)"
+  },
+  "featureFlags": {
+    "CARE_MINORS_ENABLED": false
+  },
+  "lastTests": {
+    "command": "npm test",
+    "passed": 13,
+    "failed": 0,
+    "durationMs": 3119
+  },
+  "lastBuild": {
+    "command": "npm run build",
+    "exitCode": 0,
+    "mainChunkKb": 340.3
+  },
+  "nextStep": "Await explicit user approval before beginning Phase B (Graphite-First, <=3 spaces, CARE UI hiding & Option A legacy voice export/UI hide per ADR-017). Note: local security hotfix tests do not replace external pentest or Phase G production KMS/TLS hardening."
+}

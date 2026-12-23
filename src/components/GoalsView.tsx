@@ -1,0 +1,216 @@
+import React, { useState } from 'react';
+import type { PersonalGoal } from '../../shared/types';
+import { apiRequest } from '../utils/api';
+import { CalendarIcon, PlusIcon, TrashIcon } from './Icons';
+
+interface GoalsViewProps {
+  goals: PersonalGoal[];
+  consentGranted: boolean;
+  onGoalsChanged: () => void;
+  onAddStepToCalendar: (title: string, goalId: string) => void;
+  onRequestConsent: () => void;
+}
+
+const GOAL_TEMPLATES = [
+  { category: 'Сон', title: 'Улучшить сон', description: 'Стабилизировать отход ко сну и вечернее расслабление.' },
+  { category: 'Тревога', title: 'Снизить тревожность', description: 'Научиться замечать тревожные циклы и снижать напряжение.' },
+  { category: 'Самооценка', title: 'Улучшить самооценку', description: 'Отделять факты от жёсткой самокритики.' },
+  { category: 'Страхи', title: 'Научиться справляться со страхами', description: 'Постепенно уменьшать избегание в безопасных шагах.' },
+  { category: 'Режим', title: 'Восстановить режим', description: 'Выстроить бережный ритм нагрузки и восстановления.' },
+  { category: 'Отношения', title: 'Снизить эмоциональную зависимость', description: 'Укрепить внутреннюю опору в близких отношениях.' },
+  { category: 'Активность', title: 'Стать активнее', description: 'Возвращать посильные действия при апатии и спаде.' },
+  { category: 'Отношения', title: 'Улучшить отношения', description: 'Практиковать ясные границы и открытый разговор.' },
+  { category: 'Стресс', title: 'Научиться контролировать стресс', description: 'Отслеживать перегрузку до стадии истощения.' },
+];
+
+export const GoalsView: React.FC<GoalsViewProps> = ({
+  goals,
+  consentGranted,
+  onGoalsChanged,
+  onAddStepToCalendar,
+  onRequestConsent,
+}) => {
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Личная цель');
+  const [description, setDescription] = useState('');
+  const [busyGoalId, setBusyGoalId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const createGoal = async (t: string, cat: string, desc: string) => {
+    if (!t.trim()) return;
+    await apiRequest('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ title: t.trim(), category: cat, description: desc.trim() }),
+    });
+    onGoalsChanged();
+  };
+
+  const handleDecompose = async (goalId: string) => {
+    if (!consentGranted) {
+      onRequestConsent();
+      return;
+    }
+    setBusyGoalId(goalId);
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/goals/${goalId}/decompose`, { method: 'POST' });
+      onGoalsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Ошибка разбиения цели.');
+    } finally {
+      setBusyGoalId(null);
+    }
+  };
+
+  const toggleSubtask = async (goal: PersonalGoal, subId: string) => {
+    const updatedSubtasks = goal.subtasks.map((s) => (s.id === subId ? { ...s, done: !s.done } : s));
+    await apiRequest('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ ...goal, subtasks: updatedSubtasks }),
+    });
+    onGoalsChanged();
+  };
+
+  const toggleGoalStatus = async (goal: PersonalGoal) => {
+    const next = goal.status === 'active' ? 'completed' : 'active';
+    await apiRequest('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ ...goal, status: next }),
+    });
+    onGoalsChanged();
+  };
+
+  const handleDelete = async (id: string) => {
+    await apiRequest(`/api/goals/${id}`, { method: 'DELETE' });
+    onGoalsChanged();
+  };
+
+  return (
+    <main className="page-shell stage-enter animate-enter">
+      <div className="page-header-row">
+        <div>
+          <span className="card-kicker">Постепенная работа над собой</span>
+          <h1 className="page-title">Персональные цели</h1>
+          <p className="page-subtitle">
+            Создавайте цели из шаблонов или формулируйте свои. ИИ помогает разбить большую цель на маленькие реалистичные шаги и перенести их в календарь.
+          </p>
+        </div>
+      </div>
+
+      <section className="surface-card surface-card--elevated">
+        <span className="card-kicker">Быстрый выбор направления</span>
+        <div className="fear-chip-grid">
+          {GOAL_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.title}
+              type="button"
+              className="fear-chip"
+              onClick={() => void createGoal(tpl.title, tpl.category, tpl.description)}
+            >
+              + {tpl.title}
+            </button>
+          ))}
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void createGoal(title, category, description).then(() => {
+              setTitle('');
+              setDescription('');
+            });
+          }}
+          style={{ display: 'grid', gap: '0.75rem', marginTop: '0.5rem' }}
+        >
+          <div className="grid-2">
+            <input
+              type="text"
+              className="field-input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Своя цель (например: спать не менее 7 часов)"
+            />
+            <input
+              type="text"
+              className="field-input"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="Сфера (Сон, Границы, Стресс...)"
+            />
+          </div>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              className="field-input"
+              style={{ flex: '1 1 260px' }}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Кратко: почему это важно сейчас?"
+            />
+            <button type="submit" className="btn-primary" disabled={!title.trim()}>
+              <PlusIcon />
+              <span>Создать цель</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {errorMsg && <div className="error-panel">{errorMsg}</div>}
+
+      <section className="grid-2" aria-label="Список личных целей">
+        {goals.map((g) => (
+          <article key={g.id} className="surface-card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+              <span className="card-kicker">{g.category}</span>
+              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <button type="button" className="icon-pill-btn" onClick={() => void toggleGoalStatus(g)}>
+                  {g.status === 'completed' ? 'Возобновить' : 'Завершить'}
+                </button>
+                <button type="button" className="icon-pill-btn" onClick={() => void handleDelete(g.id)} aria-label="Удалить цель">
+                  <TrashIcon />
+                </button>
+              </div>
+            </div>
+
+            <h2 className="card-heading" style={{ textDecoration: g.status === 'completed' ? 'line-through' : 'none' }}>
+              {g.title}
+            </h2>
+            {g.description && <p className="muted-text">{g.description}</p>}
+
+            {g.subtasks.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                {g.subtasks.map((st) => (
+                  <div key={st.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', padding: '0.4rem 0', borderBottom: '1px solid var(--border-hairline)' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', cursor: 'pointer', fontSize: '0.90625rem', textDecoration: st.done ? 'line-through' : 'none', opacity: st.done ? 0.65 : 1 }}>
+                      <input type="checkbox" checked={st.done} onChange={() => void toggleSubtask(g, st.id)} />
+                      <span>{st.title}</span>
+                    </label>
+                    <button
+                      type="button"
+                      className="icon-pill-btn"
+                      onClick={() => onAddStepToCalendar(st.title, g.id)}
+                      title="Запланировать шаг в календарь"
+                    >
+                      <CalendarIcon />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div style={{ marginTop: 'auto', paddingTop: '0.4rem' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busyGoalId === g.id}
+                onClick={() => void handleDecompose(g.id)}
+              >
+                {busyGoalId === g.id ? 'Подбор шагов...' : 'Разбить на маленькие шаги с ИИ'}
+              </button>
+            </div>
+          </article>
+        ))}
+      </section>
+    </main>
+  );
+};

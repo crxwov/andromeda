@@ -1,0 +1,835 @@
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ANALYSIS_STAGES,
+  type AiConsentRecord,
+  type AnalysisStageId,
+  type AnalysisStreamEvent,
+  type AnalyticalReport,
+  type AnswerEntry,
+  type AssistantConversation,
+  type AuthStatus,
+  type CalendarEventItem,
+  type CheckinCadence,
+  type FearEntry,
+  type HabitActionPlan,
+  type HabitAnswer,
+  type HabitCravingLog,
+  type HealthResponse,
+  type PeriodReview,
+  type PersonalGoal,
+  type ReminderSettings,
+  type StateCheckin,
+  type UserProfile,
+} from '../shared/types';
+import { getAllAssessmentQuestions } from './data/assessmentBank';
+import {
+  apiRequest,
+  buildApiUrl,
+  getApiAuthToken,
+  getApiProfileId,
+  setApiAuthToken,
+  setApiProfileId,
+  setOnAuthRequired,
+} from './utils/api';
+import { toLocalIsoDate } from './utils/date';
+import { getRenderedTheme, subscribeThemeChanges, toggleColorScheme, type ResolvedTheme } from './utils/theme';
+import { navigateWithTransition } from './utils/viewTransition';
+import { Header, type WorkspaceTab } from './components/Header';
+import { AuthGate } from './components/AuthGate';
+import { LandingView } from './components/LandingView';
+import { CrisisScreen } from './components/CrisisScreen';
+import {
+  AllAnswersDialog,
+  ConsentDialog,
+  DeleteConfirmDialog,
+  ServerAiSettingsDialog,
+} from './components/Dialogs';
+import type { AnalysisErrorState, StageStateMap } from './components/AnalysisView';
+
+const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
+const AssessmentView = lazy(() => import('./components/AssessmentView').then((m) => ({ default: m.AssessmentView })));
+const AssessmentStudioView = lazy(() => import('./components/AssessmentStudioView').then((m) => ({ default: m.AssessmentStudioView })));
+const MindMapView = lazy(() => import('./components/MindMapView').then((m) => ({ default: m.MindMapView })));
+const VoiceView = lazy(() => import('./components/VoiceView').then((m) => ({ default: m.VoiceView })));
+const LifeView = lazy(() => import('./components/LifeView').then((m) => ({ default: m.LifeView })));
+const SkillsView = lazy(() => import('./components/SkillsView').then((m) => ({ default: m.SkillsView })));
+const WearView = lazy(() => import('./components/WearView').then((m) => ({ default: m.WearView })));
+const HabitsView = lazy(() => import('./components/HabitsView').then((m) => ({ default: m.HabitsView })));
+const AnalysisView = lazy(() => import('./components/AnalysisView').then((m) => ({ default: m.AnalysisView })));
+const ReportView = lazy(() => import('./components/ReportView').then((m) => ({ default: m.ReportView })));
+const AssistantView = lazy(() => import('./components/AssistantView').then((m) => ({ default: m.AssistantView })));
+const GoalsView = lazy(() => import('./components/GoalsView').then((m) => ({ default: m.GoalsView })));
+const CalendarView = lazy(() => import('./components/CalendarView').then((m) => ({ default: m.CalendarView })));
+const TrackerView = lazy(() => import('./components/TrackerView').then((m) => ({ default: m.TrackerView })));
+const AnalyticsView = lazy(() => import('./components/AnalyticsView').then((m) => ({ default: m.AnalyticsView })));
+const RelationshipsView = lazy(() => import('./components/RelationshipsView').then((m) => ({ default: m.RelationshipsView })));
+const RemindersView = lazy(() => import('./components/RemindersView').then((m) => ({ default: m.RemindersView })));
+const CareModeView = lazy(() => import('./components/CareModeView').then((m) => ({ default: m.CareModeView })));
+const MemoryView = lazy(() => import('./components/MemoryView').then((m) => ({ default: m.MemoryView })));
+
+function createInitialStages(): Record<AnalysisStageId, StageStateMap> {
+  return ANALYSIS_STAGES.reduce((acc, s) => {
+    acc[s.id] = { state: 'pending' };
+    return acc;
+  }, {} as Record<AnalysisStageId, StageStateMap>);
+}
+
+const DEFAULT_PROFILE: UserProfile = {
+  id: 'personal-default',
+  displayName: 'Личный профиль',
+  mode: 'personal',
+  ageGroup: 'adult',
+  createdAt: '',
+};
+
+const DEFAULT_REMINDERS: ReminderSettings = {
+  profileId: 'personal-default',
+  enabled: false,
+  cadence: 'daily',
+  timeOfDay: '20:00',
+  daysOfWeek: [1, 2, 3, 4, 5, 6, 7],
+  quietHoursStart: '23:00',
+  quietHoursEnd: '08:00',
+  pausedUntil: null,
+  telegramEnabled: false,
+  lastNotifiedAt: null,
+};
+
+export const App: React.FC = () => {
+  const [theme, setTheme] = useState<ResolvedTheme>(() => getRenderedTheme());
+  const [health, setHealth] = useState<HealthResponse>({
+    configured: false,
+    provider: 'none',
+    model: null,
+    storageReady: true,
+    encryptionEnabled: true,
+    pushSupported: true,
+    telegramConfigured: false,
+  });
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+
+  const [profiles, setProfiles] = useState<UserProfile[]>([DEFAULT_PROFILE]);
+  const [activeProfileId, setActiveProfileId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('deep-profile:active-profile') || 'personal-default';
+    } catch {
+      return 'personal-default';
+    }
+  });
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
+    const param = new URLSearchParams(window.location.search).get('tab');
+    const valid: WorkspaceTab[] = [
+      'dashboard',
+      'assessment',
+      'studio',
+      'mind',
+      'voice',
+      'life',
+      'skills',
+      'wear',
+      'habits',
+      'assistant',
+      'goals',
+      'calendar',
+      'tracker',
+      'analytics',
+      'reports',
+      'relationships',
+      'reminders',
+      'care',
+      'memory',
+    ];
+    return valid.includes(param as WorkspaceTab) ? (param as WorkspaceTab) : 'landing';
+  });
+
+  const [consent, setConsent] = useState<AiConsentRecord>({
+    granted: false,
+    grantedAt: null,
+    revokedAt: null,
+  });
+  const [answers, setAnswers] = useState<AnswerEntry[]>([]);
+  const [fears, setFears] = useState<FearEntry[]>([]);
+  const [habitAnswers, setHabitAnswers] = useState<HabitAnswer[]>([]);
+  const [habitCravings, setHabitCravings] = useState<HabitCravingLog[]>([]);
+  const [habitPlans, setHabitPlans] = useState<HabitActionPlan[]>([]);
+  const [reports, setReports] = useState<AnalyticalReport[]>([]);
+  const [conversations, setConversations] = useState<AssistantConversation[]>([]);
+  const [goals, setGoals] = useState<PersonalGoal[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+  const [checkins, setCheckins] = useState<StateCheckin[]>([]);
+  const [reviews, setReviews] = useState<PeriodReview[]>([]);
+  const [reminders, setReminders] = useState<ReminderSettings>(DEFAULT_REMINDERS);
+
+  const [crisisSource, setCrisisSource] = useState<string | null>(null);
+  const [stages, setStages] = useState<Record<AnalysisStageId, StageStateMap>>(createInitialStages);
+  const [analysisError, setAnalysisError] = useState<AnalysisErrorState | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const [consentDialogOpen, setConsentDialogOpen] = useState(false);
+  const [pendingConsentAction, setPendingConsentAction] = useState<(() => void) | null>(null);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [answersDialogOpen, setAnswersDialogOpen] = useState(false);
+
+  useEffect(() => subscribeThemeChanges(setTheme), []);
+
+  useEffect(() => {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  }, []);
+
+  const refreshHealth = useCallback(() => {
+    apiRequest<HealthResponse>('/api/health').then(setHealth).catch(() => {});
+  }, []);
+
+  const refreshAuthStatus = useCallback(() => {
+    apiRequest<AuthStatus>('/api/auth/status')
+      .then((st) => setAuthStatus(st))
+      .catch(() => {});
+  }, []);
+
+  const refreshProfiles = useCallback(() => {
+    apiRequest<UserProfile[]>('/api/profiles')
+      .then((list) => {
+        if (list.length > 0) {
+          setProfiles(list);
+          setActiveProfileId((prev) => (list.some((p) => p.id === prev) ? prev : list[0].id));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const refreshHabitsData = useCallback(async () => {
+    const [hAns, hCrav, hPlans] = await Promise.all([
+      apiRequest<HabitAnswer[]>('/api/habits/answers'),
+      apiRequest<HabitCravingLog[]>('/api/habits/cravings'),
+      apiRequest<HabitActionPlan[]>('/api/habits/plans'),
+    ]);
+    setHabitAnswers(hAns);
+    setHabitCravings(hCrav);
+    setHabitPlans(hPlans);
+  }, []);
+
+  const loadAllProfileData = useCallback(async (pid: string) => {
+    setApiProfileId(pid);
+    try {
+      const [
+        cns,
+        ans,
+        frs,
+        hAns,
+        hCrav,
+        hPlans,
+        reps,
+        convs,
+        gls,
+        cal,
+        chks,
+        revs,
+        rems,
+      ] = await Promise.all([
+        apiRequest<AiConsentRecord>('/api/consent'),
+        apiRequest<AnswerEntry[]>('/api/answers'),
+        apiRequest<FearEntry[]>('/api/fears'),
+        apiRequest<HabitAnswer[]>('/api/habits/answers'),
+        apiRequest<HabitCravingLog[]>('/api/habits/cravings'),
+        apiRequest<HabitActionPlan[]>('/api/habits/plans'),
+        apiRequest<AnalyticalReport[]>('/api/reports'),
+        apiRequest<AssistantConversation[]>('/api/assistant/conversations'),
+        apiRequest<PersonalGoal[]>('/api/goals'),
+        apiRequest<CalendarEventItem[]>('/api/calendar'),
+        apiRequest<StateCheckin[]>('/api/checkins'),
+        apiRequest<PeriodReview[]>('/api/reviews'),
+        apiRequest<ReminderSettings>('/api/reminders'),
+      ]);
+      setConsent(cns);
+      setAnswers(ans);
+      setFears(frs);
+      setHabitAnswers(hAns);
+      setHabitCravings(hCrav);
+      setHabitPlans(hPlans);
+      setReports(reps);
+      setConversations(convs);
+      setGoals(gls);
+      setCalendarEvents(cal);
+      setCheckins(chks);
+      setReviews(revs);
+      setReminders(rems);
+    } catch {
+      // Keep graceful defaults if server is locked or temporarily restarting
+    }
+  }, []);
+
+  useEffect(() => {
+    setOnAuthRequired(() => {
+      void refreshAuthStatus();
+    });
+    return () => setOnAuthRequired(null);
+  }, [refreshAuthStatus]);
+
+  useEffect(() => {
+    refreshHealth();
+    refreshAuthStatus();
+    refreshProfiles();
+  }, [refreshHealth, refreshAuthStatus, refreshProfiles, authStatus?.authenticated]);
+
+  useEffect(() => {
+    if (authStatus?.hasAccount && !authStatus.authenticated) return;
+    void loadAllProfileData(activeProfileId);
+  }, [activeProfileId, authStatus?.hasAccount, authStatus?.authenticated, loadAllProfileData]);
+
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) || profiles[0] || DEFAULT_PROFILE,
+    [profiles, activeProfileId]
+  );
+
+  const totalQuestions = useMemo(
+    () => getAllAssessmentQuestions(activeProfile.ageGroup).length,
+    [activeProfile.ageGroup]
+  );
+
+  const switchTab = useCallback((tab: WorkspaceTab) => {
+    navigateWithTransition(() => {
+      setActiveTab(tab);
+    }, 'forward');
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, []);
+
+  const handleToggleTheme = () => {
+    setTheme(toggleColorScheme());
+  };
+
+  const handleSwitchProfile = (pid: string) => {
+    setApiProfileId(pid);
+    setActiveProfileId(pid);
+    try {
+      localStorage.setItem('deep-profile:active-profile', pid);
+    } catch {
+      // Ignore storage failures
+    }
+  };
+
+  const requestConsentWithCallback = (onGranted?: () => void) => {
+    setPendingConsentAction(() => onGranted || null);
+    setConsentDialogOpen(true);
+  };
+
+  const handleSetConsent = async (granted: boolean) => {
+    const updated = await apiRequest<AiConsentRecord>('/api/consent', {
+      method: 'POST',
+      body: JSON.stringify({ granted }),
+    });
+    setConsent(updated);
+    setConsentDialogOpen(false);
+    if (granted && pendingConsentAction) {
+      const fn = pendingConsentAction;
+      setPendingConsentAction(null);
+      fn();
+    } else {
+      setPendingConsentAction(null);
+    }
+  };
+
+  const startReportAnalysis = useCallback(async () => {
+    if (!consent.granted) {
+      requestConsentWithCallback(() => void startReportAnalysis());
+      return;
+    }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setStages(createInitialStages());
+    setAnalysisError(null);
+    switchTab('analyzing');
+
+    let currentStage: AnalysisStageId = 'systematize';
+    let completed = false;
+
+    try {
+      const tok = getApiAuthToken();
+      const res = await fetch(buildApiUrl('/api/report/analyze'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-profile-id': getApiProfileId(),
+          ...(tok ? { 'x-auth-token': tok } : {}),
+        },
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        setStages((p) => ({ ...p, [currentStage]: { state: 'error' } }));
+        setAnalysisError({
+          stage: currentStage,
+          code: `HTTP_${res.status}`,
+          message: 'Сервер не смог запустить анализ отчёта.',
+          hint: 'Проверьте подключение к серверу и настройки ИИ.',
+        });
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() || '';
+
+        for (const chunk of chunks) {
+          for (const line of chunk.split('\n')) {
+            if (!line.startsWith('data: ')) continue;
+            const raw = line.slice(6).trim();
+            if (!raw) continue;
+            let evt: AnalysisStreamEvent;
+            try {
+              evt = JSON.parse(raw) as AnalysisStreamEvent;
+            } catch {
+              continue;
+            }
+
+            if (evt.type === 'stage') {
+              currentStage = evt.stage;
+              setStages((prev) => ({
+                ...prev,
+                [evt.stage]: {
+                  state: evt.status === 'running' ? 'running' : 'completed',
+                  detail: evt.detail ?? prev[evt.stage]?.detail,
+                },
+              }));
+            } else if (evt.type === 'complete') {
+              completed = true;
+              setReports((prev) => [evt.report, ...prev]);
+              switchTab('reports');
+              return;
+            } else if (evt.type === 'error') {
+              setStages((prev) => ({ ...prev, [evt.stage]: { state: 'error' } }));
+              setAnalysisError({
+                stage: evt.stage,
+                code: evt.code,
+                message: evt.message,
+                hint: evt.hint,
+              });
+              return;
+            }
+          }
+        }
+      }
+
+      if (!completed) {
+        setStages((prev) => ({ ...prev, [currentStage]: { state: 'error' } }));
+        setAnalysisError({
+          stage: currentStage,
+          code: 'STREAM_INTERRUPTED',
+          message: 'Поток анализа завершился до готовности документа.',
+          hint: 'Повторите запуск анализа.',
+        });
+      }
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setStages((prev) => ({ ...prev, [currentStage]: { state: 'error' } }));
+      setAnalysisError({
+        stage: currentStage,
+        code: 'NETWORK_ERROR',
+        message: 'Потеряно соединение с сервером.',
+        hint: 'Проверьте доступность сервера и повторите попытку.',
+      });
+    }
+  }, [consent.granted, switchTab]);
+
+  const handleAddCalendarTask = async (title: string, notes = '', goalId?: string) => {
+    const today = toLocalIsoDate();
+    await apiRequest('/api/calendar', {
+      method: 'POST',
+      body: JSON.stringify({
+        title,
+        notes,
+        kind: goalId ? 'goal_step' : 'exercise',
+        date: today,
+        recurrence: 'none',
+        goalId,
+      }),
+    });
+    const list = await apiRequest<CalendarEventItem[]>('/api/calendar');
+    setCalendarEvents(list);
+  };
+
+  const handleCreateGoal = async (title: string, category: string) => {
+    await apiRequest('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ title, category, description: '' }),
+    });
+    const list = await apiRequest<PersonalGoal[]>('/api/goals');
+    setGoals(list);
+    switchTab('goals');
+  };
+
+  const handleUpdateCadence = async (cadence: CheckinCadence) => {
+    const saved = await apiRequest<ReminderSettings>('/api/reminders', {
+      method: 'PUT',
+      body: JSON.stringify({ cadence }),
+    });
+    setReminders(saved);
+  };
+
+  const handleWipeAllData = async () => {
+    await apiRequest('/api/data/wipe', { method: 'DELETE' });
+    setDeleteDialogOpen(false);
+    await loadAllProfileData(activeProfileId);
+    switchTab('landing');
+  };
+
+  const handleCrisis = (source: string) => {
+    setCrisisSource(source);
+    switchTab('crisis');
+  };
+
+  const handleLockSession = async () => {
+    await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    setApiAuthToken(null);
+    refreshAuthStatus();
+  };
+
+  const lockedOut = Boolean(authStatus?.hasAccount && !authStatus.authenticated);
+
+  if (lockedOut && authStatus) {
+    return (
+      <AuthGate
+        authStatus={authStatus}
+        onAuthenticated={(st) => {
+          setAuthStatus(st);
+          refreshHealth();
+          refreshProfiles();
+          void loadAllProfileData(activeProfileId);
+        }}
+      />
+    );
+  }
+
+  return (
+    <>
+      <Header
+        activeTab={activeTab}
+        theme={theme}
+        profile={activeProfile}
+        aiConfigured={health.configured}
+        authStatus={authStatus}
+        onSelectTab={switchTab}
+        onToggleTheme={handleToggleTheme}
+        onOpenAiSettings={() => setAiSettingsOpen(true)}
+        onLockSession={() => void handleLockSession()}
+      />
+
+      {activeTab === 'landing' && (
+        <LandingView
+          answeredCount={answers.length}
+          totalQuestions={totalQuestions}
+          hasReports={reports.length > 0}
+          hasConversations={conversations.length > 0}
+          onStartResearch={() => switchTab('assessment')}
+          onResumeResearch={() => switchTab('assessment')}
+          onOpenCalendar={() => switchTab('calendar')}
+          onOpenAssistant={() => switchTab('assistant')}
+          onOpenDashboard={() => switchTab('dashboard')}
+          onOpenHabits={() => switchTab('habits')}
+        />
+      )}
+
+      {activeTab !== 'landing' && activeTab !== 'crisis' && (
+        <Suspense
+          fallback={
+            <main className="page-shell">
+              <p className="muted-text">Загрузка раздела...</p>
+            </main>
+          }
+        >
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              checkins={checkins}
+              events={calendarEvents}
+              goals={goals}
+              reviews={reviews}
+              reports={reports}
+              reminders={reminders}
+              habitAnswers={habitAnswers}
+              habitCravings={habitCravings}
+              answeredCount={answers.length}
+              totalQuestions={totalQuestions}
+              onNavigate={switchTab}
+            />
+          )}
+
+          {activeTab === 'mind' && (
+            <MindMapView
+              profileId={activeProfile.id}
+              checkins={checkins}
+              consentGranted={consent.granted}
+              onRequestConsent={() => requestConsentWithCallback()}
+            />
+          )}
+
+          {activeTab === 'studio' && (
+            <AssessmentStudioView
+              profileId={activeProfile.id}
+              consentGranted={consent.granted}
+              onRequestConsent={() => requestConsentWithCallback()}
+              onAddStepToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
+              onCrisisDetected={handleCrisis}
+            />
+          )}
+
+          {activeTab === 'voice' && (
+            <VoiceView
+              profileId={activeProfile.id}
+              consentGranted={consent.granted}
+              onRequestConsent={() => requestConsentWithCallback()}
+              onCrisisDetected={handleCrisis}
+            />
+          )}
+
+          {activeTab === 'life' && (
+            <LifeView
+              profileId={activeProfile.id}
+              checkins={checkins}
+              goals={goals}
+            />
+          )}
+
+          {activeTab === 'skills' && (
+            <SkillsView
+              profileId={activeProfile.id}
+              onAddExerciseToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
+            />
+          )}
+
+          {activeTab === 'wear' && (
+            <WearView
+              profileId={activeProfile.id}
+              checkins={checkins}
+            />
+          )}
+
+          {activeTab === 'relationships' && (
+            <RelationshipsView
+              profile={activeProfile}
+              consentGranted={consent.granted}
+              onRequestConsent={() => requestConsentWithCallback()}
+              onCrisisDetected={handleCrisis}
+            />
+          )}
+
+          {activeTab === 'habits' && (
+            <HabitsView
+              habitAnswers={habitAnswers}
+              cravings={habitCravings}
+              plans={habitPlans}
+              psychAnswers={answers}
+              consentGranted={consent.granted}
+              onHabitsChanged={() => void refreshHabitsData()}
+              onAddStepToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
+              onRequestConsent={() => requestConsentWithCallback()}
+            />
+          )}
+
+          {activeTab === 'assessment' && (
+            <AssessmentView
+              profile={activeProfile}
+              answers={answers}
+              fears={fears}
+              aiConfigured={health.configured}
+              consentGranted={consent.granted}
+              onAnswerSaved={(entry) =>
+                setAnswers((prev) => {
+                  const filtered = prev.filter((a) => a.questionId !== entry.questionId);
+                  return [...filtered, entry];
+                })
+              }
+              onFearsSaved={setFears}
+              onRequestConsent={() => requestConsentWithCallback()}
+              onCrisisDetected={handleCrisis}
+              onStartReportAnalysis={() => void startReportAnalysis()}
+              onOpenAllAnswers={() => setAnswersDialogOpen(true)}
+              onPauseToDashboard={() => switchTab('dashboard')}
+            />
+          )}
+
+          {activeTab === 'analyzing' && (
+            <AnalysisView
+              stages={stages}
+              error={analysisError}
+              onRetry={() => void startReportAnalysis()}
+              onOpenAiSettings={() => setAiSettingsOpen(true)}
+              onRequestConsent={() => requestConsentWithCallback(() => void startReportAnalysis())}
+              onBackToAssessment={() => switchTab('assessment')}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportView
+              reports={reports}
+              onStartNewAnalysis={() => void startReportAnalysis()}
+              onExportPdf={() => window.print()}
+              onOpenAllAnswers={() => setAnswersDialogOpen(true)}
+              onOpenDeleteConfirm={() => setDeleteDialogOpen(true)}
+              onOpenAssistant={() => switchTab('assistant')}
+              onAddPlanStepToCalendar={(step) => void handleAddCalendarTask(step.title, step.rationale)}
+            />
+          )}
+
+          {activeTab === 'assistant' && (
+            <AssistantView
+              profile={activeProfile}
+              conversations={conversations}
+              answersCount={answers.length}
+              habitsCount={habitAnswers.length}
+              goalsCount={goals.length}
+              checkinsCount={checkins.length}
+              aiConfigured={health.configured}
+              consentGranted={consent.granted}
+              onConversationsChanged={() =>
+                void apiRequest<AssistantConversation[]>('/api/assistant/conversations').then(setConversations)
+              }
+              onAddStepToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
+              onCreateGoalFromAssistant={(t, c) => void handleCreateGoal(t, c)}
+              onRequestConsent={() => requestConsentWithCallback()}
+              onOpenAiSettings={() => setAiSettingsOpen(true)}
+              onCrisisDetected={handleCrisis}
+            />
+          )}
+
+          {activeTab === 'goals' && (
+            <GoalsView
+              goals={goals}
+              consentGranted={consent.granted}
+              onGoalsChanged={() => void apiRequest<PersonalGoal[]>('/api/goals').then(setGoals)}
+              onAddStepToCalendar={(t, gid) => void handleAddCalendarTask(t, 'Шаг к цели', gid)}
+              onRequestConsent={() => requestConsentWithCallback()}
+            />
+          )}
+
+          {activeTab === 'calendar' && (
+            <CalendarView
+              events={calendarEvents}
+              goals={goals}
+              consentGranted={consent.granted}
+              onEventsChanged={() => void apiRequest<CalendarEventItem[]>('/api/calendar').then(setCalendarEvents)}
+              onRequestConsent={() => requestConsentWithCallback()}
+            />
+          )}
+
+          {activeTab === 'tracker' && (
+            <TrackerView
+              checkins={checkins}
+              reviews={reviews}
+              reminderSettings={reminders}
+              consentGranted={consent.granted}
+              onCheckinsChanged={() => {
+                void apiRequest<StateCheckin[]>('/api/checkins').then(setCheckins);
+                void apiRequest<CalendarEventItem[]>('/api/calendar').then(setCalendarEvents);
+              }}
+              onReviewsChanged={() => void apiRequest<PeriodReview[]>('/api/reviews').then(setReviews)}
+              onCadenceChanged={(c) => void handleUpdateCadence(c)}
+              onCrisisDetected={handleCrisis}
+              onRequestConsent={() => requestConsentWithCallback()}
+            />
+          )}
+
+          {activeTab === 'analytics' && (
+            <AnalyticsView
+              checkins={checkins}
+              goals={goals}
+              events={calendarEvents}
+              habitAnswers={habitAnswers}
+              habitCravings={habitCravings}
+              reports={reports}
+              reviews={reviews}
+            />
+          )}
+
+          {activeTab === 'reminders' && (
+            <RemindersView
+              profileId={activeProfile.id}
+              settings={reminders}
+              onSettingsChanged={setReminders}
+            />
+          )}
+
+          {activeTab === 'care' && activeProfile.mode === 'care' && (
+            <CareModeView
+              profile={activeProfile}
+              onProfileUpdated={refreshProfiles}
+              onCrisisTriggered={handleCrisis}
+            />
+          )}
+
+          {activeTab === 'memory' && (
+            <MemoryView
+              profiles={profiles}
+              activeProfile={activeProfile}
+              consent={consent}
+              answers={answers}
+              authStatus={authStatus}
+              minorsCareEnabled={Boolean(health.minorsCareEnabled)}
+              onSwitchProfile={handleSwitchProfile}
+              onProfilesChanged={refreshProfiles}
+              onConsentToggle={(g) => void handleSetConsent(g)}
+              onAnswersChanged={() => void apiRequest<AnswerEntry[]>('/api/answers').then(setAnswers)}
+              onAuthChanged={setAuthStatus}
+              onOpenAiSettings={() => setAiSettingsOpen(true)}
+              onOpenCareTab={() => switchTab('care')}
+              onOpenDeleteConfirm={() => setDeleteDialogOpen(true)}
+            />
+          )}
+        </Suspense>
+      )}
+
+      {activeTab === 'crisis' && (
+        <CrisisScreen
+          profile={activeProfile}
+          sourceLabel={crisisSource || 'Критический сигнал'}
+          onAcknowledgeSafe={() => {
+            setCrisisSource(null);
+            switchTab('dashboard');
+          }}
+        />
+      )}
+
+      <ConsentDialog
+        open={consentDialogOpen}
+        onAccept={() => void handleSetConsent(true)}
+        onDecline={() => void handleSetConsent(false)}
+        onDismiss={() => {
+          setPendingConsentAction(null);
+          setConsentDialogOpen(false);
+        }}
+      />
+
+      <ServerAiSettingsDialog
+        open={aiSettingsOpen}
+        configured={health.configured}
+        provider={health.provider}
+        model={health.model}
+        onUpdated={refreshHealth}
+        onClose={() => setAiSettingsOpen(false)}
+      />
+
+      <DeleteConfirmDialog
+        open={deleteDialogOpen}
+        onClose={() => setDeleteDialogOpen(false)}
+        onConfirmDelete={() => void handleWipeAllData()}
+      />
+
+      <AllAnswersDialog
+        open={answersDialogOpen}
+        answers={answers}
+        onClose={() => setAnswersDialogOpen(false)}
+      />
+    </>
+  );
+};

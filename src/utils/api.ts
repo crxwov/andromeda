@@ -1,0 +1,140 @@
+export class ApiClientError extends Error {
+  code: string;
+  hint?: string;
+  status: number;
+
+  constructor(code: string, message: string, status: number, hint?: string) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.hint = hint;
+  }
+}
+
+let activeProfileId = 'personal-default';
+let activeAuthToken: string | null =
+  typeof window !== 'undefined' ? window.sessionStorage.getItem('dp_auth_token') : null;
+let customBackendUrl: string =
+  typeof window !== 'undefined' ? window.localStorage.getItem('dp_backend_url') || '' : '';
+let authRequiredListener: (() => void) | null = null;
+
+export function setApiBaseUrl(url: string): void {
+  const cleaned = url.trim().replace(/\/+$/, '');
+  customBackendUrl = cleaned;
+  if (typeof window !== 'undefined') {
+    if (cleaned) {
+      window.localStorage.setItem('dp_backend_url', cleaned);
+    } else {
+      window.localStorage.removeItem('dp_backend_url');
+    }
+  }
+}
+
+export function getApiBaseUrl(): string {
+  return customBackendUrl;
+}
+
+export function buildApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const base = customBackendUrl;
+  return base ? `${base}${path.startsWith('/') ? path : `/${path}`}` : path;
+}
+
+export function setApiProfileId(profileId: string): void {
+  activeProfileId = profileId || 'personal-default';
+}
+
+export function getApiProfileId(): string {
+  return activeProfileId;
+}
+
+export function setApiAuthToken(token: string | null): void {
+  activeAuthToken = token;
+  if (typeof window !== 'undefined') {
+    if (token) {
+      window.sessionStorage.setItem('dp_auth_token', token);
+    } else {
+      window.sessionStorage.removeItem('dp_auth_token');
+    }
+  }
+}
+
+export function getApiAuthToken(): string | null {
+  return activeAuthToken;
+}
+
+export function setOnAuthRequired(cb: (() => void) | null): void {
+  authRequiredListener = cb;
+}
+
+export async function apiRequest<T>(
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  headers.set('x-profile-id', activeProfileId);
+  if (activeAuthToken && !headers.has('x-auth-token')) {
+    headers.set('x-auth-token', activeAuthToken);
+  }
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(buildApiUrl(url), { ...options, headers });
+  } catch {
+    throw new ApiClientError(
+      'NETWORK_ERROR',
+      'Сервер приложения не отвечает.',
+      0,
+      'Убедитесь, что локальный сервер DEEP PROFILE запущен.'
+    );
+  }
+
+  const text = await res.text();
+  let parsed: Record<string, unknown> | null = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 && String(parsed?.code || '') === 'AUTH_REQUIRED') {
+      setApiAuthToken(null);
+      authRequiredListener?.();
+    }
+    throw new ApiClientError(
+      String(parsed?.code || `HTTP_${res.status}`),
+      String(parsed?.message || `Ошибка сервера (HTTP ${res.status}).`),
+      res.status,
+      parsed?.hint ? String(parsed.hint) : undefined
+    );
+  }
+
+  return (parsed as T) ?? ({} as T);
+}
+
+export async function apiDownloadBlob(url: string, filename: string): Promise<void> {
+  const headers = new Headers();
+  headers.set('x-profile-id', activeProfileId);
+  if (activeAuthToken) {
+    headers.set('x-auth-token', activeAuthToken);
+  }
+  const res = await fetch(buildApiUrl(url), { method: 'GET', headers });
+  if (!res.ok) {
+    throw new ApiClientError(`HTTP_${res.status}`, `Не удалось скачать файл (HTTP ${res.status}).`, res.status);
+  }
+  const blob = await res.blob();
+  const objUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objUrl);
+}

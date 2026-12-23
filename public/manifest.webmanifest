@@ -1,0 +1,18 @@
+{
+  "name": "DEEP PROFILE",
+  "short_name": "DEEP PROFILE",
+  "description": "Персональное исследование психологического состояния, ИИ-помощник и трекер эмоционального состояния.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0066cc",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
