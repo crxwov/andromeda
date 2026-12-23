@@ -39,7 +39,7 @@
 - **Анти-ярлычность**: профиль стиля остаётся пересматриваемым и адаптируется под сиюминутное состояние (усталость/кризис vs ресурс/исследование).
 
 ### 2.5. `MEMORY AND KNOWLEDGE ARCHITECTURE`
-Связка с 12-уровневой моделью памяти и многослойным `DEEP KNOWLEDGE GRAPH` описана детально в [docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md).
+Связка с 12-уровневой моделью памяти и многослойным `DEEP KNOWLEDGE GRAPH` описана детально в [docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md](../docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md).
 
 ### 2.6. `ADAPTIVE DISCLOSURE AND CONSENT`
 Серверный **Consent Resolver** проверяет 8 параметров перед передачей данных в промпт или внешнему субъекту: *какие именно сведения, цель, срок, формат, контекст, кому, право отзыва, поведение созданных копий* (`SECURITY.md`).

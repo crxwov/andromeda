@@ -9,8 +9,8 @@
 ---
 
 ## 1. Что было изучено
-- **Документация и журнал решений**: [ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ARCHITECTURE.md), [DECISIONS.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DECISIONS.md) (`ADR-001..014`), [SECURITY.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/SECURITY.md), [DESIGN_PLAN.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DESIGN_PLAN.md), [ROADMAP.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ROADMAP.md), [DEEP_DUO_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_SPECIFICATION.md), [DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md), трекеры [TASKS.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/TASKS.md), [PROJECT_STATE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/PROJECT_STATE.md), [CHANGELOG.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/CHANGELOG.md), [NEXT_SESSION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/NEXT_SESSION.md), [project-state.json](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/project-state.json).
-- **Текущая кодовая база Phase A (как свидетельство фактического состояния, без правок)**: [shared/types.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/shared/types.ts), [src/App.tsx](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/src/App.tsx), [src/components/Header.tsx](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/src/components/Header.tsx), [server/index.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/index.ts), модули [server/modules/governance.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/governance.ts), [relationshipsBridge.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/relationshipsBridge.ts), [careEnhanced.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/careEnhanced.ts), [voice.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/voice.ts), [server/pushService.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/pushService.ts), [server/db.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/db.ts), [server/modules/schemaV4.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/schemaV4.ts).
+- **Документация и журнал решений**: [ARCHITECTURE.md](../ARCHITECTURE.md), [DECISIONS.md](../DECISIONS.md) (`ADR-001..014`), [SECURITY.md](../SECURITY.md), [DESIGN_PLAN.md](../DESIGN_PLAN.md), [ROADMAP.md](../ROADMAP.md), [DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md), [DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md](../docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md), трекеры [TASKS.md](../TASKS.md), [PROJECT_STATE.md](../PROJECT_STATE.md), [CHANGELOG.md](../CHANGELOG.md), [NEXT_SESSION.md](../NEXT_SESSION.md), [project-state.json](../project-state.json).
+- **Текущая кодовая база Phase A (как свидетельство фактического состояния, без правок)**: [shared/types.ts](../shared/types.ts), [src/App.tsx](../src/App.tsx), [src/components/Header.tsx](../src/components/Header.tsx), [server/index.ts](../server/index.ts), модули [server/modules/governance.ts](../server/modules/governance.ts), [relationshipsBridge.ts](../server/modules/relationshipsBridge.ts), [careEnhanced.ts](../server/modules/careEnhanced.ts), [voice.ts](../server/modules/voice.ts), [server/pushService.ts](../server/pushService.ts), [server/db.ts](../server/db.ts), [server/modules/schemaV4.ts](../server/modules/schemaV4.ts).
 
 ## 2. Какие ранее принятые решения удалось восстановить
 1. **`ADR-001..008`**: сохранность `deep-profile.sqlite` (`phaseA_v5` + SHA-256 бэкап + rollback), изоляция детского режима флагом **`CARE_MINORS_ENABLED = false`** (`ADR-004`), `AES-256-GCM` + `scrypt`, субъектная авторизация `auth_accounts`, `7` критериев `Intelligence Quality` (`ADR-007`), визуал `Graphite-First Luxury Editorial + Светлая тема`.
@@ -19,7 +19,7 @@
 4. **`ADR-014`**: 4-стадийный **Production Security Gate** (многопользовательский `DUO` запрещён в production при открытых `P0`); 3 раздельных действия `LEGACY` с честным указанием пределов удаления внешних копий; 6 правил жизненного контекста и запрет наследования `L1–L5`; строгая 6-уровневая шкала статусов отчётов.
 
 ## 3. Итоговая архитектура DEEP PROFILE
-- **Единая экосистема на общем ядре**: один веб/PWA-клиент + Capacitor Android APK + Telegram-бот работают поверх единого `Express + SQLite WAL + AES-256-GCM` ядра и 5-стадийного `AI Orchestrator` ([ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ARCHITECTURE.md), [DEEP_PROFILE_SYSTEM_MAP.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_SYSTEM_MAP.md)).
+- **Единая экосистема на общем ядре**: один веб/PWA-клиент + Capacitor Android APK + Telegram-бот работают поверх единого `Express + SQLite WAL + AES-256-GCM` ядра и 5-стадийного `AI Orchestrator` ([ARCHITECTURE.md](../ARCHITECTURE.md), [DEEP_PROFILE_SYSTEM_MAP.md](../docs/DEEP_PROFILE_SYSTEM_MAP.md)).
 - **Максимум 3 пространства верхнего уровня (§3)**:
   1. `МОЁ ПРОСТРАНСТВО` (`DEEP SOLO`);
   2. `ОТНОШЕНИЯ` (`DEEP DUO`: `DEEP ROMANCE` / `DEEP FRIENDSHIP` / `legacy_unclassified`);
@@ -30,52 +30,52 @@
 - **Статус**: `DOCUMENTED`, `ARCHITECTURE_REVIEWED` (частично расходится с кодом Phase A — см. разделы 11 и 15).
 
 ## 4. Итоговая архитектура DEEP SOLO
-- **Детальная спецификация**: [DEEP_SOLO_MASTER_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_SOLO_MASTER_SPECIFICATION.md).
+- **Детальная спецификация**: [DEEP_SOLO_MASTER_SPECIFICATION.md](../docs/DEEP_SOLO_MASTER_SPECIFICATION.md).
 - **Модель `PERSON × SITUATION × STATE × TIME` и 18 доменов**: от `DEEP IDENTITY`, `MIND`, `EMOTIONS`, `BEHAVIOR`, `VALUES`, `SELF`, `HISTORY`, `EXPERIENCES`, `TRANSITIONS`, `FUTURE`, `MOTIVATION`, `GOALS`, `RELATION TO WORLD`, `STRESS & COPING`, `WELLBEING`, `INTERESTS`, `SKILLS & POTENTIAL` до интегрированного 18-го домена `DEEP PERSONALITY DYNAMICS`. Зафиксированы семантические разграничения (`IDENTITY ≠ SELF`, `HISTORY ≠ EXPERIENCES ≠ TRANSITIONS`, `VALUES ≠ MOTIVATION ≠ GOALS`).
 - **8 функциональных систем (§5.1)**: `Assessments` (добровольный цикл + валидированные шкалы `A–M`), `Analysis` (`ANALYSIS-01`, 10-польный паспорт гипотез), `Insights` (`наблюдение → интерпретация → проверка → шаг`), `Knowledge Graph` (5 слоёв), `Companion/Bond/Persona` (живой диалог без имитации нужды в пользователе и без гендерных стереотипов), `Growth`, `Progress` (все **12 подмодулей**, включая `Memory Album` без аудио и правило лёгкого уместного юмора при прокрастинации вне кризиса) и `Support` (странозависимая кризисная маршрутизация).
 - **Статус**: `DOCUMENTED`, `ARCHITECTURE_REVIEWED`; в коде v4 реализации 18-доменной модели и единой системы `Insights` `NOT_IMPLEMENTED` (`PARTIAL` только по базовым `14` шкалам `A–M, S` и фрагментам `Mind/Life/Skills/Wear`).
 
 ## 5. Итоговая архитектура DEEP DUO
-- **Детальная спецификация**: [DEEP_DUO_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_SPECIFICATION.md) (учитывает `ADR-013`, `ADR-014`, `ADR-015`, `ADR-016`).
+- **Детальная спецификация**: [DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md) (учитывает `ADR-013`, `ADR-014`, `ADR-015`, `ADR-016`).
 - **Состав**: 26 базовых механизмов + **8 новых систем (`01–08`)** + **15 дополнительных механизмов** (включая новый Модуль **08. `DEEP RELATIONSHIP CARE` / `DUO-CARE-01`**: 10 направлений повседневной и эмоциональной заботы + `Care Translation`, `Care Moments`, `Care Adaptation`, строго без контроля, долгов, рейтингов и клинических метрик).
 - **Разделение и защита**: строгая изоляция `DEEP ROMANCE` от `DEEP FRIENDSHIP` и `legacy_unclassified`; приоритет #0 для `DEEP SAFETY BOUNDARY` (`SEC-DUO-01`, `SEC-DUO-08`); 5 независимых проекций асимметрии без баллов совместимости; раздельные `Private Companion` и `Shared Companion`; 4-слойный `Legacy` с 3 независимыми действиями при `Separation`.
 - **Единый мобильный UX (`390px`)**: контекстный хаб (`Общение / Контекстный разбор / Забота и близость / Память и Договорённости`), текстовый и медийный мессенджер без голоса.
 - **Статус**: `DOCUMENTED`, `ARCHITECTURE_REVIEWED`, `MANUALLY_REVIEWED`; код Phase A — `PARTIAL` (`relationshipsBridge.ts` с открытыми `5 P0` и `3 P1` дефектами безопасности), модули `01–08` — `NOT_IMPLEMENTED`, сценарии — `NOT_TESTED` (`0 / 27 DUO`).
 
 ## 6. Итоговая архитектура DEEP CARE
-- **Детальная спецификация**: [DEEP_CARE_MASTER_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_CARE_MASTER_SPECIFICATION.md).
+- **Детальная спецификация**: [DEEP_CARE_MASTER_SPECIFICATION.md](../docs/DEEP_CARE_MASTER_SPECIFICATION.md).
 - **11+ ролей (§7.1)**: `adult_client` (`ward`), `child` / `teen`, `legal_guardian` *(за флагом `<18`)*, `psychologist`, `psychotherapist`, `psychiatrist`, `allied_specialist`, `supervisor`, `org_admin`/`care_admin`, `researcher`.
 - **Ключевые контуры (§7.2–§7.9)**: разделение `Personal CARE` vs `Professional Workspace` (`InternalClinicalNote` аппаратно и модельно скрыты от клиента и админа организации); `Assessments` с категорическим запретом автодиагнозов со стороны AI; **5** сценариев коллаборации и консилиумов по `CareDelegation`; **8-слойная** структура `CARE Reporting`; честное предупреждение об отсутствии круглосуточного живого 24/7 надзора с кризисным перенаправлением по `countryCode`; строгий запрет HR-скоринга сотрудников для `org_admin` (§7.9).
 - **Детский и подростковый режим (§7.5)**: архитектура спроектирована полностью (`MinorPrivateWorkspace ↔ GuardianAuthorizedView ↔ SpecialistWorkspace`, защита от семейного принуждения и исключение опасного лица), но **заблокирована флагом `CARE_MINORS_ENABLED = false`** (`BLOCKED` до сертификации по `ADR-004` / `ADR-016`).
 - **Статус**: `DOCUMENTED`, `ARCHITECTURE_REVIEWED`; в коде — `PARTIAL` (3 роли `CareStaffRole`, `careEnhanced.ts`, открытая вкладка в `Header.tsx`); 11+ ролей, `InternalClinicalNote`, консилиумы и `8`-слойные отчёты — `NOT_IMPLEMENTED`; контур `<18` — `BLOCKED` флагом `CARE_MINORS_ENABLED=false`.
 
 ## 7. Архитектура общего интеллектуального ядра
-- **Спецификации**: [DEEP_PROFILE_AI_CORE_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_AI_CORE_SPECIFICATION.md) и [DEEP_PROFILE_AI_ORCHESTRATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_AI_ORCHESTRATION.md).
+- **Спецификации**: [DEEP_PROFILE_AI_CORE_SPECIFICATION.md](../docs/DEEP_PROFILE_AI_CORE_SPECIFICATION.md) и [DEEP_PROFILE_AI_ORCHESTRATION.md](../docs/DEEP_PROFILE_AI_ORCHESTRATION.md).
 - **7 механизмов `DEEP INTELLIGENCE`**: `Adaptive Agent` (5+ режимов глубины и право промолчать), `Micro → Macro Intelligence` (5 запретов), `Fast Memory Link`, `Style Adaptation` (отдельно от гендерных стереотипов и `Persona`), `Memory & Knowledge Architecture`, `Adaptive Disclosure & Consent`, `Research & Verification` (с критерием достаточности).
 - **6-стадийный сквозной конвейер (`Stage 0 → Stage 5`)**: `Stage 0 (Server Auth, Prompt Injection Data-Only Sanitizer, Safety/Crisis)` → `Stage 1 (Consent Resolver & Space Filter)` → `Stage 2 (Adaptive Agent Routing & Context Window)` → `Stage 3 (Fast Memory Link & Provenance TTL)` → `Stage 4 (LLM Call: ответ | кандидаты | противоречия | гипотезы | память, с 401 AI_NOT_CONFIGURED при отсутствии ключа)` → `Stage 5 (Output Filter & Audit)`.
 - **Статус**: `DOCUMENTED`, `ARCHITECTURE_REVIEWED`; целевой оркестратор в коде — `NOT_IMPLEMENTED` (`PARTIAL` в `aiServices.ts`).
 
 ## 8. Архитектура памяти и DEEP BRIDGE
-- **12 типов записей памяти (§4.5)**: `RawMessage`, `Event`, `ConfirmedFact`, `UserMemory`, `Observation`, `Interpretation`, `Hypothesis` (с обязательным **10-польным паспортом**), `SynthesisConclusion`, `ScenarioProjection`, `Recommendation`, `ActionPlan`, `Goal` ([DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md)).
+- **12 типов записей памяти (§4.5)**: `RawMessage`, `Event`, `ConfirmedFact`, `UserMemory`, `Observation`, `Interpretation`, `Hypothesis` (с обязательным **10-польным паспортом**), `SynthesisConclusion`, `ScenarioProjection`, `Recommendation`, `ActionPlan`, `Goal` ([DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md](../docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md)).
 - **`DEEP KNOWLEDGE GRAPH`**: 5 предметных слоёв, рёбра `CONFIRMED / PROBABLE / HYPOTHETICAL`, анти-причинный инвариант (`co-occurs ≠ causes`), право на оспаривание (`dispute`) и `TTL` без вечных ярлыков.
-- **`DEEP BRIDGE`**: внутренний шлюз для 4 направлений (`SOLO → DUO`, `SOLO → CARE`, `DUO → CARE` [строго оба согласия], `CARE Pro ↔ CARE Personal`) с единым конвейером `Draft → AI Assist → Edit → Scrub → Consent → Dispatch`, 8-польным `BridgeTransfer` и принудительной очисткой `privateDraftContext` ([DEEP_BRIDGE_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_BRIDGE_SPECIFICATION.md)).
-- **Концептуальная модель данных**: **28** сущностей (все 24 обязательные §13 + `Organization`, `CareDelegation`, `InternalClinicalNote`, `ExternalLoadWindow`) ([DEEP_PROFILE_DATA_MODEL.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_DATA_MODEL.md)).
+- **`DEEP BRIDGE`**: внутренний шлюз для 4 направлений (`SOLO → DUO`, `SOLO → CARE`, `DUO → CARE` [строго оба согласия], `CARE Pro ↔ CARE Personal`) с единым конвейером `Draft → AI Assist → Edit → Scrub → Consent → Dispatch`, 8-польным `BridgeTransfer` и принудительной очисткой `privateDraftContext` ([DEEP_BRIDGE_SPECIFICATION.md](../docs/DEEP_BRIDGE_SPECIFICATION.md)).
+- **Концептуальная модель данных**: **28** сущностей (все 24 обязательные §13 + `Organization`, `CareDelegation`, `InternalClinicalNote`, `ExternalLoadWindow`) ([DEEP_PROFILE_DATA_MODEL.md](../docs/DEEP_PROFILE_DATA_MODEL.md)).
 - **Статус**: `DOCUMENTED`, `ARCHITECTURE_REVIEWED`; 12-слойная память и полные мосты `SOLO↔CARE` / `DUO↔CARE` в коде `NOT_IMPLEMENTED` (в Phase A есть `data_provenance` и частичный `DUO` bridge).
 
 ## 9. Безопасность и приватность
-- **Канон**: [SECURITY.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/SECURITY.md) (объединяет #6 `Consent & Privacy`, #7 `Threat Model` и #8 `Safety & Data Lifecycle`).
+- **Канон**: [SECURITY.md](../SECURITY.md) (объединяет #6 `Consent & Privacy`, #7 `Threat Model` и #8 `Safety & Data Lifecycle`).
 - **8 обязательных параметров согласий (§11.2)** охватывают 8 контуров (`ai_dialogue`, `memory_extraction`, `proactive_checkin`, `solo_to_duo_bridge + L1–L5`, `duo_proactive / future / life_context`, `solo_to_care_bridge + minors_guard`, `media_vault` без аудио, `wear_telemetry`).
 - **8 категорий жизненного цикла (§11.3)**: от исходных `SOLO`, совместных `DUO`, личных копий `LEGACY` и медиа без аудио до клинических `CARE`, пользовательских экспортов, 30-дневной ротации зашифрованных бэкапов и append-only журналов безопасности — с честным разграничением ограничений неуправляемых скачанных копий.
 - **Единый `Safety Boundary` (§11.4)** и **10 AI Security векторов (§11.5)**: Data-Only санитизация от Prompt Injection, инвалидация кэшей по `consentEpoch`, изоляция `InternalClinicalNote`, защита несовершеннолетнего при семейном давлении, запрет HR-скоринга `org_admin`, нейтральные уведомления без утечки угроз (`SEC-DUO-08`), обязательный 4-стадийный **Production Security Gate**.
 - **Статус**: контур **Phase A** — `AUTOMATED_TESTED` & `PASSED` (`11/11`); целевые меры Phase B–G и закрытие `SEC-DUO-01..08` / `T-CARE-1` / `req.query.authToken` — `DOCUMENTED`, `MANUALLY_REVIEWED` (`NOT_TESTED` / открытые дефекты до реализации).
 
 ## 10. Психологические и этические ограничения
-- **Зафиксированы в** [AI_CORE_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_AI_CORE_SPECIFICATION.md) (§3), [DEEP_DUO_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_SPECIFICATION.md), [DEEP_CARE_MASTER_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_CARE_MASTER_SPECIFICATION.md).
+- **Зафиксированы в** [AI_CORE_SPECIFICATION.md](../docs/DEEP_PROFILE_AI_CORE_SPECIFICATION.md) (§3), [DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md), [DEEP_CARE_MASTER_SPECIFICATION.md](../docs/DEEP_CARE_MASTER_SPECIFICATION.md).
 - **Ключевые табу**: диагнозы силами AI; баллы и проценты совместимости в `DUO`; имитация привязанности/одиночества AI; превращение единичной фразы, паузы или тишины в черту/признак холодности; давление в `TRUST` / `ROMANCE REVIVAL`; смешение `потребности`, `желания`, `просьбы` и `границы`; HR-профилирование сотрудников; стыд за паузы и прокрастинацию.
 - **Обязательная речевая честность AI**: явное право и шаблон ответа *«Я пока не знаю»*, *«У меня недостаточно информации»*, *«Есть несколько возможных объяснений»*, *«Я могу ошибаться»*, *«Давай проверим, правильно ли я понял(а)»*.
 
 ## 11. Найденные противоречия
-Полный аудит 10 категорий дефектов зафиксирован в [DEEP_PROFILE_TRACEABILITY_MATRIX.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_TRACEABILITY_MATRIX.md) (разд. 2), [DEEP_DUO_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_SPECIFICATION.md) (`CONF-01..08`) и [DECISIONS.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DECISIONS.md) (`ADR-015`, `ADR-016`):
+Полный аудит 10 категорий дефектов зафиксирован в [DEEP_PROFILE_TRACEABILITY_MATRIX.md](../docs/DEEP_PROFILE_TRACEABILITY_MATRIX.md) (разд. 2), [DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md) (`CONF-01..08`) и [DECISIONS.md](../DECISIONS.md) (`ADR-015`, `ADR-016`):
 1. **§10 Бан голоса vs существующий код Phase A**: в коде присутствуют `server/modules/voice.ts`, `src/components/VoiceView.tsx`, вкладка `DEEP VOICE` в `Header.tsx` и таблица `voice_entries` в SQLite.
 2. **§3 Правило <= 3 пространств vs текущий `Header.tsx:30`**: в коде 5 верхних вкладок (`solo`, `mind_life`, `relationships`, `care`, `settings`), и вкладка `care` открыта любому пользователю.
 3. **`CONF-08` Смешение названий заботы**: `DEEP RELATIONSHIP CARE` (`DUO-CARE-01`) пересекалось по имени с клиническим пространством `DEEP CARE`.
@@ -90,7 +90,7 @@
    - `DUO-CARE-01` изолирован в пространстве имён `duo_care_*` без клинических функций, а `DEEP CARE` в `pro_care_*` (`CONF-08`).
    - Архитектура `Child & Adolescent CARE` описана полностью (§7.5), но остаётся под программным замком `CARE_MINORS_ENABLED = false` вплоть до отдельной сертификации.
    - В `ROADMAP.md` зафиксировано расширение `DomainId` (Phase C, с обратной совместимостью `A–M, S`) и `CareStaffRole` (Phase F).
-   - Утверждён единый **Индекс 20 документов** в [ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ARCHITECTURE.md) (разд. 7) без дублирования канонических корневых файлов.
+   - Утверждён единый **Индекс 20 документов** в [ARCHITECTURE.md](../ARCHITECTURE.md) (разд. 7) без дублирования канонических корневых файлов.
 3. **`CONF-01..07` & `SEC-DUO-01..08`**: устранены на архитектурном уровне через единый `BRIDGE` preview engine, `Step 0 Safety Gate`, таблицу `duo_safety_signals`, `Notification Neutralizer`, разделение `DEMO vs Production 2 аккаунта` и 4-стадийный **Production Security Gate**.
 
 ## 13. Что осталось неопределённым *(после решений Closure Audit `ADR-017`)*
@@ -101,28 +101,28 @@
 4. **Клинические регламенты хранения и сроки `archive/wipe` для `InternalClinicalNote`** по странам и категориям специалистов (**Phase F**).
 
 ## 14. Какие документы созданы и изменены
-Полный индекс **#1–#20** (без дублирования) зафиксирован в [ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ARCHITECTURE.md) (разд. 7):
+Полный индекс **#1–#20** (без дублирования) зафиксирован в [ARCHITECTURE.md](../ARCHITECTURE.md) (разд. 7):
 - **Созданы (12 новых файлов в `docs/`)**:
-  - [DEEP_PROFILE_PRODUCT_VISION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_PRODUCT_VISION.md) (#2)
-  - [DEEP_PROFILE_SYSTEM_MAP.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_SYSTEM_MAP.md) (#3)
-  - [DEEP_PROFILE_AI_CORE_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_AI_CORE_SPECIFICATION.md) (#4)
-  - [DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md) (#5)
-  - [DEEP_SOLO_MASTER_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_SOLO_MASTER_SPECIFICATION.md) (#9)
-  - [DEEP_CARE_MASTER_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_CARE_MASTER_SPECIFICATION.md) (#11)
-  - [DEEP_BRIDGE_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_BRIDGE_SPECIFICATION.md) (#12)
-  - [DEEP_PROFILE_DATA_MODEL.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_DATA_MODEL.md) (#13)
-  - [DEEP_PROFILE_AI_ORCHESTRATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_AI_ORCHESTRATION.md) (#14)
-  - [DEEP_PROFILE_TRACEABILITY_MATRIX.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_TRACEABILITY_MATRIX.md) (#17)
-  - [DEEP_PROFILE_SCENARIO_TEST_CATALOG.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_SCENARIO_TEST_CATALOG.md) (#18)
-  - [DEEP_PROFILE_FINAL_READINESS_REPORT.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_FINAL_READINESS_REPORT.md) (#20)
+  - [DEEP_PROFILE_PRODUCT_VISION.md](../docs/DEEP_PROFILE_PRODUCT_VISION.md) (#2)
+  - [DEEP_PROFILE_SYSTEM_MAP.md](../docs/DEEP_PROFILE_SYSTEM_MAP.md) (#3)
+  - [DEEP_PROFILE_AI_CORE_SPECIFICATION.md](../docs/DEEP_PROFILE_AI_CORE_SPECIFICATION.md) (#4)
+  - [DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md](../docs/DEEP_PROFILE_MEMORY_AND_KNOWLEDGE_ARCHITECTURE.md) (#5)
+  - [DEEP_SOLO_MASTER_SPECIFICATION.md](../docs/DEEP_SOLO_MASTER_SPECIFICATION.md) (#9)
+  - [DEEP_CARE_MASTER_SPECIFICATION.md](../docs/DEEP_CARE_MASTER_SPECIFICATION.md) (#11)
+  - [DEEP_BRIDGE_SPECIFICATION.md](../docs/DEEP_BRIDGE_SPECIFICATION.md) (#12)
+  - [DEEP_PROFILE_DATA_MODEL.md](../docs/DEEP_PROFILE_DATA_MODEL.md) (#13)
+  - [DEEP_PROFILE_AI_ORCHESTRATION.md](../docs/DEEP_PROFILE_AI_ORCHESTRATION.md) (#14)
+  - [DEEP_PROFILE_TRACEABILITY_MATRIX.md](../docs/DEEP_PROFILE_TRACEABILITY_MATRIX.md) (#17)
+  - [DEEP_PROFILE_SCENARIO_TEST_CATALOG.md](../docs/DEEP_PROFILE_SCENARIO_TEST_CATALOG.md) (#18)
+  - [DEEP_PROFILE_FINAL_READINESS_REPORT.md](../docs/DEEP_PROFILE_FINAL_READINESS_REPORT.md) (#20)
 - **Актуализированы на месте (без уничтожения истории)**:
-  - [ARCHITECTURE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ARCHITECTURE.md) (#1 + Индекс 20 документов)
-  - [SECURITY.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/SECURITY.md) (#6, #7, #8: 8 параметров согласий, 8 категорий Data Lifecycle, Safety Boundary & 10 векторов AI Security)
-  - [DEEP_DUO_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_SPECIFICATION.md) (#10: Модуль 08 `DEEP RELATIONSHIP CARE`, `CONF-08`, голосовое исключение, синк B–G)
-  - [DESIGN_PLAN.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DESIGN_PLAN.md) (#15: 3 пространства, скрытие `CARE`, отсутствие голоса, `DUO` из `8` систем + `15` доп.)
-  - [ROADMAP.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ROADMAP.md) (#16: 13 атрибутов на каждую фазу `A–G` + аудит-матрица)
-  - [DECISIONS.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DECISIONS.md) (#19: `ADR-015`, `ADR-016`)
-  - Исторические/статусные файлы: [DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md), [TASKS.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/TASKS.md), [PROJECT_STATE.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/PROJECT_STATE.md), [CHANGELOG.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/CHANGELOG.md), [NEXT_SESSION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/NEXT_SESSION.md), [project-state.json](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/project-state.json).
+  - [ARCHITECTURE.md](../ARCHITECTURE.md) (#1 + Индекс 20 документов)
+  - [SECURITY.md](../SECURITY.md) (#6, #7, #8: 8 параметров согласий, 8 категорий Data Lifecycle, Safety Boundary & 10 векторов AI Security)
+  - [DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md) (#10: Модуль 08 `DEEP RELATIONSHIP CARE`, `CONF-08`, голосовое исключение, синк B–G)
+  - [DESIGN_PLAN.md](../DESIGN_PLAN.md) (#15: 3 пространства, скрытие `CARE`, отсутствие голоса, `DUO` из `8` систем + `15` доп.)
+  - [ROADMAP.md](../ROADMAP.md) (#16: 13 атрибутов на каждую фазу `A–G` + аудит-матрица)
+  - [DECISIONS.md](../DECISIONS.md) (#19: `ADR-015`, `ADR-016`)
+  - Исторические/статусные файлы: [DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md](../docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md), [TASKS.md](../TASKS.md), [PROJECT_STATE.md](../PROJECT_STATE.md), [CHANGELOG.md](../CHANGELOG.md), [NEXT_SESSION.md](../NEXT_SESSION.md), [project-state.json](../project-state.json).
 
 ## 15. Какие механизмы пока отсутствуют в текущем коде
 *(Статус в коде: `NOT_IMPLEMENTED` либо `PARTIAL` базового контура Phase A)*:
@@ -136,8 +136,8 @@
 
 ## 16. Какие риски блокируют реализацию
 1. `5 P0` и `3 P1` уязвимостей `SEC-DUO-01..08` в текущем `relationshipsBridge.ts` (`repairPausedForSafety` на строках `100,193,289,397`, 24-битный инвайт на стр. `92`, старый `getConsent()` на стр. `293,401,623` — **Production DUO заблокирован Production Security Gate**).
-2. **`P0` избыточного доступа в `CARE`**: [middleware.ts:81](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/middleware.ts#L81) сейчас даёт `care_admin` доступ ко всем `profile.mode === 'care'`, а в `careEnhanced.ts` нет `CareDelegation` и разделения `InternalClinicalNote` vs клиент (`<18` при этом жёстко заблокировано `CARE_MINORS_ENABLED = false`).
-3. **`P1` утечки и legacy-конфликт**: `req.query.authToken` в [middleware.ts:24](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/middleware.ts#L24), счётчик шагов в [pushService.ts:128,138](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/pushService.ts#L128), открытая всем вкладка `CARE` и `VoiceView` в `Header.tsx`, упоминание аудио в [governance.ts:53-54](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/governance.ts#L53-L54).
+2. **`P0` избыточного доступа в `CARE`**: [middleware.ts:81](../server/middleware.ts#L81) сейчас даёт `care_admin` доступ ко всем `profile.mode === 'care'`, а в `careEnhanced.ts` нет `CareDelegation` и разделения `InternalClinicalNote` vs клиент (`<18` при этом жёстко заблокировано `CARE_MINORS_ENABLED = false`).
+3. **`P1` утечки и legacy-конфликт**: `req.query.authToken` в [middleware.ts:24](../server/middleware.ts#L24), счётчик шагов в [pushService.ts:128,138](../server/pushService.ts#L128), открытая всем вкладка `CARE` и `VoiceView` в `Header.tsx`, упоминание аудио в [governance.ts:53-54](../server/modules/governance.ts#L53-L54).
 4. **AI Security и изоляция контекста**: отсутствие `Data-Only` санитайзера, `consentEpoch` инвалидации и полного покрытия v4-таблиц в `buildProfileMemorySnapshot`; отсутствие маршрутов `SOLO↔CARE` / `DUO→CARE` / `DUO→SOLO` в `bridgeRouter`.
 5. **Инфраструктурный риск (`Phase G`)**: локальное соседство `.encryption.key` и `server/backups/` на одном диске с БД; отсутствие внешнего `HTTPS/TLS` и vendor-agnostic `KMS/Vault`.
 
@@ -151,7 +151,7 @@
 
 ## 18. Статус Phase B–G
 - **Статус разработки/кода**: **`NOT_IMPLEMENTED` / `NOT_TESTED`** (по `ROADMAP.md` и §0 **Phase B, C, D, E, F и G НЕ НАЧАТЫ**).
-- **Статус спецификации**: **`DOCUMENTED` + `ARCHITECTURE_REVIEWED`** для всех шести фаз (`Phase B` → `Phase G` с 13 атрибутами и блокирующими Security Release Gates в [ROADMAP.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ROADMAP.md)).
+- **Статус спецификации**: **`DOCUMENTED` + `ARCHITECTURE_REVIEWED`** для всех шести фаз (`Phase B` → `Phase G` с 13 атрибутами и блокирующими Security Release Gates в [ROADMAP.md](../ROADMAP.md)).
 - **Исключительный блокер**: контур несовершеннолетних `Child & Adolescent CARE` имеет статус **`BLOCKED`** флагом `CARE_MINORS_ENABLED = false` до отдельной правовой и клинической проверки.
 
 ## 19. Реальная готовность архитектуры
@@ -173,8 +173,8 @@
 1. **Окончательно зафиксированные решения (`ADR-013..017`)**: Вариант A вывода `DEEP VOICE` (разовый экспорт в Phase B + `410 GONE` в Phase C без сохранения голоса в целевом продукте); `TTL` приглашений `DUO` = `48` часов с повторным выпуском; жёсткая блокировка `<18` в `CARE`; предварительный порог `k >= 10` + small-cell suppression + оценка re-ID (без признания самостоятельной гарантией); внешний vendor-agnostic `KMS/Vault`; раздельные права медиа в `DUO LEGACY` без автоперехода прав и 90-дн. окно клиринга вместо вечного удержания.
 2. **Устранённые противоречия**: бан голоса §10 vs `voice.ts`/`VoiceView`/`Header`/`governance.ts:53`; `<=3` пространства vs 5 вкладок `Header.tsx`; `CONF-08` (`duo_care_*` vs `pro_care_*`); `ADR-004` vs §7.5; 6 переходов `DEEP BRIDGE` с 10 параметрами; 9×8 матрица прав `DUO LEGACY`; 22-векторный `Security Final Audit` и 8-звенная сквозная трассировка.
 3. **Остающиеся открытые/ограничительные расхождения (в коде до Phase B–F)**: действующие legacy `voice.ts` / `VoiceView.tsx` / `governance.ts:53`, доступ `care_admin` на все `mode='care'` профили в `middleware.ts:81`, `req.query.authToken` в `middleware.ts:24`, старые заглушки `getConsent()` и `repairPausedForSafety` в `relationshipsBridge.ts`, счётчик шагов в `pushService.ts:128,138`, неполный `buildProfileMemorySnapshot` в `aiServices.ts`.
-4. **Полностью трассируемые требования**: `100%` требований §1–§20, включая `SOLO` (18 доменов, 8 систем, 12 `Progress`), `DUO` (`01–08` вкл. `DEEP RELATIONSHIP CARE`, 15 доп. механизмов, `LEGACY` 9×8), `DEEP BRIDGE` (4+2 пути × 10 атрибутов), `DEEP CARE` (11+ ролей, `InternalClinicalNote`, `<18`, `k>=10`, HR-бан), `AI Core` и `Security` прослежены в сквозной таблице [DEEP_PROFILE_TRACEABILITY_MATRIX.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_TRACEABILITY_MATRIX.md) (разд. 3).
-5. **Не имеют реализации в коде (`NOT_IMPLEMENTED` / `PARTIAL`)**: см. разд. 15 и матрицу [SECURITY.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/SECURITY.md) разд. 5 (все целевые модули `Phase B–G`).
+4. **Полностью трассируемые требования**: `100%` требований §1–§20, включая `SOLO` (18 доменов, 8 систем, 12 `Progress`), `DUO` (`01–08` вкл. `DEEP RELATIONSHIP CARE`, 15 доп. механизмов, `LEGACY` 9×8), `DEEP BRIDGE` (4+2 пути × 10 атрибутов), `DEEP CARE` (11+ ролей, `InternalClinicalNote`, `<18`, `k>=10`, HR-бан), `AI Core` и `Security` прослежены в сквозной таблице [DEEP_PROFILE_TRACEABILITY_MATRIX.md](../docs/DEEP_PROFILE_TRACEABILITY_MATRIX.md) (разд. 3).
+5. **Не имеют реализации в коде (`NOT_IMPLEMENTED` / `PARTIAL`)**: см. разд. 15 и матрицу [SECURITY.md](../SECURITY.md) разд. 5 (все целевые модули `Phase B–G`).
 6. **`P0 / P1` блокеры Production**: `5 P0` (`SEC-DUO-01,02,03,04,07`), **`SEC-DUO-08` (уведомления — `P0`)**, `middleware.ts:81` (`care_admin` на клинические профили `CARE` — `P0`), отсутствие `InternalClinicalNote` разделения (`P0` для `CARE`), а также `P1` (`req.query.authToken`, `consentEpoch`, `magic bytes`, `SEC-DUO-05,06`, 30-дн. авто-ротация и внешний `KMS/TLS`).
 7. **Решения, требующие будущей юридической / клинической / технической проверки**: снятие флага `CARE_MINORS_ENABLED = false` (§7.5), юридическая/статистическая валидация исследовательской модели `k >= 10` + re-ID (§7.9), национальные регламенты сроков хранения `InternalClinicalNote` и кризисной маршрутизации `countryCode`.
 8. **Решения, требующие пользовательского выбора сейчас**: только утверждение запуска **`Phase B`** (либо уточнение приоритетов после Phase B); технические константы и политики уже закрыты в `ADR-017`.
@@ -186,7 +186,7 @@
 ## 22. Дополнение: Итоги этапа SECURITY HOTFIX & ARCHITECTURE REMEDIATION (`v4.1.1-hotfix`)
 *(Выполнено после Closure Audit по отдельному ограниченному разрешению `SECURITY HOTFIX`; фазы **Phase B–G** не запускались, DDL-миграции SQLite не выполнялись).*
 
-- **Единый серверный контур ([server/security/core.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/security/core.ts))**: объединены резолверы авторизации, владения профилем, членства `DUO`, `Consent` / `Disclosure`, `CARE Authorization & CareDelegation`, `InternalClinicalNote`, приватный `Safety Boundary`, `validateBridgeDirection` (6 путей), `<UNTRUSTED_DATA>` санитайзер, `validateAiOutputPrivacy` и проверка `magic bytes`.
+- **Единый серверный контур ([server/security/core.ts](../server/security/core.ts))**: объединены резолверы авторизации, владения профилем, членства `DUO`, `Consent` / `Disclosure`, `CARE Authorization & CareDelegation`, `InternalClinicalNote`, приватный `Safety Boundary`, `validateBridgeDirection` (6 путей), `<UNTRUSTED_DATA>` санитайзер, `validateAiOutputPrivacy` и проверка `magic bytes`.
 - **Закрытые серверные P0/P1 уязвимости**: устранён автоматический байпас `care_admin` на клинические профили (`403 CARE_CLINICAL_FORBIDDEN`), удалён общий флаг `repairPausedForSafety` из ответов партнёру, заблокированы альтернативные пути обхода `Repair` / `Shared AI` / `Bridge`, заменены 24-битные коды на 128-битные одноразовые SHA-256 инвайты (`48h TTL`, `/revoke`, `/reissue`, `accepted: true`, `429`), удалён `req.query.authToken` (клиентский экспорт переведён на `Blob` + `x-auth-token`), запрещён `singleUserDemoMode` в `production`, внедрены `consentEpoch` и строгий нейтральный push с подавлением при `Safety` / `Separation`.
-- **Верификация без изменений схемы БД**: `PRAGMA integrity_check = ok`, `47` таблиц и `5` профилей сохранены (`migration_history = phaseA_v5`); `npm test` пройдено **`13/13`** (включая **`20/20`** сценариев безопасности в [tests/security.test.mjs](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/tests/security.test.mjs)); `npm run build` (`vite build && tsc --noEmit`) — `0` ошибок.
+- **Верификация без изменений схемы БД**: `PRAGMA integrity_check = ok`, `47` таблиц и `5` профилей сохранены (`migration_history = phaseA_v5`); `npm test` пройдено **`13/13`** (включая **`20/20`** сценариев безопасности в [tests/security.test.mjs](../tests/security.test.mjs)); `npm run build` (`vite build && tsc --noEmit`) — `0` ошибок.
 - **Остаётся за пределами SECURITY HOTFIX (Phase B–G)**: 3-пространственная навигация, сокрытие `CARE` в UI, вывод `DEEP VOICE`, 18 доменов `SOLO`, модули `DUO 01–08`, полный `CARE` 11+, внешний `KMS/Vault`, `HTTPS/TLS/HSTS`, авто-ротация бэкапов, исследовательская витрина, `44` сквозных сценария, а также **независимый внешний аудит безопасности и внешний пентест** до production-запуска.

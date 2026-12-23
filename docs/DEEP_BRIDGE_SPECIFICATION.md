@@ -58,6 +58,6 @@
   2. `Shared Companion` (`DUO`) читает **только** `Messenger`, отправленные через `Bridge` и активные `L2–L5` гранты, проверяя `Step 0 Safety Boundary` и `consentEpoch`; **никогда** не читает `SOLO` и `privateDraftContext`.
   3. `Professional AI` (`CARE`) работает строго в контуре делегированного специалиста (`CareDelegation`) и лишь по явно переданным через `SOLO → CARE` / `DUO → CARE` сводкам, разделяя гипотезы AI от выводов специалиста.
 - **Фактическое состояние кода Phase A (`MANUALLY_REVIEWED`)**:
-  - В [relationshipsBridge.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/relationshipsBridge.ts#L585-L589) уже реализована очистка `privateDraftContext: ''` при отдаче партнёру (`Bridge GET / reply`), однако строка `623` использует устаревший общий `getConsent(profile.id).granted` вместо гранулярного `solo_to_duo_bridge` + 8-польного `BridgeTransfer`.
+  - В [relationshipsBridge.ts](../server/modules/relationshipsBridge.ts#L585-L589) уже реализована очистка `privateDraftContext: ''` при отдаче партнёру (`Bridge GET / reply`), однако строка `623` использует устаревший общий `getConsent(profile.id).granted` вместо гранулярного `solo_to_duo_bridge` + 8-польного `BridgeTransfer`.
   - Маршруты **`SOLO → CARE`, `DUO → CARE`, `CARE → Personal` и `DUO → SOLO Legacy` в коде `bridgeRouter` отсутствуют (`NOT_IMPLEMENTED`)**.
-  - Изоляция `InternalClinicalNote` vs `CARE Personal` в [careEnhanced.ts](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/server/modules/careEnhanced.ts) **не реализована (`NOT_IMPLEMENTED`)**.
+  - Изоляция `InternalClinicalNote` vs `CARE Personal` в [careEnhanced.ts](../server/modules/careEnhanced.ts) **не реализована (`NOT_IMPLEMENTED`)**.

@@ -4,10 +4,10 @@
 **Ограничение этапа:** документ описывает целевую архитектуру **DEEP DUO**; код и схема SQLite-базы (`phaseA_v5`) до отдельного разрешения не изменяются.  
 **Первичные источники решений (без дублирования):**
 - *Архитектура подсистемы `DEEP DUO`, модульные границы (`CONF-01..08`), карта зависимостей, модель данных, оркестрация и сценарии* — настоящий документ.
-- *Сквозной мост экосистемы (`SOLO↔DUO↔CARE`)* — [docs/DEEP_BRIDGE_SPECIFICATION.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_BRIDGE_SPECIFICATION.md).
-- *Аудит соответствия, таблица угроз `SEC-DUO-01..08`, бэклог `P0–P3` и разделённая оценка готовности* — [docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md) *(и сквозной отчёт экосистемы в `DEEP_PROFILE_FINAL_READINESS_REPORT.md`)*.
-- *Решения по 9 открытым вопросам и ADR* — [DECISIONS.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DECISIONS.md) (`ADR-005`, `ADR-010..016`).
-- *Release Gates и угрозы `SOLO/DUO/CARE`* — [SECURITY.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/SECURITY.md); *мобильный UX `390px`* — [DESIGN_PLAN.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/DESIGN_PLAN.md); *план фаз `A–G`* — [ROADMAP.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/ROADMAP.md).
+- *Сквозной мост экосистемы (`SOLO↔DUO↔CARE`)* — [docs/DEEP_BRIDGE_SPECIFICATION.md](../docs/DEEP_BRIDGE_SPECIFICATION.md).
+- *Аудит соответствия, таблица угроз `SEC-DUO-01..08`, бэклог `P0–P3` и разделённая оценка готовности* — [docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md](../docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md) *(и сквозной отчёт экосистемы в `DEEP_PROFILE_FINAL_READINESS_REPORT.md`)*.
+- *Решения по 9 открытым вопросам и ADR* — [DECISIONS.md](../DECISIONS.md) (`ADR-005`, `ADR-010..016`).
+- *Release Gates и угрозы `SOLO/DUO/CARE`* — [SECURITY.md](../SECURITY.md); *мобильный UX `390px`* — [DESIGN_PLAN.md](../DESIGN_PLAN.md); *план фаз `A–G`* — [ROADMAP.md](../ROADMAP.md).
 *(Голосовой мессенджер в целевой архитектуре исключён согласно §10 и `ADR-015` — общение только текстовое).*
 
 ---
@@ -291,7 +291,7 @@ flowchart TD
     2. Серверный модуль `server/modules/duo/` (декомпозиция `relationshipsBridge.ts` на `foundation.ts`, `disclosureSafety.ts`, `communicationBridge.ts`, `understandingDynamics.ts`, `trustBoundariesReciprocity.ts`, `intimacyCommitmentCompatibility.ts`, `relationshipCare.ts`, `separationLegacy.ts`).
     3. Интерфейс `src/components/RelationshipsView.tsx` и единый интеллектуальный хаб с контекстной навигацией для `390px` (**Решение #8**, строго текстовый/медийный обмен без голоса по §10): `Communication Bridge`, `Understanding/Portrait`, `Dynamics/Asymmetry Views` (без шкал и процентов!), `Relationship Care`, `Shared Future` с двойным согласием (**Решение #4**), `Intimacy & Care Moments` & `Separation/Legacy`, строго разделённые режимами `DEEP ROMANCE` и `DEEP FRIENDSHIP`.
   - *Требования безопасности*: закрытие всех 8 угроз **`SEC-DUO-01..08`** (невидимый для агрессора `Safety Boundary` + нейтральный/приостановленный режим по риску — **Решение #6**; строгие уведомления без раскрытия факта помощи/сигнала; 128-битный инвайт + TTL + подтверждение создателя; фильтрация `solo_to_duo_bridge` и отзыва `L2–L5`; защита авторства `Our Story` и запрет автоудаления истории второго при `Separation`; изоляция `duo_care_*` от клинического `DEEP CARE`; Prompt Injection boundary; разделение DEMO-песочницы от реального `DUO` с 2 аккаунтами — **Решение #7**).
-  - *Тесты и риски*: автотесты на **27 DUO-сценариев** (раздел 9) + сквозные сценарии в [DEEP_PROFILE_SCENARIO_TEST_CATALOG.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_SCENARIO_TEST_CATALOG.md), тест отката миграции `phaseE`, test-only Mock AI внутри `tests/` при строгом сохранении `401 AI_NOT_CONFIGURED` в runtime (**Решение #9**), и проверка отсутствия рейтингов; **риск**: перегрузка UI — решается единым интеллектуальным хабом (**Решение #8**).
+  - *Тесты и риски*: автотесты на **27 DUO-сценариев** (раздел 9) + сквозные сценарии в [DEEP_PROFILE_SCENARIO_TEST_CATALOG.md](../docs/DEEP_PROFILE_SCENARIO_TEST_CATALOG.md), тест отката миграции `phaseE`, test-only Mock AI внутри `tests/` при строгом сохранении `401 AI_NOT_CONFIGURED` в runtime (**Решение #9**), и проверка отсутствия рейтингов; **риск**: перегрузка UI — решается единым интеллектуальным хабом (**Решение #8**).
 - **Phase F (`DEEP CARE`)**: взрослый клинический контур (`11+` ролей с явной изоляцией `InternalClinicalNote` vs клиентская проекция, `ward ↔ specialist`, `CARE DEEP BRIDGE`, запрет HR/орг-скоринга), странозависимая кризисная маршрутизация, изоляция несовершеннолетних за `CARE_MINORS_ENABLED=false`.
 - **Phase G (`Telegram`, `Android APK`, `OWASP`, 8-осевая AI-оценка, 44 сквозных сценария + E2E QA без голоса)**: TLS/HSTS, KMS/ENV для ключа, полный регресс, финальная приёмка.
 
@@ -308,7 +308,7 @@ flowchart TD
 
 ## 9. АРХИТЕКТУРНАЯ ВЕРИФИКАЦИЯ НА СЦЕНАРИЯХ (27 СЦЕНАРИЕВ: 20 БАЗОВЫХ + 7 EDGE CASES)
 
-> **Статус верификации (по шкале `SECURITY.md` разд. 3.2):** `DOCUMENTED` + `ARCHITECTURE_REVIEWED` на уровне спецификации; **`NOT_TESTED` в коде (`0 / 27` целевых автотестов `DUO` и `0 / 44` сквозных сценариев выполнены)**. Базовые **11 / 11 `PASSED`** автотестов Phase A, компиляция `tsc` и SQLite `ok` **не подтверждают** безопасность новых сценариев `DUO` (`01–08`) и угроз `SEC-DUO-01..08`. Полный сквозной каталог экосистемы (`S-01..S-44`, включая `DUO-CARE-01`) зафиксирован в [DEEP_PROFILE_SCENARIO_TEST_CATALOG.md](file:///C:/Users/user/.gemini/antigravity/scratch/deep-profile/docs/DEEP_PROFILE_SCENARIO_TEST_CATALOG.md). Целевой прогон запланирован на **Phase E** (`Mock AI` строго в `tests/`).
+> **Статус верификации (по шкале `SECURITY.md` разд. 3.2):** `DOCUMENTED` + `ARCHITECTURE_REVIEWED` на уровне спецификации; **`NOT_TESTED` в коде (`0 / 27` целевых автотестов `DUO` и `0 / 44` сквозных сценариев выполнены)**. Базовые **11 / 11 `PASSED`** автотестов Phase A, компиляция `tsc` и SQLite `ok` **не подтверждают** безопасность новых сценариев `DUO` (`01–08`) и угроз `SEC-DUO-01..08`. Полный сквозной каталог экосистемы (`S-01..S-44`, включая `DUO-CARE-01`) зафиксирован в [DEEP_PROFILE_SCENARIO_TEST_CATALOG.md](../docs/DEEP_PROFILE_SCENARIO_TEST_CATALOG.md). Целевой прогон запланирован на **Phase E** (`Mock AI` строго в `tests/`).
 
 ---
 
