@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { AuthStatus } from '../../shared/types';
 import { apiRequest, setApiAuthToken } from '../utils/api';
+import { AndromedaShader } from './AndromedaShader';
 import { BrandMark } from './Icons';
 
 interface AuthGateProps {
@@ -28,30 +29,31 @@ export const AuthGate: React.FC<AuthGateProps> = ({ authStatus, onAuthenticated 
       setPassword('');
       onAuthenticated(res.status);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Неверный логин или пароль.');
+      setError(err instanceof Error ? err.message : 'неверный логин или пароль');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <main className="page-shell" style={{ maxWidth: 480, marginInline: 'auto', paddingTop: '4rem' }}>
-      <section className="surface-card animate-enter" aria-labelledby="auth-gate-title">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '1rem' }}>
-          <BrandMark size={24} />
-          <span className="brand-wordmark">DEEP PROFILE</span>
+    <main className="auth-gate-shell cosmos-auth-shell">
+      <AndromedaShader className="auth-shader-bg" />
+      <section className="surface-card auth-gate-card cosmos-auth-card animate-enter" aria-labelledby="auth-gate-title">
+        <div className="auth-brand-row">
+          <BrandMark size={16} />
+          <span className="brand-wordmark">андромеда</span>
         </div>
 
-        <h1 id="auth-gate-title" className="question-title" style={{ fontSize: '1.5rem' }}>
-          Доступ защищён паролем
+        <h1 id="auth-gate-title" className="section-display-title auth-gate-title">
+          доступ закрыт
         </h1>
-        <p className="muted-text" style={{ marginTop: '0.5rem' }}>
-          Сессия заблокирована для защиты личных записей (автоблокировка через {authStatus.autoLockMinutes} мин неактивности).
+        <p className="muted-text">
+          сессия заблокирована. автоблокировка через {authStatus.autoLockMinutes} мин неактивности
         </p>
 
-        <form onSubmit={(e) => void handleSubmit(e)} style={{ marginTop: '1.25rem', display: 'grid', gap: '0.9rem' }}>
+        <form onSubmit={(e) => void handleSubmit(e)} className="auth-form">
           <div className="field-group">
-            <label className="field-label" htmlFor="auth-username">Имя пользователя</label>
+            <label className="field-label" htmlFor="auth-username">имя пользователя</label>
             <input
               id="auth-username"
               type="text"
@@ -64,7 +66,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ authStatus, onAuthenticated 
           </div>
 
           <div className="field-group">
-            <label className="field-label" htmlFor="auth-password">Пароль доступа</label>
+            <label className="field-label" htmlFor="auth-password">пароль</label>
             <input
               id="auth-password"
               type="password"
@@ -77,14 +79,10 @@ export const AuthGate: React.FC<AuthGateProps> = ({ authStatus, onAuthenticated 
             />
           </div>
 
-          {error && (
-            <p className="error-message" style={{ color: 'var(--danger)' }}>
-              {error}
-            </p>
-          )}
+          {error && <p className="auth-error">{error}</p>}
 
-          <button type="submit" className="btn-primary" disabled={busy || !username.trim() || !password}>
-            {busy ? 'Проверка...' : 'Разблокировать пространство'}
+          <button type="submit" className="btn-orbital-primary auth-submit" disabled={busy || !username.trim() || !password}>
+            {busy ? 'проверка...' : 'войти'}
           </button>
         </form>
       </section>

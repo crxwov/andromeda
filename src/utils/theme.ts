@@ -2,10 +2,6 @@ const THEME_STORAGE_KEY = 'deep-profile:color-scheme';
 
 export type ResolvedTheme = 'light' | 'dark';
 
-function getSystemScheme(): ResolvedTheme {
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
 export function getStoredThemeOverride(): ResolvedTheme | null {
   try {
     const val = localStorage.getItem(THEME_STORAGE_KEY);
@@ -16,52 +12,41 @@ export function getStoredThemeOverride(): ResolvedTheme | null {
 }
 
 export function getRenderedTheme(): ResolvedTheme {
-  return getStoredThemeOverride() ?? getSystemScheme();
+  return getStoredThemeOverride() ?? 'dark';
 }
 
-export function applyThemeMeta(override: ResolvedTheme | null): void {
+export function applyThemeMeta(theme: ResolvedTheme): void {
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) {
-    meta.setAttribute('content', override ?? 'light dark');
+    meta.setAttribute('content', theme);
+  }
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', theme === 'light' ? '#f3f1ec' : '#070709');
   }
 }
 
 export function toggleColorScheme(): ResolvedTheme {
-  const currentRendered = getRenderedTheme();
-  const target: ResolvedTheme = currentRendered === 'dark' ? 'light' : 'dark';
-  const system = getSystemScheme();
-
+  const target: ResolvedTheme = getRenderedTheme() === 'dark' ? 'light' : 'dark';
   try {
-    if (target === system) {
-      localStorage.removeItem(THEME_STORAGE_KEY);
-      applyThemeMeta(null);
-    } else {
-      localStorage.setItem(THEME_STORAGE_KEY, target);
-      applyThemeMeta(target);
-    }
+    localStorage.setItem(THEME_STORAGE_KEY, target);
   } catch {
-    applyThemeMeta(target);
+    // Ignore storage failures
   }
-
+  applyThemeMeta(target);
   return target;
 }
 
 export function subscribeThemeChanges(onChange: (theme: ResolvedTheme) => void): () => void {
-  const media = window.matchMedia('(prefers-color-scheme: dark)');
-  const handleMedia = () => {
-    onChange(getRenderedTheme());
-  };
   const handleStorage = (event: StorageEvent) => {
     if (event.key === THEME_STORAGE_KEY) {
-      applyThemeMeta(getStoredThemeOverride());
-      onChange(getRenderedTheme());
+      const next = getRenderedTheme();
+      applyThemeMeta(next);
+      onChange(next);
     }
   };
-
-  media.addEventListener('change', handleMedia);
   window.addEventListener('storage', handleStorage);
   return () => {
-    media.removeEventListener('change', handleMedia);
     window.removeEventListener('storage', handleStorage);
   };
 }

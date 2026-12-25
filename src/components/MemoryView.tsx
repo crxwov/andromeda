@@ -167,11 +167,20 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             onClick={() => void apiDownloadBlob('/api/data/export', `deep-profile-${activeProfile.id}.json`)}
           >
             <DownloadIcon />
-            <span>Экспорт всех данных (JSON)</span>
+            <span>Экспорт данных (JSON)</span>
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            title="Однократная выгрузка архивных голосовых заметок (ADR-017)"
+            onClick={() => void apiDownloadBlob('/api/voice', `deep-profile-legacy-voice-${activeProfile.id}.json`)}
+          >
+            <DownloadIcon />
+            <span>Экспорт архива заметок</span>
           </button>
           <button type="button" className="btn-danger-ghost" onClick={onOpenDeleteConfirm}>
             <TrashIcon />
-            <span>Полностью удалить данные</span>
+            <span>Удалить данные</span>
           </button>
         </div>
       </div>
@@ -206,7 +215,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             </div>
           )}
 
-          <div className="grid-3" style={{ marginBottom: '0.85rem' }}>
+          <div className="grid-3" style={{ marginBottom: '0.85rem', alignItems: 'end' }}>
             <div className="field-group">
               <label className="field-label">Стиль ИИ-помощника</label>
               <select

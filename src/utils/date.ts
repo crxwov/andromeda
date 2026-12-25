@@ -5,6 +5,12 @@ export function toLocalIsoDate(d: Date = new Date()): string {
   return `${y}-${m}-${day}`;
 }
 
+export function shiftLocalIsoDate(daysAgo: number): string {
+  const dt = new Date();
+  dt.setDate(dt.getDate() - daysAgo);
+  return toLocalIsoDate(dt);
+}
+
 export function addDays(dateStr: string, delta: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(y, m - 1, d);

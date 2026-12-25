@@ -1,154 +1,144 @@
 import React from 'react';
-import { ArrowRightIcon, CalendarIcon } from './Icons';
+import type { StateCheckin } from '../../shared/types';
+import { useScrollReveal, useScrollY } from '../utils/motion';
+import { AndromedaShader } from './AndromedaShader';
+import { ConstellationMap } from './ConstellationMap';
+import type { WorkspaceTab } from './Header';
+import { ArrowRightIcon } from './Icons';
+import { OrbitWavesShader } from './OrbitWavesShader';
 
 interface LandingViewProps {
   answeredCount: number;
   totalQuestions: number;
-  hasReports: boolean;
+  checkins: StateCheckin[];
+  activeGoalsCount: number;
   hasConversations: boolean;
   onStartResearch: () => void;
   onResumeResearch: () => void;
-  onOpenCalendar: () => void;
   onOpenAssistant: () => void;
   onOpenDashboard: () => void;
-  onOpenHabits: () => void;
+  onNavigateTab: (tab: WorkspaceTab) => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
   answeredCount,
   totalQuestions,
-  hasReports,
+  checkins,
+  activeGoalsCount,
   hasConversations,
   onStartResearch,
   onResumeResearch,
-  onOpenCalendar,
   onOpenAssistant,
   onOpenDashboard,
-  onOpenHabits,
+  onNavigateTab,
 }) => {
+  useScrollReveal();
+  const scrollY = useScrollY();
+
   const hasProgress = answeredCount > 0;
+  const parallaxOffset = Math.min(scrollY * 0.2, 110);
+  const heroOpacity = Math.max(0.12, 1 - scrollY / 680);
+  const todayYear = new Date().getFullYear();
 
   return (
-    <main className="landing-main stage-enter animate-enter">
-      <section className="hero-section" aria-labelledby="hero-heading">
-        <div className="hero-eyebrow">
-          <span className="hero-eyebrow-dot" aria-hidden="true" />
-          <span>DEEP PROFILE · PERSONAL AI SUPPORT ECOSYSTEM</span>
+    <main className="andromeda-landing">
+      {/* 1. Pure Unobstructed Full-Bleed M31 Andromeda Galaxy Hero */}
+      <section className="andromeda-hero andromeda-hero--minimal" aria-labelledby="hero-heading">
+        <div
+          className="andromeda-hero-shader-wrap"
+          style={{ transform: `translate3d(0, ${parallaxOffset}px, 0)` }}
+        >
+          <AndromedaShader />
         </div>
 
-        <h1 id="hero-heading" className="hero-title">
-          Пойми себя. Разберись в происходящем.
-          <br />
-          Начни менять то, что тебя беспокоит
-        </h1>
-
-        <p className="hero-subtitle">
-          Единая интеллектуальная платформа психологической поддержки, глубокого самоисследования, анализа привычек и долгосрочного сопровождения.
-        </p>
-
-        <div className="hero-format-strip" role="list" aria-label="Основные возможности">
-          <div className="format-item" role="listitem">
-            <span className="format-num">01</span>
-            <span className="format-title">Психологическое исследование и привычки</span>
-            <p className="format-desc">
-              Более 150 прямых вопросов по блокам A–M и отдельный модуль вредных привычек, никотина, алкоголя, веществ и триггеров.
+        <div className="hero-minimal-layout" style={{ opacity: heroOpacity }}>
+          <div className="hero-minimal-copy">
+            <h1 id="hero-heading" className="hero-display-title">
+              андромеда
+            </h1>
+            <p className="hero-lead">
+              личная обсерватория состояния, привычек и диалога
             </p>
+            <div className="hero-actions">
+              <button
+                type="button"
+                className="btn-orbital-primary"
+                onClick={hasConversations ? onOpenAssistant : onOpenDashboard}
+              >
+                <span>{hasConversations ? 'продолжить' : 'войти'}</span>
+                <ArrowRightIcon />
+              </button>
+              <button
+                type="button"
+                className="btn-orbital-ghost"
+                onClick={hasProgress ? onResumeResearch : onStartResearch}
+              >
+                {hasProgress ? `исследование ${answeredCount}/${totalQuestions}` : 'исследование'}
+              </button>
+            </div>
           </div>
-          <div className="format-item" role="listitem">
-            <span className="format-num">02</span>
-            <span className="format-title">ИИ-помощник и персональные планы</span>
-            <p className="format-desc">
-              Адаптивный диалог с памятью, разграничение фактов и предположений, доказательные техники и личные цели.
-            </p>
-          </div>
-          <div className="format-item" role="listitem">
-            <span className="format-num">03</span>
-            <span className="format-title">Календарь, трекер, Telegram и Android</span>
-            <p className="format-desc">
-              Единая синхронизированная система: день/неделя/месяц, 10-пунктный трекер, аналитика динамики, Care Mode и шифрование.
-            </p>
+
+          <div className="hero-minimal-meta" aria-hidden="true">
+            <span>m31 · ra 00h 42m 44s</span>
+            <span>+41° 16′ 09″ · aes-256</span>
           </div>
         </div>
 
-        <div className="hero-cta-row">
+        <div className="hero-scroll-hint" aria-hidden="true">
+          <span className="scroll-line" />
+        </div>
+      </section>
+
+      {/* 2. Interactive Constellation Star Map */}
+      <ConstellationMap
+        checkinsCount={checkins.length}
+        answeredCount={answeredCount}
+        totalQuestions={totalQuestions}
+        activeGoalsCount={activeGoalsCount}
+        onNavigateTab={onNavigateTab}
+      />
+
+      {/* 3. Live WebGL2 Binary Orbit — Duo Bridge */}
+      <section className="andromeda-duo-stage" aria-labelledby="duo-heading">
+        <div className="duo-shader-backdrop">
+          <OrbitWavesShader />
+        </div>
+
+        <div className="duo-overlay-content" data-reveal="">
+          <span className="cosmos-eyebrow-mono">duo · две орбиты</span>
+          <h2 id="duo-heading" className="duo-display-title">
+            <span className="dim">рядом с </span>
+            <span className="bright">другим человеком</span>
+          </h2>
+          <p className="duo-lead">
+            пять уровней раскрытия, бережная подготовка сообщений и одноразовые 48-часовые приглашения — без процентов совместимости
+          </p>
           <button
             type="button"
-            className="btn-primary"
-            onClick={hasProgress ? onResumeResearch : onStartResearch}
+            className="btn-orbital-primary"
+            onClick={() => onNavigateTab('relationships')}
           >
-            <span>
-              {hasProgress
-                ? `Вернуться к исследованию (${answeredCount} из ${totalQuestions})`
-                : 'Начать исследование'}
-            </span>
+            <span>открыть отношения</span>
             <ArrowRightIcon />
           </button>
-
-          <button type="button" className="btn-secondary" onClick={onOpenHabits}>
-            <span>Вредные привычки</span>
-          </button>
-
-          <button type="button" className="btn-secondary" onClick={onOpenCalendar}>
-            <CalendarIcon />
-            <span>Открыть календарь</span>
-          </button>
-
-          <button type="button" className="btn-secondary" onClick={onOpenAssistant}>
-            <span>{hasConversations ? 'Продолжить работу с ИИ' : 'ИИ-помощник'}</span>
-          </button>
-
-          {(hasReports || hasProgress) && (
-            <button type="button" className="btn-secondary" onClick={onOpenDashboard}>
-              Мой профиль
-            </button>
-          )}
-        </div>
-
-        <div className="hero-secondary-links">
-          <span>UNDERSTAND YOURSELF. UNDERSTAND YOUR LIFE. UNDERSTAND EACH OTHER.</span>
         </div>
       </section>
 
-      <section className="editorial-section" aria-labelledby="pillars-heading">
-        <div className="section-header-grid">
-          <span className="section-kicker">Архитектура системы</span>
-          <div>
-            <h2 id="pillars-heading" className="section-heading">
-              Пять возможностей в едином цикле самопознания
-            </h2>
-            <p className="section-lead">
-              DEEP PROFILE не ограничивается разовым тестом: каждая новая запись, цель и недельный обзор уточняют картину вашего состояния и помогают подбирать реалистичные шаги.
-            </p>
-          </div>
+      {/* 4. Minimal Footer */}
+      <footer className="andromeda-footer andromeda-footer--minimal">
+        <div className="footer-links-row">
+          <button type="button" onClick={() => onNavigateTab('dashboard')}>обзор</button>
+          <button type="button" onClick={() => onNavigateTab('tracker')}>трекер</button>
+          <button type="button" onClick={() => onNavigateTab('assistant')}>помощник</button>
+          <button type="button" onClick={() => onNavigateTab('habits')}>привычки</button>
+          <button type="button" onClick={() => onNavigateTab('relationships')}>отношения</button>
+          <button type="button" onClick={() => onNavigateTab('memory')}>приватность</button>
         </div>
 
-        <div className="principles-grid">
-          <article className="principle-card">
-            <h3 className="principle-title">1. Исследование и скрининги</h3>
-            <p className="principle-body">
-              Отдельные вопросы без объединения симптомов: депрессия, страхи и тревожность, диссоциация, перепады энергии, восприятие, самооценка, отношения, след травмы и безопасность.
-            </p>
-          </article>
-
-          <article className="principle-card">
-            <h3 className="principle-title">2. Помощник и личные цели</h3>
-            <p className="principle-body">
-              Анализирует контекст вашего исследования, отличает факты от предположений, помогает формулировать посильные шаги и не обвиняет при пропусках.
-            </p>
-          </article>
-
-          <article className="principle-card">
-            <h3 className="principle-title">3. Безопасность и приватность</h3>
-            <p className="principle-body">
-              Отдельное согласие на ИИ-анализ, AES-256-GCM шифрование данных, хранение ключей только на сервере, изоляция PERSONAL MODE и CARE MODE, протокол кризисной помощи.
-            </p>
-          </article>
+        <div className="footer-bottom">
+          <span className="footer-brand">андромеда · {todayYear}</span>
+          <span>не заменяет очную консультацию врача-психиатра, психотерапевта или психолога</span>
         </div>
-      </section>
-
-      <footer className="site-footer">
-        <span>DEEP PROFILE · Персональная система психологического самоисследования</span>
-        <span>Не является заменой очной консультации врача-психиатра, психотерапевта или психолога.</span>
       </footer>
     </main>
   );

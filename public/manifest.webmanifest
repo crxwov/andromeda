@@ -1,11 +1,11 @@
 {
-  "name": "DEEP PROFILE",
-  "short_name": "DEEP PROFILE",
-  "description": "Персональное исследование психологического состояния, ИИ-помощник и трекер эмоционального состояния.",
+  "name": "андромеда",
+  "short_name": "андромеда",
+  "description": "личная обсерватория самонаблюдения, привычек, диалога и близости.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#0066cc",
+  "background_color": "#070709",
+  "theme_color": "#070709",
   "lang": "ru",
   "icons": [
     {

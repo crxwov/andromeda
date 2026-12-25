@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { shiftLocalIsoDate } from '../utils/date';
 import type {
   AnalyticalReport,
   CalendarEventItem,
@@ -43,7 +44,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const cutoffDate = useMemo(() => {
     const meta = PERIOD_LABELS.find((p) => p.id === period);
     if (!meta?.days) return '';
-    return new Date(Date.now() - meta.days * 86400000).toISOString().slice(0, 10);
+    return shiftLocalIsoDate(meta.days);
   }, [period]);
 
   const filteredCheckins = useMemo(

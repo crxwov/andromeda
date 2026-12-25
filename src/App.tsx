@@ -35,6 +35,7 @@ import { toLocalIsoDate } from './utils/date';
 import { getRenderedTheme, subscribeThemeChanges, toggleColorScheme, type ResolvedTheme } from './utils/theme';
 import { navigateWithTransition } from './utils/viewTransition';
 import { Header, type WorkspaceTab } from './components/Header';
+import { AmbientCosmosShader } from './components/AmbientCosmosShader';
 import { AuthGate } from './components/AuthGate';
 import { LandingView } from './components/LandingView';
 import { CrisisScreen } from './components/CrisisScreen';
@@ -50,7 +51,6 @@ const DashboardView = lazy(() => import('./components/DashboardView').then((m) =
 const AssessmentView = lazy(() => import('./components/AssessmentView').then((m) => ({ default: m.AssessmentView })));
 const AssessmentStudioView = lazy(() => import('./components/AssessmentStudioView').then((m) => ({ default: m.AssessmentStudioView })));
 const MindMapView = lazy(() => import('./components/MindMapView').then((m) => ({ default: m.MindMapView })));
-const VoiceView = lazy(() => import('./components/VoiceView').then((m) => ({ default: m.VoiceView })));
 const LifeView = lazy(() => import('./components/LifeView').then((m) => ({ default: m.LifeView })));
 const SkillsView = lazy(() => import('./components/SkillsView').then((m) => ({ default: m.SkillsView })));
 const WearView = lazy(() => import('./components/WearView').then((m) => ({ default: m.WearView })));
@@ -72,6 +72,42 @@ function createInitialStages(): Record<AnalysisStageId, StageStateMap> {
     acc[s.id] = { state: 'pending' };
     return acc;
   }, {} as Record<AnalysisStageId, StageStateMap>);
+}
+
+class TabErrorBoundary extends React.Component<
+  { resetKey: string; children: React.ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className="page-shell">
+          <div className="surface-card" style={{ maxWidth: 520, margin: '2rem auto', textAlign: 'center' }}>
+            <h2 className="page-title" style={{ fontSize: '1.25rem' }}>раздел не загрузился</h2>
+            <p className="muted-text" style={{ marginBlock: '0.75rem 1.25rem' }}>
+              похоже, соединение с сервером прервалось или обновился кэш страницы
+            </p>
+            <button type="button" className="btn-orbital-primary" onClick={() => window.location.reload()}>
+              обновить страницу
+            </button>
+          </div>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -124,7 +160,6 @@ export const App: React.FC = () => {
       'assessment',
       'studio',
       'mind',
-      'voice',
       'life',
       'skills',
       'wear',
@@ -514,6 +549,7 @@ export const App: React.FC = () => {
 
   return (
     <>
+      {activeTab !== 'landing' && <AmbientCosmosShader />}
       <Header
         activeTab={activeTab}
         theme={theme}
@@ -530,25 +566,26 @@ export const App: React.FC = () => {
         <LandingView
           answeredCount={answers.length}
           totalQuestions={totalQuestions}
-          hasReports={reports.length > 0}
+          checkins={checkins}
+          activeGoalsCount={goals.filter((g) => g.status === 'active').length}
           hasConversations={conversations.length > 0}
           onStartResearch={() => switchTab('assessment')}
           onResumeResearch={() => switchTab('assessment')}
-          onOpenCalendar={() => switchTab('calendar')}
           onOpenAssistant={() => switchTab('assistant')}
           onOpenDashboard={() => switchTab('dashboard')}
-          onOpenHabits={() => switchTab('habits')}
+          onNavigateTab={switchTab}
         />
       )}
 
       {activeTab !== 'landing' && activeTab !== 'crisis' && (
-        <Suspense
-          fallback={
-            <main className="page-shell">
-              <p className="muted-text">Загрузка раздела...</p>
-            </main>
-          }
-        >
+        <TabErrorBoundary resetKey={activeTab}>
+          <Suspense
+            fallback={
+              <main className="page-shell">
+                <p className="muted-text">Загрузка раздела...</p>
+              </main>
+            }
+          >
           {activeTab === 'dashboard' && (
             <DashboardView
               checkins={checkins}
@@ -580,15 +617,6 @@ export const App: React.FC = () => {
               consentGranted={consent.granted}
               onRequestConsent={() => requestConsentWithCallback()}
               onAddStepToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
-              onCrisisDetected={handleCrisis}
-            />
-          )}
-
-          {activeTab === 'voice' && (
-            <VoiceView
-              profileId={activeProfile.id}
-              consentGranted={consent.granted}
-              onRequestConsent={() => requestConsentWithCallback()}
               onCrisisDetected={handleCrisis}
             />
           )}
@@ -786,7 +814,8 @@ export const App: React.FC = () => {
               onOpenDeleteConfirm={() => setDeleteDialogOpen(true)}
             />
           )}
-        </Suspense>
+          </Suspense>
+        </TabErrorBoundary>
       )}
 
       {activeTab === 'crisis' && (

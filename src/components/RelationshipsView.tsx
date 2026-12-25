@@ -150,10 +150,10 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     <main className="page-shell stage-enter animate-enter">
       <div className="page-header-row">
         <div>
-          <span className="card-kicker">DEEP RELATIONSHIPS & DEEP BRIDGE · Личное ≠ Совместное</span>
-          <h1 className="page-title">Отношения и мост взаимопонимания</h1>
+          <span className="cosmos-eyebrow-mono">duo · личное ≠ совместное</span>
+          <h1 className="page-title" style={{ textTransform: 'lowercase' }}>отношения</h1>
           <p className="page-subtitle">
-            Личный ИИ и приватные черновики остаются полностью закрытыми. Партнёр видит только то, что вы сами проверили и подтвердили к передаче.
+            личный дневник и переписка с ии всегда закрыты. партнёр видит только то, что ты проверил и отправил сам.
           </p>
         </div>
 
@@ -182,14 +182,16 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         </section>
       )}
 
-      <section className="grid-2">
-        <article className="surface-card">
-          <span className="card-kicker">Создать новое пространство пары</span>
-          <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-            <input className="field-input" style={{ flex: '1 1 200px' }} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="Название пространства..." />
+      <section className="grid-2 duo-setup-grid">
+        <article className="surface-card duo-setup-card">
+          <span className="cosmos-eyebrow-mono">01 · новое пространство</span>
+          <h2 className="duo-card-title">создать пару</h2>
+          <p className="muted-text duo-card-copy">появится одноразовый код приглашения на 48 часов. до взаимного подтверждения никто ничего не видит.</p>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: 'auto' }}>
+            <input className="field-input" style={{ flex: '1 1 190px' }} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="название пространства..." />
             <button
               type="button"
-              className="btn-primary"
+              className="btn-orbital-primary"
               onClick={async () => {
                 const ws = await apiRequest<RelationshipWorkspace>('/api/relationships', {
                   method: 'POST',
@@ -199,18 +201,20 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 setActiveRelId(ws.id);
               }}
             >
-              <PlusIcon /><span>Создать пару</span>
+              <PlusIcon /><span>создать</span>
             </button>
           </div>
         </article>
 
-        <article className="surface-card">
-          <span className="card-kicker">Подключиться вторым профилем по коду</span>
-          <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-            <input className="field-input" style={{ flex: '1 1 180px' }} value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="Код PAIR-XXXXXX..." />
+        <article className="surface-card duo-setup-card">
+          <span className="cosmos-eyebrow-mono">02 · вход по приглашению</span>
+          <h2 className="duo-card-title">войти по коду пары</h2>
+          <p className="muted-text duo-card-copy">если партнёр уже создал пространство, введи код ниже и подтверди связь.</p>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: 'auto' }}>
+            <input className="field-input" style={{ flex: '1 1 180px' }} value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="PAIR-XXXXXX..." />
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-orbital-ghost"
               onClick={async () => {
                 setErrMsg(null);
                 try {
@@ -226,11 +230,39 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 }
               }}
             >
-              Войти по коду
+              подключиться
             </button>
           </div>
         </article>
       </section>
+
+      {!activeWs && (
+        <section className="duo-pillars-grid" aria-label="как устроено пространство пары">
+          <article className="surface-card duo-pillar-card">
+            <span className="cosmos-eyebrow-mono">s08 · s11–s13</span>
+            <h3 className="duo-card-title">мост и разговоры</h3>
+            <p className="muted-text duo-card-copy">
+              приватные черновики обращений, бережная помощь ии без оценок и закрытие спора только после подтверждения обоими.
+            </p>
+          </article>
+
+          <article className="surface-card duo-pillar-card">
+            <span className="cosmos-eyebrow-mono">s16–s19</span>
+            <h3 className="duo-card-title">приятности: прогулки и моменты</h3>
+            <p className="muted-text duo-card-copy">
+              приглашения погулять с выбором удобного времени и общая лента тёплых фотографий и историй без лишнего шума.
+            </p>
+          </article>
+
+          <article className="surface-card duo-pillar-card">
+            <span className="cosmos-eyebrow-mono">s04 · s15</span>
+            <h3 className="duo-card-title">изоляция solo ≠ duo</h3>
+            <p className="muted-text duo-card-copy">
+              личный дневник, черновики и заметки о настроении остаются у тебя. в duo попадает лишь явно одобренный текст.
+            </p>
+          </article>
+        </section>
+      )}
 
       {activeWs && (
         <>
