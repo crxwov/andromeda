@@ -8,7 +8,15 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { test } from 'node:test';
 
-const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+const CHROME_PATH = CHROME_CANDIDATES.find((p) => fs.existsSync(p)) || '';
 const OUT_DIR = path.join(REPO_ROOT, 'artifacts', 'plan_audit', 'accessibility');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -53,7 +61,11 @@ class Cdp {
   close() { this.ws.close(); }
 }
 
-test('PART 3: 10-viewport responsive sweep, keyboard Tab/Shift+Tab navigation, 200% font scale & semantic ARIA/heading audit', async () => {
+test('PART 3: 10-viewport responsive sweep, keyboard Tab/Shift+Tab navigation, 200% font scale & semantic ARIA/heading audit', async (t) => {
+  if (!CHROME_PATH) {
+    t.skip('Chrome/Chromium binary not available on this runner');
+    return;
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-a11y-'));
   const dbPath = path.join(tmpDir, 'a11y.sqlite');
   const appPort = await freePort();
@@ -68,7 +80,7 @@ test('PART 3: 10-viewport responsive sweep, keyboard Tab/Shift+Tab navigation, 2
   const chrome = spawn(CHROME_PATH, [
     '--headless=new', `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${path.join(tmpDir, 'chrome')}`,
-    '--no-first-run', '--no-default-browser-check', '--disable-gpu-sandbox', 'about:blank',
+    '--no-first-run', '--no-default-browser-check', '--disable-gpu-sandbox', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'ignore'] });
 
   let cdp = null;

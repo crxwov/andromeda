@@ -9,7 +9,15 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
-const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+const CHROME_PATH = CHROME_CANDIDATES.find((p) => fs.existsSync(p)) || '';
 const OUT_DIR = path.join(REPO_ROOT, 'artifacts', 'plan_audit', 'duo_e2e');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -54,7 +62,11 @@ class BrowserCdp {
   close() { this.ws.close(); }
 }
 
-test('PART 1: DEEP DUO real two-user, two-isolated-browser-context E2E + concurrency races + privacy isolation', async () => {
+test('PART 1: DEEP DUO real two-user, two-isolated-browser-context E2E + concurrency races + privacy isolation', async (t) => {
+  if (!CHROME_PATH) {
+    t.skip('Chrome/Chromium binary not available on this runner');
+    return;
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-duo-e2e-'));
   const dbPath = path.join(tmpDir, 'duo.sqlite');
   const appPort = await freePort();
@@ -69,7 +81,7 @@ test('PART 1: DEEP DUO real two-user, two-isolated-browser-context E2E + concurr
   const chrome = spawn(CHROME_PATH, [
     '--headless=new', `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${path.join(tmpDir, 'chrome')}`,
-    '--no-first-run', '--no-default-browser-check', '--disable-gpu-sandbox', 'about:blank',
+    '--no-first-run', '--no-default-browser-check', '--disable-gpu-sandbox', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'ignore'] });
 
   let browserRoot = null;

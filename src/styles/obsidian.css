@@ -79,8 +79,31 @@
 
 .workspace-tab-btn,
 .workspace-space-pill {
+  flex: none;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 999px !important;
+  margin-block: 0.38rem;
+  padding: 0.34rem 0.78rem !important;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: rgba(235, 240, 248, 0.72) !important;
+  cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.workspace-space-pill:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #ffffff !important;
+}
+
+.workspace-space-pill[aria-current="true"] {
+  background: rgba(255, 255, 255, 0.09) !important;
+  border-color: var(--studio-accent, rgba(255, 255, 255, 0.28)) !important;
+  color: var(--studio-accent, #ffffff) !important;
 }
 
 /* Remove double-offset top padding meant only for cosmic.css fixed pill */

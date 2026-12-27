@@ -8,7 +8,15 @@ import { fileURLToPath } from 'node:url';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 import { test } from 'node:test';
 
-const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter(Boolean);
+const CHROME_PATH = CHROME_CANDIDATES.find((p) => fs.existsSync(p)) || '';
 const OUT_DIR = path.join(REPO_ROOT, 'artifacts', 'plan_audit', 'astrocortex_benchmark');
 fs.mkdirSync(OUT_DIR, { recursive: true });
 
@@ -51,7 +59,11 @@ class Cdp {
   close() { this.ws.close(); }
 }
 
-test('PART 2: ASTROCORTEX real WebGL diagnostics, context loss/restore, mount/unmount & synthetic sparse/dense 1k-100k CPU transform benchmark', async () => {
+test('PART 2: ASTROCORTEX real WebGL diagnostics, context loss/restore, mount/unmount & synthetic sparse/dense 1k-100k CPU transform benchmark', async (t) => {
+  if (!CHROME_PATH) {
+    t.skip('Chrome/Chromium binary not available on this runner');
+    return;
+  }
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-astro-gl-'));
   const dbPath = path.join(tmpDir, 'gl.sqlite');
   const appPort = await freePort();
@@ -66,7 +78,7 @@ test('PART 2: ASTROCORTEX real WebGL diagnostics, context loss/restore, mount/un
   const chrome = spawn(CHROME_PATH, [
     '--headless=new', `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${path.join(tmpDir, 'chrome')}`,
-    '--no-first-run', '--no-default-browser-check', '--disable-gpu-sandbox',
+    '--no-first-run', '--no-default-browser-check', '--disable-gpu-sandbox', ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
     '--enable-webgl', '--ignore-gpu-blocklist', '--use-gl=angle',
     '--use-angle=swiftshader-webgl', '--enable-unsafe-swiftshader', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'ignore'] });
