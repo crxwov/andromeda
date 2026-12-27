@@ -1,0 +1,53 @@
+# ANDROMEDA — Safe Production Deployment Plan
+
+Target URL: `https://yayca.duckdns.org/`
+Status: **PLAN ONLY — DEPLOYMENT NOT YET EXECUTED (no server/SSH credentials or deploy workflow in repository)**
+
+## 1. Observed Production Infrastructure
+- Public endpoint: `https://yayca.duckdns.org/` returns `HTTP 200`, `Server: nginx`.
+- Currently served bundle: `assets/main-NO3Fl7Bi.js`, `assets/main-BN5Vy13r.css` (exact match to commit `2d08c1e` / `origin/webgl-life-rings`).
+- Health endpoint `/api/health`: `storageReady: true`, `encryptionEnabled: true`, `minorsCareEnabled: false`, `singleUserDemoMode: false`, `schemaVersion: auth_session_hashing_v1`.
+- Existing GitHub Actions: `.github/workflows/ci.yml` ONLY (runs `npm ci`, `npm run build`, `npm test` on Node 24 for `push`/`pull_request` to `main`).
+- Missing infrastructure in repo/local env:
+  - No `.github/workflows/deploy.yml`
+  - No GitHub Secrets / Variables / Environments (`0` configured)
+  - No local `~/.ssh` config or private key
+  - No server deployment scripts (`systemd`, `pm2`, `nginx`, or `docker` configs) in git
+
+## 2. Required GitHub Secrets (to add before enabling automated deploy)
+Never store values in git. Configure in GitHub -> Settings -> Secrets and variables -> Actions (preferably scoped to a `production` Environment with manual approval):
+- `DEPLOY_HOST`: server hostname or address
+- `DEPLOY_USER`: non-root deploy user
+- `DEPLOY_PORT`: SSH port (if non-default)
+- `DEPLOY_SSH_KEY`: dedicated Ed25519 deploy private key
+- `DEPLOY_KNOWN_HOSTS`: pinned host key from `ssh-keyscan`
+- `DEPLOY_APP_DIR`: absolute path to app checkout on server
+- `DEPLOY_RESTART_CMD`: exact service restart command (e.g., `sudo systemctl restart andromeda` or `pm2 reload andromeda`)
+
+## 3. Proposed Safe Deployment Workflow (Draft — Not Committed Yet)
+Trigger: `workflow_dispatch` or `push` to `main` after `ci.yml` passes (`needs: build-and-test`).
+Steps on the server over SSH:
+1. Verify disk space and current running service health (`curl -sf http://127.0.0.1:<port>/api/health`).
+2. **Mandatory pre-deploy backup** (outside repo):
+   - Copy `server/data/deep-profile.sqlite` (+ `-wal`/`-shm` or via SQLite `.backup`) to a timestamped backup directory with `sha256sum`.
+   - Back up `server/data/.encryption.key` with `chmod 600` (never overwrite or regenerate!).
+   - Record current commit hash (`git rev-parse HEAD > last_good_commit.txt`).
+3. Fetch and check out target commit (`git fetch origin main && git checkout --detach <SHA>`).
+4. Run reproducible install & build: `npm ci --no-audit --no-fund && npm run build`.
+5. Run database-safe check (`npm test` already passed in CI; never run destructive schema resets).
+6. Restart the app service (`$DEPLOY_RESTART_CMD`) without touching `nginx` config unless explicitly changed.
+7. Run post-deploy checks (fail & auto-rollback if any check fails!).
+
+## 4. Rollback Procedure
+If any post-deploy check fails:
+1. `git checkout --detach 2d08c1e` (or `$(cat last_good_commit.txt)`).
+2. `npm ci --no-audit --no-fund && npm run build`.
+3. Restart service (`$DEPLOY_RESTART_CMD`).
+4. Only restore SQLite backup if a schema change occurred (this release adds **zero** DB migrations, so code rollback alone is instantaneous and keeps all user data!).
+5. Confirm `curl -sf https://yayca.duckdns.org/api/health` returns `storageReady: true` and `encryptionEnabled: true`.
+
+## 5. Post-Deployment Verification Checklist
+- `curl -I https://yayca.duckdns.org/` returns `HTTP 200` over HTTPS with valid cert.
+- HTML references the new hashed bundle (not `assets/main-NO3Fl7Bi.js`).
+- `GET /api/health` confirms `storageReady: true`, `encryptionEnabled: true`, `minorsCareEnabled: false`, `singleUserDemoMode: false`.
+- Smoke-test auth login, viewing existing records, adding/editing a Life Ring note, reload persistence, mobile `390px` bottom navigation + Bottom Sheets, and `0` console/network errors.

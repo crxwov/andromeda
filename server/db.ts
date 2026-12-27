@@ -102,6 +102,8 @@ export const db = dbConn;
 
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS profiles (
@@ -125,11 +127,16 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS auth_sessions (
-    token TEXT PRIMARY KEY,
+    token_hash TEXT PRIMARY KEY,
     username TEXT NOT NULL,
+    account_id TEXT,
+    bound_role TEXT DEFAULT 'owner',
     last_activity_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
   );
+
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_account ON auth_sessions(account_id);
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
 
   CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY,
@@ -370,7 +377,7 @@ export function logAudit(
   db.prepare(
     'INSERT INTO audit_logs (id, profile_id, channel, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(
-    `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    `aud_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
     profileId,
     channel,
     action,
@@ -1161,6 +1168,11 @@ export function wipeProfileData(profileId: string): void {
     'granular_consents',
     'data_provenance',
     'consents',
+    'universe_edges',
+    'universe_antinomies',
+    'universe_proposals',
+    'universe_preferences',
+    'universe_nodes',
     'audit_logs',
   ];
   for (const tbl of tables) {
@@ -1173,6 +1185,50 @@ export function wipeProfileData(profileId: string): void {
   try {
     db.prepare('DELETE FROM bridge_shares WHERE author_profile_id = ?').run(profileId);
     db.prepare('DELETE FROM disclosure_grants WHERE owner_profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM idempotency_keys WHERE profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM v1_hypotheses WHERE profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM v1_consent_grants WHERE owner_profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM notification_outbox WHERE recipient_profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM account_blocks WHERE blocker_profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM astrocortex_node_meta WHERE profile_id = ?').run(profileId);
+    db.prepare('DELETE FROM astrocortex_edge_meta WHERE profile_id = ?').run(profileId);
+    for (const v2Tbl of [
+      'dt_dimensions',
+      'dt_snapshots',
+      'dt_settings',
+      'v2_scenarios',
+      'v2_dreams',
+      'v2_experiments',
+      'v2_agent_tasks',
+      'v2_life_simulations',
+      'v2_creative_projects',
+      'v2_narratives',
+      'v2_anticipations',
+      'v2_social_contacts',
+      'v2_research_projects',
+      'v2_memory_items',
+      'v2_extensions',
+      'v2_offline_sync_queue',
+      'v2_adaptive_ui_prefs',
+      'dt_revisions',
+      'v2_agent_approvals',
+      'v2_memory_media',
+    ]) {
+      try {
+        db.prepare(`DELETE FROM ${v2Tbl} WHERE profile_id = ?`).run(profileId);
+      } catch {
+        // Ignore if table not initialized
+      }
+    }
+    try {
+      db.prepare('DELETE FROM v2_bridge_transfers WHERE owner_profile_id = ?').run(profileId);
+      db.prepare('DELETE FROM v2_bridge_executions WHERE owner_profile_id = ?').run(profileId);
+      db.prepare('DELETE FROM v2_duo_initiatives WHERE proposer_profile_id = ?').run(profileId);
+      db.prepare('DELETE FROM v2_care_cases WHERE ward_profile_id = ?').run(profileId);
+      db.prepare('DELETE FROM v1_pair_invites WHERE creator_profile_id = ?').run(profileId);
+    } catch {
+      // Ignore
+    }
     db.prepare('DELETE FROM server_settings WHERE key = ? OR key = ?').run(
       `sec_consent_epoch:${profileId}`,
       `sec_care_internal_notes_v1:${profileId}`
@@ -1195,6 +1251,24 @@ export function wipeProfileData(profileId: string): void {
 
 export function exportProfileData(profileId: string): Record<string, unknown> {
   logAudit(profileId, 'web', 'DATA_EXPORTED', 'Экспорт полного JSON-архива профиля');
+  let universeNodes: unknown[] = [];
+  let universeAntinomies: unknown[] = [];
+  let universeEdges: unknown[] = [];
+  try {
+    universeNodes = (db.prepare('SELECT id, node_kind, star_type, domain_id, personality_layer, parent_id, privacy_scope, source_kind, verification_status, archived, payload_enc, created_at, updated_at FROM universe_nodes WHERE profile_id = ?').all(profileId) as Array<Record<string, unknown>>).map((r) => ({
+      ...r,
+      payload: JSON.parse(decryptSensitive(String(r.payload_enc || '')) || '{}'),
+      payload_enc: undefined,
+    }));
+    universeEdges = db.prepare('SELECT id, source_id, target_id, relation_kind, weight, verification_status, archived, created_at FROM universe_edges WHERE profile_id = ?').all(profileId);
+    universeAntinomies = (db.prepare('SELECT id, antinomy_type, status, archived, payload_enc, created_at, updated_at FROM universe_antinomies WHERE profile_id = ?').all(profileId) as Array<Record<string, unknown>>).map((r) => ({
+      ...r,
+      payload: JSON.parse(decryptSensitive(String(r.payload_enc || '')) || '{}'),
+      payload_enc: undefined,
+    }));
+  } catch {
+    // Universe tables optional before migration
+  }
   // InternalClinicalNote and non-consented partner data are NEVER stored in these tables and remain excluded
   return {
     exportedAt: new Date().toISOString(),
@@ -1214,6 +1288,11 @@ export function exportProfileData(profileId: string): Record<string, unknown> {
       ...c,
       messages: listMessages(profileId, c.id),
     })),
+    universe: {
+      nodes: universeNodes,
+      edges: universeEdges,
+      antinomies: universeAntinomies,
+    },
     reminderSettings: getReminderSettings(profileId),
     auditLogs: listAuditLogs(profileId),
   };

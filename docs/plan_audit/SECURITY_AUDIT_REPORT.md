@@ -1,0 +1,21 @@
+# SECURITY_AUDIT_REPORT — DEEP PROFILE 2.0 (PROMPT 11)
+
+- **Date**: 2026-12-24
+- **Scope**: Local isolated test DB (`tests/p11_adversarial_security.test.mjs` + `p02..p10` suites)
+- **Automated Checks Verified**:
+  - Unauthenticated access blocked (`401`) on `/v2/twin`, `/v2/memory`, `/api/universe/graph`.
+  - Session logout immediately revokes token (`200` -> `401`).
+  - Spoofed `x-profile-id` header rejected (`403`).
+  - Foreign user IDOR rejected (`404` on `/v2/memory/:id/media`, `/v2/agent/tasks/:id/approve`, `/v2/bridge/transfers/:id/*`, `/v2/duo/:pairId/initiatives`).
+  - `care_admin` denied clinical records (`403 CARE_CLINICAL_FORBIDDEN`).
+  - `CARE_MINORS_ENABLED=false` enforced (`403`).
+  - Privilege escalation (`accountRole: 'owner'` self-registration by non-owner) blocked.
+  - MIME spoofing rejected via magic-byte check; image metadata stripped; non-images served with `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff`.
+  - Dangerous extension permissions (`bypass_consent`, `read_partner_private`) rejected.
+  - AES-256-GCM encryption verified opaque; tampered ciphertext rejected (`''` return).
+  - Unknown `/api/*`, `/v1/*`, `/v2/*` return JSON `404 ROUTE_NOT_FOUND`.
+  - `npm audit`: `0` vulnerabilities (prod & dev).
+- **External Blockers (NOT claimed complete)**:
+  - Independent third-party penetration test.
+  - External KMS/Vault key management (local `.encryption.key` with `DEEP_PROFILE_PREVIOUS_KEYS` rotation fallback).
+  - Production TLS termination & SMTP/FCM delivery infrastructure.

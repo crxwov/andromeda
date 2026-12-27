@@ -10,6 +10,18 @@ const AUTH_LOCK_MINUTES_KEY = 'auth_auto_lock_minutes';
 export const SINGLE_USER_DEMO_WARNING =
   'Однопользовательский локальный демо-режим: переключение профилей открыто без пароля. Для многопользовательских DEEP DUO и DEEP CARE включите авторизацию.';
 
+// Dummy hash used to equalize scrypt latency when login username does not exist
+const DUMMY_PASSWORD_HASH =
+  '0123456789abcdef0123456789abcdef:' + '0'.repeat(128);
+
+export function hashSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
+
+export function getSessionPublicId(tokenHash: string): string {
+  return crypto.createHash('sha256').update(`dp_sess_pub:${tokenHash}`, 'utf8').digest('hex').slice(0, 16);
+}
+
 export class AuthError extends Error {
   statusCode: number;
   code: string;
@@ -221,8 +233,10 @@ export function loginAccount(username: string, password: string): { token: strin
   // Fallback for un-migrated legacy single-owner config
   const storedUser = getServerSetting(AUTH_USER_KEY);
   const storedHash = getServerSetting(AUTH_HASH_KEY);
-  if (!storedUser || !storedHash) return null;
-  if (username.trim().toLowerCase() !== storedUser.toLowerCase()) return null;
+  if (!storedUser || !storedHash || username.trim().toLowerCase() !== storedUser.toLowerCase()) {
+    verifyPassword(password, DUMMY_PASSWORD_HASH);
+    return null;
+  }
   if (!verifyPassword(password, storedHash)) return null;
   return createAuthSessionForAccount({
     id: 'acct_legacy_owner',
@@ -237,14 +251,15 @@ export function loginAccount(username: string, password: string): { token: strin
   });
 }
 
-function createAuthSessionForAccount(acct: AuthAccountRow): { token: string; status: AuthStatus } {
+export function createAuthSessionForAccount(acct: AuthAccountRow): { token: string; status: AuthStatus } {
   const token = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashSessionToken(token);
   const now = Date.now();
   const expiresAt = new Date(now + acct.autoLockMinutes * 60 * 1000).toISOString();
 
   db.prepare(
-    'INSERT INTO auth_sessions (token, username, account_id, bound_role, last_activity_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(token, acct.username, acct.id, acct.accountRole, new Date(now).toISOString(), expiresAt);
+    'INSERT INTO auth_sessions (token_hash, username, account_id, bound_role, last_activity_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(tokenHash, acct.username, acct.id, acct.accountRole, new Date(now).toISOString(), expiresAt);
 
   return {
     token,
@@ -304,14 +319,15 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
     };
   }
 
+  const tokenHash = hashSessionToken(token);
   const row = db
-    .prepare('SELECT token, username, account_id, bound_role, expires_at FROM auth_sessions WHERE token = ?')
-    .get(token) as
-    | { token: string; username: string; account_id: string | null; bound_role: string | null; expires_at: string }
+    .prepare('SELECT token_hash, username, account_id, bound_role, expires_at FROM auth_sessions WHERE token_hash = ?')
+    .get(tokenHash) as
+    | { token_hash: string; username: string; account_id: string | null; bound_role: string | null; expires_at: string }
     | undefined;
 
-  if (!row || Date.parse(row.expires_at) < Date.now()) {
-    if (row) db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
+  if (!row || Date.parse(row.expires_at) <= Date.now()) {
+    if (row) db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
     const firstAcct = listAuthAccounts()[0];
     return {
       hasAccount: true,
@@ -329,12 +345,30 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
   }
 
   const acct = row.account_id ? findAccountById(row.account_id) : findAccountByUsername(row.username);
+  // Reject dangling sessions if backing account was removed
+  if (row.account_id && row.account_id !== 'acct_legacy_owner' && !acct) {
+    db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
+    return {
+      hasAccount: true,
+      accountCount: count,
+      authenticated: false,
+      accountId: null,
+      username: null,
+      accountRole: null,
+      allowedProfileIds: [],
+      singleUserDemoMode: false,
+      securityWarning: null,
+      autoLockMinutes: lockMinutes,
+      expiresAt: null,
+    };
+  }
+
   const effLock = acct?.autoLockMinutes || lockMinutes;
   const nextExpiry = new Date(Date.now() + effLock * 60 * 1000).toISOString();
-  db.prepare('UPDATE auth_sessions SET last_activity_at = ?, expires_at = ? WHERE token = ?').run(
+  db.prepare('UPDATE auth_sessions SET last_activity_at = ?, expires_at = ? WHERE token_hash = ?').run(
     new Date().toISOString(),
     nextExpiry,
-    token
+    tokenHash
   );
 
   return {
@@ -354,8 +388,102 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
 
 export function logoutSession(token: string | undefined): void {
   if (token) {
-    db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
+    db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(hashSessionToken(token));
   }
+}
+
+export interface SafeSessionSummary {
+  sessionId: string;
+  username: string;
+  accountId: string | null;
+  boundRole: string | null;
+  lastActivityAt: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export function listActiveSessions(actorToken: string | undefined): SafeSessionSummary[] {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || !actorToken) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  const actorHash = hashSessionToken(actorToken);
+  const nowIso = Date.now();
+  const rows =
+    st.accountRole === 'owner'
+      ? (db.prepare('SELECT token_hash, username, account_id, bound_role, last_activity_at, expires_at FROM auth_sessions ORDER BY last_activity_at DESC').all() as Array<Record<string, unknown>>)
+      : (db.prepare('SELECT token_hash, username, account_id, bound_role, last_activity_at, expires_at FROM auth_sessions WHERE account_id = ? ORDER BY last_activity_at DESC').all(st.accountId ?? null) as Array<Record<string, unknown>>);
+  return rows
+    .filter((r) => Date.parse(String(r.expires_at)) > nowIso)
+    .map((r) => {
+      const th = String(r.token_hash);
+      return {
+        sessionId: getSessionPublicId(th),
+        username: String(r.username),
+        accountId: r.account_id ? String(r.account_id) : null,
+        boundRole: r.bound_role ? String(r.bound_role) : null,
+        lastActivityAt: String(r.last_activity_at),
+        expiresAt: String(r.expires_at),
+        current: th === actorHash,
+      };
+    });
+}
+
+export function revokeSessionByPublicId(actorToken: string | undefined, sessionId: string): boolean {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  const rows =
+    st.accountRole === 'owner'
+      ? (db.prepare('SELECT token_hash FROM auth_sessions').all() as Array<{ token_hash: string }>)
+      : (db.prepare('SELECT token_hash FROM auth_sessions WHERE account_id = ?').all(st.accountId ?? null) as Array<{ token_hash: string }>);
+  const match = rows.find((r) => getSessionPublicId(r.token_hash) === sessionId);
+  if (!match) return false;
+  db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(match.token_hash);
+  return true;
+}
+
+export function revokeAllSessionsForAccount(actorToken: string | undefined, keepCurrent = true): number {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || !actorToken || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  if (keepCurrent) {
+    const res = db
+      .prepare('DELETE FROM auth_sessions WHERE account_id = ? AND token_hash != ?')
+      .run(st.accountId, hashSessionToken(actorToken));
+    return Number(res.changes || 0);
+  }
+  const res = db.prepare('DELETE FROM auth_sessions WHERE account_id = ?').run(st.accountId);
+  return Number(res.changes || 0);
+}
+
+export function changeAccountPassword(
+  actorToken: string | undefined,
+  currentPassword: string,
+  newPassword: string
+): { token: string; status: AuthStatus; revokedOtherSessions: number } {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || !actorToken || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  if (!newPassword || newPassword.length < 8) {
+    throw new AuthError(400, 'WEAK_PASSWORD', 'Новый пароль должен быть не короче 8 символов.');
+  }
+  const acct = findAccountById(st.accountId);
+  if (!acct || !verifyPassword(currentPassword, acct.passwordHash)) {
+    throw new AuthError(401, 'BAD_CREDENTIALS', 'Текущий пароль неверен.');
+  }
+  const nextHash = hashPassword(newPassword);
+  db.prepare('UPDATE auth_accounts SET password_hash = ? WHERE id = ?').run(nextHash, acct.id);
+  if (getServerSetting(AUTH_USER_KEY)?.toLowerCase() === acct.username.toLowerCase()) {
+    setServerSetting(AUTH_HASH_KEY, nextHash);
+  }
+  // Rotate caller token and revoke ALL prior sessions for this account
+  const res = db.prepare('DELETE FROM auth_sessions WHERE account_id = ?').run(acct.id);
+  const rotated = createAuthSessionForAccount({ ...acct, passwordHash: nextHash });
+  return { ...rotated, revokedOtherSessions: Number(res.changes || 0) };
 }
 
 export function disableAuthAccount(token: string | undefined): void {

@@ -24,6 +24,8 @@ interface AssistantViewProps {
   onRequestConsent: () => void;
   onOpenAiSettings: () => void;
   onCrisisDetected: (source: string) => void;
+  initialPrompt?: string | null;
+  onConsumeInitialPrompt?: () => void;
 }
 
 const TOPICS: Array<{ id: AssistantTopic; label: string }> = [
@@ -35,15 +37,6 @@ const TOPICS: Array<{ id: AssistantTopic; label: string }> = [
   { id: 'sleep_routine', label: 'Сон и режим' },
   { id: 'relationships', label: 'Отношения и границы' },
   { id: 'free_dialog', label: 'Свободный диалог' },
-];
-
-const QUICK_PROBLEMS = [
-  'Я постоянно боюсь потерять близкого человека',
-  'Мне тяжело заставлять себя что-либо делать',
-  'Я не понимаю, почему постоянно раздражаюсь',
-  'Я чувствую себя одиноким даже среди людей',
-  'Мне страшно думать о будущем',
-  'Я не могу отказаться от курения на фоне стресса',
 ];
 
 const STYLE_LABELS: Record<NonNullable<UserProfile['preferredStyle']>, string> = {
@@ -67,6 +60,8 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   onRequestConsent,
   onOpenAiSettings,
   onCrisisDetected,
+  initialPrompt,
+  onConsumeInitialPrompt,
 }) => {
   const [activeConvId, setActiveConvId] = useState<string>(() => conversations[0]?.id || '');
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
@@ -82,6 +77,18 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
       setActiveConvId(conversations[0].id);
     }
   }, [conversations, activeConvId]);
+
+  useEffect(() => {
+    const seeded = initialPrompt?.trim();
+    if (!seeded) return;
+    setInputText(seeded);
+    setSelectedTopic('free_dialog');
+    onConsumeInitialPrompt?.();
+    if (consentGranted) {
+      void handleSend(seeded);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt]);
 
   useEffect(() => {
     if (!activeConvId) {
@@ -227,24 +234,18 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         <div>
           <span className="card-kicker">Разбор трудностей и доказательные техники</span>
           <h1 className="page-title">Мой персональный помощник</h1>
-          <p className="page-subtitle">
-            Контекст: исследование ({answersCount}), привычки ({habitsCount}), цели ({goalsCount}), трекер ({checkinsCount}). Стиль: {STYLE_LABELS[profile.preferredStyle || 'calm_concise']} · бюджет шага ~{profile.dailyAvailableMinutes || 20} мин/день.
-          </p>
+          <details style={{ marginTop: '0.45rem' }}>
+            <summary className="muted-text" style={{ cursor: 'pointer', fontSize: '0.82rem' }}>
+              О контексте диалога
+            </summary>
+            <p className="page-subtitle" style={{ marginTop: '0.3rem', fontSize: '0.82rem' }}>
+              Учитываются только данные, на которые дано согласие: исследование ({answersCount}), привычки ({habitsCount}), цели ({goalsCount}), трекер ({checkinsCount}). Стиль: {STYLE_LABELS[profile.preferredStyle || 'calm_concise']} · шаг ~{profile.dailyAvailableMinutes || 20} мин/день.
+            </p>
+          </details>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-          <select
-            className="field-select"
-            style={{ width: 'auto' }}
-            value={selectedTopic}
-            onChange={(e) => setSelectedTopic(e.target.value as AssistantTopic)}
-            aria-label="Тема диалога"
-          >
-            {TOPICS.map((t) => (
-              <option key={t.id} value={t.id}>{t.label}</option>
-            ))}
-          </select>
-          <button type="button" className="btn-accent" onClick={() => void handleNewConversation()}>
+          <button type="button" className="btn-accent" onClick={() => void handleNewConversation('free_dialog')}>
             <PlusIcon />
             <span>Новый диалог</span>
           </button>
@@ -290,19 +291,24 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         <section className="chat-panel" aria-label="Окно диалога с помощником">
           <div className="chat-messages">
             {messages.length === 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <p className="muted-text">
-                  Опишите конкретную ситуацию или выберите частый запрос для старта — помощник сопоставит его с вашим профилем и поможет выделить один реалистичный шаг:
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem 0' }}>
+                <p className="muted-text" style={{ margin: 0, lineHeight: 1.6 }}>
+                  Просто напиши своими словами, что происходит прямо сейчас — без выбора тем и шаблонов. Помощник сам разберётся, поможет разложить мысли и предложит, куда это сохранить.
                 </p>
-                <div className="fear-chip-grid">
-                  {QUICK_PROBLEMS.map((p) => (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                  {[
+                    'Хочу разобраться в своих мыслях',
+                    'Обсудить произошедшее сегодня',
+                    'Сформулировать небольшую цель',
+                    'Разобрать привычку или тягу',
+                  ].map((starter) => (
                     <button
-                      key={p}
+                      key={starter}
                       type="button"
-                      className="fear-chip"
-                      onClick={() => setInputText(p)}
+                      className="icon-pill-btn"
+                      onClick={() => setInputText(starter)}
                     >
-                      {p}
+                      <span>{starter}</span>
                     </button>
                   ))}
                 </div>
@@ -336,7 +342,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 )}
                 {msg.structuredPlan && renderPlan(msg.structuredPlan)}
                 {msg.suggestedGoalTitle && (
-                  <div style={{ marginTop: '0.7rem' }}>
+                  <div style={{ marginTop: '0.7rem', display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
                     <button
                       type="button"
                       className="icon-pill-btn"
@@ -344,6 +350,34 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     >
                       <PlusIcon />
                       <span>Добавить цель: «{msg.suggestedGoalTitle}»</span>
+                    </button>
+                  </div>
+                )}
+                {msg.role !== 'system_crisis' && (
+                  <div style={{ marginTop: '0.45rem', display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="icon-pill-btn"
+                      onClick={() => {
+                        const rawTitle = (msg.content || '').replace(/\s+/g, ' ').trim();
+                        const title = rawTitle.slice(0, 72) || 'Заметка из диалога';
+                        void apiRequest('/api/universe/nodes', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            title,
+                            summary: rawTitle.slice(0, 600),
+                            domainId: 'deep_mind',
+                            nodeKind: 'star',
+                            starType: msg.role === 'user' ? 'event' : 'hypothesis',
+                            sourceKind: 'dialogue',
+                            sourceRefId: msg.id,
+                            verificationStatus: msg.role === 'user' ? 'reported' : 'hypothesized',
+                            evidenceBasis: 'Создано вручную из диалога с ИИ-помощником',
+                          }),
+                        }).then(() => setErrorMsg(null)).catch(() => setErrorMsg('Не удалось сохранить звезду в DEEP UNIVERSE.'));
+                      }}
+                    >
+                      <span>В звезду</span>
                     </button>
                   </div>
                 )}

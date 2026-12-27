@@ -1,22 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AuthStatus, UserProfile } from '../../shared/types';
-import {
-  BellIcon,
-  BrandMark,
-  LockIcon,
-  MoonIcon,
-  SettingsIcon,
-  SlidersIcon,
-  SunIcon,
-} from './Icons';
+import { BrandMark } from './Icons';
 import type { ResolvedTheme } from '../utils/theme';
+import { getHudConfig, subscribeHudConfig, updateHudConfig } from '../webgl/hudStore';
+import { resolveThemePalette } from '../webgl/types';
+
+const HEADER_ACCENT_SWATCHES = ['#ffffff', '#7ce0ff', '#6ef2d6', '#c084fc', '#e2b47c', '#fb7185'];
 
 export type WorkspaceTab =
   | 'landing'
+  | 'universe'
+  | 'ecosystem'
+  | 'insights'
   | 'dashboard'
   | 'assessment'
   | 'studio'
   | 'mind'
+  | 'voice'
   | 'life'
   | 'skills'
   | 'wear'
@@ -34,7 +35,7 @@ export type WorkspaceTab =
   | 'analyzing'
   | 'crisis';
 
-type SpaceId = 'home' | 'solo' | 'duo' | 'care';
+type SpaceGroupId = 'solo' | 'duo' | 'care';
 
 interface HeaderProps {
   activeTab: WorkspaceTab;
@@ -46,251 +47,349 @@ interface HeaderProps {
   onToggleTheme: () => void;
   onOpenAiSettings: () => void;
   onLockSession: () => void;
+  onOpenGuide?: () => void;
+  onSignOutToWelcome?: () => void;
 }
 
-const SOLO_CORE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
-  { id: 'dashboard', label: 'обзор' },
-  { id: 'tracker', label: 'трекер' },
-  { id: 'assistant', label: 'помощник' },
-  { id: 'assessment', label: 'исследование' },
+const SOLO_PRIMARY_TABS: Array<{ id: WorkspaceTab; label: string }> = [
+  { id: 'universe', label: 'Вселенная' },
+  { id: 'assistant', label: 'Диалог' },
+  { id: 'insights', label: 'Идеи' },
+  { id: 'habits', label: 'Привычки' },
+  { id: 'dashboard', label: 'Профиль' },
 ];
 
 const SOLO_MORE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
-  { id: 'habits', label: 'привычки' },
-  { id: 'goals', label: 'цели' },
-  { id: 'calendar', label: 'календарь' },
-  { id: 'mind', label: 'мышление' },
-  { id: 'analytics', label: 'аналитика' },
-  { id: 'reports', label: 'отчёты' },
-  { id: 'life', label: 'жизнь' },
-  { id: 'skills', label: 'навыки' },
-  { id: 'wear', label: 'сон и тело' },
-  { id: 'studio', label: 'студия' },
+  { id: 'calendar', label: 'Календарь' },
+  { id: 'goals', label: 'Цели' },
+  { id: 'assessment', label: 'Исследование' },
+  { id: 'analytics', label: 'Аналитика' },
 ];
 
-function resolveSpace(tab: WorkspaceTab): SpaceId {
-  if (tab === 'landing') return 'home';
+function resolveSpaceGroup(tab: WorkspaceTab, profileMode: UserProfile['mode']): SpaceGroupId {
   if (tab === 'relationships') return 'duo';
   if (tab === 'care') return 'care';
+  if ((tab === 'reminders' || tab === 'memory') && profileMode === 'care') return 'care';
   return 'solo';
-}
-
-export function canShowCareSpace(profile: UserProfile, authStatus: AuthStatus | null): boolean {
-  if (profile.mode === 'care') return true;
-  const role = authStatus?.accountRole;
-  return role === 'specialist' || role === 'care_admin';
 }
 
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
-  theme,
+  theme: _theme,
   profile,
-  aiConfigured,
+  aiConfigured: _aiConfigured,
   authStatus,
   onSelectTab,
-  onToggleTheme,
-  onOpenAiSettings,
+  onToggleTheme: _onToggleTheme,
+  onOpenAiSettings: _onOpenAiSettings,
   onLockSession,
+  onOpenGuide: _onOpenGuide,
+  onSignOutToWelcome,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement | null>(null);
-
-  const showCare = canShowCareSpace(profile, authStatus);
-  const isLanding = activeTab === 'landing';
-  const showWorkspaceBar = !isLanding && activeTab !== 'crisis';
-  const activeSpace = resolveSpace(activeTab);
-  const showSoloSubnav =
-    showWorkspaceBar &&
-    activeSpace === 'solo' &&
-    activeTab !== 'memory' &&
-    activeTab !== 'reminders' &&
-    activeTab !== 'analyzing';
-
-  const activeMoreTab = SOLO_MORE_TABS.find((t) => t.id === activeTab);
+  const [colorOpen, setColorOpen] = useState(false);
+  const [activeAccent, setActiveAccent] = useState<string>(() => resolveThemePalette(getHudConfig()).cssAccent);
+  const colorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setMoreOpen(false);
-  }, [activeTab]);
+    const unsub = subscribeHudConfig((cfg) => {
+      const pal = resolveThemePalette(cfg);
+      setActiveAccent(pal.cssAccent);
+      const root = document.documentElement.style;
+      root.setProperty('--studio-accent', pal.cssAccent);
+      root.setProperty('--studio-accent-soft', pal.cssAccentSoft);
+      root.setProperty('--accent', pal.cssAccent);
+      root.setProperty('--accent-soft', pal.cssAccentSoft);
+      root.setProperty('--obs-amber', pal.cssAccent);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!colorOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (colorRef.current && !colorRef.current.contains(e.target as Node)) {
+        setColorOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [colorOpen]);
+
+  const applyAccent = (hex: string) => {
+    setActiveAccent(hex);
+    try { localStorage.setItem('dp:universe-accent', hex); } catch {}
+    updateHudConfig({ customAccent: hex === '#ffffff' ? null : hex });
+  };
+  const moreWrapRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!moreOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+    const onDocClick = (e: MouseEvent) => {
+      if (moreWrapRef.current && !moreWrapRef.current.contains(e.target as Node)) {
         setMoreOpen(false);
       }
     };
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMoreOpen(false);
     };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
     };
   }, [moreOpen]);
+  const showWorkspaceBar = activeTab !== 'landing' && activeTab !== 'crisis';
+  const activeSpace = resolveSpaceGroup(activeTab, profile.mode);
+  const canSeeCare =
+    profile.mode === 'care' ||
+    authStatus?.accountRole === 'specialist' ||
+    authStatus?.accountRole === 'care_admin';
+  const showSoloSubNav =
+    activeSpace === 'solo' && activeTab !== 'reminders' && activeTab !== 'memory';
+  const activeInMore = SOLO_MORE_TABS.some((t) => t.id === activeTab);
 
   return (
-    <header className={`site-header site-header--dock${showSoloSubnav ? ' site-header--with-subnav' : ''}`}>
+    <header className="site-header">
       <div className="header-inner">
         <button
           type="button"
           className="brand-button"
           onClick={() => onSelectTab('landing')}
-          aria-label="андромеда — на главную"
+          aria-label="ANDROMEDA — на главную"
         >
-          <BrandMark size={16} />
-          <span className="brand-wordmark">андромеда</span>
+          <BrandMark size={24} />
+          <span className="brand-wordmark">ANDROMEDA</span>
         </button>
 
-        {activeTab !== 'crisis' && (
-          <nav className="header-spaces" aria-label="пространства">
-            <button
-              type="button"
-              className="space-nav-btn"
-              aria-current={activeSpace === 'home' ? 'true' : undefined}
-              onClick={() => onSelectTab('landing')}
-            >
-              главная
+        {activeTab === 'landing' && (
+          <nav className="header-nav" aria-label="Разделы системы">
+            <button type="button" className="nav-link" onClick={() => onSelectTab('universe')}>
+              Для себя
             </button>
-            <button
-              type="button"
-              className="space-nav-btn"
-              aria-current={
-                showWorkspaceBar && activeSpace === 'solo' && activeTab !== 'memory' && activeTab !== 'reminders'
-                  ? 'true'
-                  : undefined
-              }
-              onClick={() => onSelectTab('dashboard')}
-            >
-              пространство
-            </button>
-            <button
-              type="button"
-              className="space-nav-btn"
-              aria-current={activeSpace === 'duo' ? 'true' : undefined}
-              onClick={() => onSelectTab('relationships')}
-            >
-              отношения
-            </button>
-            {showCare && (
-              <button
-                type="button"
-                className="space-nav-btn"
-                aria-current={activeSpace === 'care' ? 'true' : undefined}
-                onClick={() => onSelectTab('care')}
-              >
-                специалисты
+            {profile.mode === 'personal' && (
+              <button type="button" className="nav-link" onClick={() => onSelectTab('relationships')}>
+                Для двоих
+              </button>
+            )}
+            {canSeeCare && (
+              <button type="button" className="nav-link" onClick={() => onSelectTab('care')}>
+                Со специалистом
               </button>
             )}
           </nav>
         )}
 
         <div className="header-actions">
-          {!isLanding && (
-            <>
-              <button
-                type="button"
-                className="header-status-btn"
-                onClick={onOpenAiSettings}
-                aria-label={aiConfigured ? 'настройки ии (подключён)' : 'настроить ии'}
-                title={aiConfigured ? 'ии подключён' : 'подключить ии'}
-              >
-                <span className="status-dot" data-active={aiConfigured ? 'true' : 'false'} aria-hidden="true" />
-                <SlidersIcon />
-                <span className="header-status-label">ии</span>
-              </button>
-
-              <button
-                type="button"
-                className="header-icon-btn"
-                aria-current={activeTab === 'reminders' ? 'page' : undefined}
-                onClick={() => onSelectTab('reminders')}
-                aria-label="напоминания и telegram"
-                title="напоминания и telegram"
-              >
-                <BellIcon />
-              </button>
-            </>
-          )}
+          <span
+            className="profile-badge-pill"
+            data-mode={profile.mode}
+            title={`Активный профиль: ${profile.displayName}`}
+          >
+            {profile.mode === 'care' ? 'Специалист' : 'Личный'}
+          </span>
 
           <button
             type="button"
-            className="header-icon-btn"
+            className="icon-pill-btn"
+            aria-current={activeTab === 'reminders' ? 'page' : undefined}
+            onClick={() => onSelectTab('reminders')}
+            aria-label="Напоминания и Telegram"
+          >
+            <span>Напоминания</span>
+          </button>
+
+          <button
+            type="button"
+            className="icon-pill-btn"
             aria-current={activeTab === 'memory' ? 'page' : undefined}
             onClick={() => onSelectTab('memory')}
-            aria-label="настройки, согласия и данные"
-            title="настройки, согласия и данные"
+            aria-label="Настройки, приватность и данные"
           >
-            <SettingsIcon />
+            <span>Настройки</span>
           </button>
 
-          {authStatus?.hasAccount && authStatus.authenticated && (
+          {authStatus?.hasAccount && authStatus.authenticated ? (
             <button
               type="button"
-              className="header-icon-btn"
+              className="icon-pill-btn"
               onClick={onLockSession}
-              aria-label="выйти и заблокировать"
-              title="выйти и заблокировать"
+              aria-label="Заблокировать доступ"
             >
-              <LockIcon />
+              <span>Выйти</span>
             </button>
+          ) : (
+            onSignOutToWelcome && (
+              <button
+                type="button"
+                className="icon-pill-btn"
+                onClick={onSignOutToWelcome}
+                aria-label="Вернуться на приветственный сайт"
+              >
+                <span>Выйти</span>
+              </button>
+            )
           )}
 
-          <button
-            type="button"
-            className="theme-toggle-btn"
-            onClick={onToggleTheme}
-            aria-label={theme === 'dark' ? 'включить светлую тему' : 'включить тёмную тему'}
-            title={theme === 'dark' ? 'светлая тема' : 'тёмная тема'}
-          >
-            <span className="theme-icon-to-dark">
-              <MoonIcon />
-            </span>
-            <span className="theme-icon-to-light">
-              <SunIcon />
-            </span>
-          </button>
+          <div className="obs-accent-picker" ref={colorRef}>
+            <button
+              type="button"
+              className="icon-pill-btn"
+              aria-expanded={colorOpen}
+              aria-label="Цвет акцента сайта и 3D"
+              onClick={() => setColorOpen((v) => !v)}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 10,
+                  height: 10,
+                  borderRadius: '50%',
+                  background: activeAccent,
+                  boxShadow: `0 0 10px ${activeAccent}`,
+                  display: 'inline-block',
+                }}
+              />
+              <span>Цвет</span>
+            </button>
+            {colorOpen && (
+              <div className="obs-accent-popover" role="group" aria-label="Выбор цвета света">
+                {HEADER_ACCENT_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    className="obs-accent-swatch"
+                    aria-label={`Цвет ${hex}`}
+                    aria-pressed={activeAccent.toLowerCase() === hex.toLowerCase()}
+                    style={{
+                      background: hex,
+                      boxShadow: activeAccent.toLowerCase() === hex.toLowerCase() ? `0 0 0 2px #030303, 0 0 0 3px ${hex}` : undefined,
+                    }}
+                    onClick={() => applyAccent(hex)}
+                  />
+                ))}
+                <label className="obs-swatch-rainbow" title="Свой RGB цвет">
+                  <input
+                    type="color"
+                    aria-label="Свой RGB цвет"
+                    value={/^#[0-9a-fA-F]{6}$/.test(activeAccent) ? activeAccent : '#ffffff'}
+                    onChange={(e) => applyAccent(e.target.value)}
+                    style={{ opacity: 0, width: '100%', height: '100%', cursor: 'pointer', position: 'absolute', inset: 0 }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {showSoloSubnav && (
-        <nav className="dock-subnav" aria-label="разделы пространства">
-          <div className="dock-subnav-inner">
-            {SOLO_CORE_TABS.map((t) => (
+      {showWorkspaceBar && (
+        <>
+          <nav className="workspace-nav-bar workspace-spaces-bar" aria-label="Разделы ANDROMEDA">
+            <div className="workspace-nav-inner">
               <button
-                key={t.id}
                 type="button"
-                className="dock-subnav-btn"
-                aria-current={activeTab === t.id ? 'page' : undefined}
-                onClick={() => onSelectTab(t.id)}
+                className="workspace-space-pill"
+                aria-current={activeSpace === 'solo' ? 'true' : undefined}
+                onClick={() => onSelectTab('universe')}
               >
-                {t.label}
+                Для себя
               </button>
-            ))}
+              {profile.mode === 'personal' && (
+                <button
+                  type="button"
+                  className="workspace-space-pill"
+                  aria-current={activeSpace === 'duo' ? 'true' : undefined}
+                  onClick={() => onSelectTab('relationships')}
+                >
+                  Для двоих
+                </button>
+              )}
+              {canSeeCare && (
+                <button
+                  type="button"
+                  className="workspace-space-pill"
+                  aria-current={activeSpace === 'care' ? 'true' : undefined}
+                  onClick={() => onSelectTab('care')}
+                >
+                  Со специалистом
+                </button>
+              )}
+            </div>
+          </nav>
 
-            <div className="dock-more-wrap" ref={moreRef}>
-              <button
-                type="button"
-                className="dock-subnav-btn dock-more-trigger"
-                aria-expanded={moreOpen}
-                aria-haspopup="menu"
-                aria-current={activeMoreTab ? 'page' : undefined}
-                onClick={() => setMoreOpen((v) => !v)}
-              >
-                <span>{activeMoreTab ? activeMoreTab.label : 'ещё'}</span>
-                <span className="dock-caret" data-open={moreOpen ? 'true' : 'false'} aria-hidden="true">▾</span>
-              </button>
+          {showSoloSubNav && (
+            <nav
+              ref={moreWrapRef}
+              className="workspace-nav-bar solo-subnav-desktop"
+              aria-label="Навигация внутри выбранного пространства"
+              style={{ position: 'relative' }}
+            >
+              <div className="workspace-nav-inner">
+                {SOLO_PRIMARY_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="workspace-tab-btn"
+                    aria-current={activeTab === t.id ? 'page' : undefined}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelectTab(t.id);
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="workspace-tab-btn"
+                  aria-expanded={moreOpen}
+                  aria-haspopup="menu"
+                  aria-current={activeInMore ? 'page' : undefined}
+                  onClick={() => setMoreOpen((v) => !v)}
+                >
+                  {activeInMore
+                    ? SOLO_MORE_TABS.find((t) => t.id === activeTab)?.label || 'Ещё'
+                    : 'Ещё ▾'}
+                </button>
+              </div>
 
               {moreOpen && (
-                <div className="dock-more-menu" role="menu" aria-label="дополнительные разделы">
+                <div
+                  role="menu"
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    zIndex: 180,
+                    width: '216px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                    padding: '6px',
+                    borderRadius: '14px',
+                    background: 'rgba(8, 8, 11, 0.96)',
+                    backdropFilter: 'blur(20px)',
+                    border: '1px solid rgba(255, 255, 255, 0.12)',
+                    boxShadow: '0 22px 54px rgba(0, 0, 0, 0.78)',
+                  }}
+                >
                   {SOLO_MORE_TABS.map((t) => (
                     <button
                       key={t.id}
                       type="button"
                       role="menuitem"
-                      className="dock-more-item"
+                      className="workspace-tab-btn"
                       aria-current={activeTab === t.id ? 'page' : undefined}
+                      style={{
+                        textAlign: 'left',
+                        justifyContent: 'flex-start',
+                        borderRadius: '9px',
+                        padding: '0.5rem 0.7rem',
+                        background: activeTab === t.id ? 'var(--accent-soft)' : 'transparent',
+                      }}
                       onClick={() => {
                         setMoreOpen(false);
                         onSelectTab(t.id);
@@ -301,9 +400,110 @@ export const Header: React.FC<HeaderProps> = ({
                   ))}
                 </div>
               )}
+            </nav>
+          )}
+        </>
+      )}
+
+      {showWorkspaceBar && showSoloSubNav && typeof document !== 'undefined' && createPortal(
+        <>
+          <nav className="mobile-bottom-nav" aria-label="Нижняя мобильная навигация">
+            {SOLO_PRIMARY_TABS.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`mobile-bottom-nav__btn${active ? ' is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onSelectTab(t.id);
+                  }}
+                >
+                  <span className="mobile-bottom-nav__icon" aria-hidden="true">
+                    {t.id === 'universe' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <circle cx="12" cy="12" r="3" />
+                        <ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-22 12 12)" />
+                      </svg>
+                    )}
+                    {t.id === 'assistant' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                      </svg>
+                    )}
+                    {t.id === 'insights' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    )}
+                    {t.id === 'habits' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <polyline points="9 11 12 14 22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                      </svg>
+                    )}
+                    {t.id === 'dashboard' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <circle cx="12" cy="8" r="4" />
+                        <path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
+                      </svg>
+                    )}
+                  </span>
+                  <span className="mobile-bottom-nav__label">{t.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={`mobile-bottom-nav__btn${activeInMore || moreOpen ? ' is-active' : ''}`}
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <span className="mobile-bottom-nav__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <circle cx="5" cy="12" r="1.5" />
+                  <circle cx="12" cy="12" r="1.5" />
+                  <circle cx="19" cy="12" r="1.5" />
+                </svg>
+              </span>
+              <span className="mobile-bottom-nav__label">Ещё</span>
+            </button>
+          </nav>
+
+          {moreOpen && (
+            <div
+              className="mobile-more-sheet"
+              role="dialog"
+              aria-label="Дополнительные разделы"
+            >
+              <div className="mobile-more-sheet__head">
+                <span>Разделы</span>
+                <button type="button" className="life-rings-close" onClick={() => setMoreOpen(false)} aria-label="Закрыть">
+                  ×
+                </button>
+              </div>
+              <div className="mobile-more-sheet__grid">
+                {SOLO_MORE_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`mobile-more-sheet__item${activeTab === t.id ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelectTab(t.id);
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        </nav>
+          )}
+        </>,
+        document.body
       )}
     </header>
   );

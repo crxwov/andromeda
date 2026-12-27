@@ -1,38 +1,42 @@
-# TEST_REPORT — DEEP PROFILE
+# TEST_REPORT — DEEP PROFILE (`deep-profile-2.0.0-rc1`)
 
-Последний прогон: **2026-12-23 (SECURITY HOTFIX & ARCHITECTURE REMEDIATION; схема БД `phaseA_v5` не менялась, Phase B–G не запускались)**  
-Команда: `npm test` (`node ./node_modules/tsx/dist/cli.mjs --test tests/unit.test.mjs tests/integration.test.mjs tests/security.test.mjs`)  
-Итог: **13 из 13 наборов пройдено (`pass 13, fail 0`, 3119 ms)**  
-Сборка: `npm run build` (`vite build && tsc --noEmit`) — **0 ошибок**, `dist/assets/index-Bc5BdxfH.js` = `340.30 kB` (актуальный `npx tsc --noEmit` также без ошибок).
+Дата прогона: 2026-12-23  
+Окружение: Windows, Node `node:sqlite`, `tsx --test`
 
-## Результаты по наборам тестов
+## 1. Сборка и типизация
+- `node ./node_modules/typescript/bin/tsc --noEmit`: exit **`0`** (`0` ошибок).
+- `node ./node_modules/vite/bin/vite.js build`: exit **`0`** (`1.60s`, multi-page `dist/index.html` + `dist/stellar-proto.html`).
+- Ключевые чанки: `Universe3DCanvas-2eDTe2J1.js` (`11.21 kB`), `EcosystemHubView-JsNWLe5W.js` (`40.86 kB`), `BridgeCareDuoV2Panels-SLRJGmYs.js` (`7.78 kB`), `shaders-DpLCW-W6.js` (`579.25 kB`), `UniverseView-Bz9MYMvC.js` (`57.13 kB`), `RelationshipsView-yj2KWfoz.js` (`43.42 kB`), `MemoryView-DacWVVOw.js` (`20.34 kB`).
 
-| Набор | Сценарий | Статус | Файл |
-|---|---|---|---|
-| Unit | AES-256-GCM: шифрование, случайный IV, отказ (`null`) при подмене auth tag | **PASS** | [unit.test.mjs](tests/unit.test.mjs) |
-| Unit | `scrypt` хеширование паролей и `timingSafeEqual` | **PASS** | [unit.test.mjs](tests/unit.test.mjs) |
-| Unit | Детектор кризиса, угроз насилия и медрисков отмены веществ | **PASS** | [unit.test.mjs](tests/unit.test.mjs) |
-| Unit | Скрининги `PHQ-9` / `PHQ-A` | **PASS** | [unit.test.mjs](tests/unit.test.mjs) |
-| Unit | iCalendar RFC 5545 | **PASS** | [unit.test.mjs](tests/unit.test.mjs) |
-| Unit | `blindIndex` + Phase A `createVerifiedBackup` → `migrateUpPhaseA` → `rollbackPhaseA` → `restoreFromBackup` (100% сохранность данных и схем) | **PASS** | [unit.test.mjs](tests/unit.test.mjs) |
-| Integration | Базовый цикл Auth + `enc:v1:` + `401 AI_NOT_CONFIGURED` + Studio + Wear + Voice | **PASS** | [integration.test.mjs](tests/integration.test.mjs) |
-| Integration | `DEEP RELATIONSHIPS & BRIDGE` + блокировка `care-demo-teen` (`403 MINORS_CARE_DISABLED`) и взрослого CARE (`403 CARE_MODE_ISOLATED`) | **PASS** | [integration.test.mjs](tests/integration.test.mjs) |
-| Integration | Взрослый `DEEP CARE` RBAC (`403 SPECIALIST_ONLY` для `ward`, `specialist` OK) + изоляция несовершеннолетних + Wipe (`Clear-Site-Data`) | **PASS** | [integration.test.mjs](tests/integration.test.mjs) |
-| Integration | SSE `/api/report/analyze` без ИИ (`AI_NOT_CONFIGURED`), `DEEP LIFE` CRUD, `Pattern Detector` | **PASS** | [integration.test.mjs](tests/integration.test.mjs) |
-| Integration | **Phase A Security**: `singleUserDemoMode` предупреждение; `404 PROFILE_NOT_FOUND` вместо фолбэка; мультиаккаунтная привязка (`403 PROFILE_FORBIDDEN`, `403 ROLE_ESCALATION_FORBIDDEN`, `403 ROLE_PROVISION_FORBIDDEN`, `409 MULTI_USER_AUTH_REQUIRED`); 7 гранулярных согласий; 5 уровней disclosure + отзыв; `enc:v1:` в `goals`/`calendar`/`fears`/`audit_logs`; заголовки CSP/`no-referrer`/`DENY`; rate-limit `429` | **PASS** | [integration.test.mjs](tests/integration.test.mjs) |
-| Security (`20/20`) | **Security Suite (20 сценариев: разрешённые & запрещённые ветки)**: кросс-доступ профилей, изоляция `Shared Companion`, подмена `profileId`/`?profileId=`, запрет `care_admin` на клинику & `InternalClinicalNote`, `CareDelegation` (создание/область/отзыв), отзыв согласий & `consentEpoch` & `wear_telemetry`/`memory_extraction`, разграничение `DUO != CARE`, приватность `Safety Boundary` & запрет обхода Repair/SharedAI/Bridge, 128-бит SHA-256 48h одноразовые инвайты + `accepted: true` + `429` brute-force, `Prompt Injection` `<UNTRUSTED_DATA>` + `Output Privacy Validator` (чужие секреты & `InternalClinicalNote`), нейтральные push & подавление при `Separation` + авторство `LEGACY`, magic bytes `.exe` reject (`400`) & `media_vault`, scoped `/api/data/export`, отказ `401 TOKEN_IN_QUERY_FORBIDDEN` на `?authToken=` | **PASS** | [security.test.mjs](tests/security.test.mjs) |
-| Security (`prod`) | **`NODE_ENV=production` demo block**: запрет неаутентифицированного `singleUserDemoMode` (`403 DEMO_MODE_DISABLED_IN_PRODUCTION`) при разрешённой первичной регистрации `owner` | **PASS** | [security.test.mjs](tests/security.test.mjs) |
+## 2. Автоматические тесты (`npm test` -> `33/33 PASS`, `3994.90 ms`)
+- `tests/unit.test.mjs` (**6/6 PASS**): AES-256-GCM, scrypt, crisis/abuse detectors, PHQ-9/PHQ-A, RFC5545 ICS, `blindIndex` + Phase A backup/rollback.
+- `tests/integration.test.mjs` (**5/5 PASS**): auth/encryption/workflows, Relationships & Bridge privacy, CARE RBAC isolation, Report SSE honest `AI_NOT_CONFIGURED`, Phase A Security.
+- `tests/security.test.mjs` (**2/2 PASS**, включает `20/20` security-сценариев + `NODE_ENV=production` блок демо-режима).
+- `tests/universe.test.mjs` (**2/2 PASS**): миграция/откат `universe_v1`, bootstrap `6/18/9`, CRUD/edges/merge/restore, sync-existing, 5 типов антиномий, 9 слоёв созвездий, SOLO 11 / DUO 12 Insight Centers, 520 узлов culling, `403 PROFILE_FORBIDDEN`, `403 CARE_MODE_ISOLATED`, `401 AI_NOT_CONFIGURED`, mock AI proposals + отзыв `memory_extraction`, export/wipe.
+- `tests/v1_mission.test.mjs` (**3/3 PASS**): миграция/откат `core_v1` (`12` таблиц), бинарная очистка EXIF/XMP/tEXt (JPEG & PNG), полный Spec v1.0 сьют (auth guard `/v1/*`, 2-step инвайты SHA-256, `1` активная пара, блокировка/разблокировка, Idempotency-Key + `409`, transactional outbox max-1 нейтральное напоминание, двухстороннее примирение, версионные встречи UTC+TZ + `409`, EXIF-stripped фото + `404` для чужих/после разрыва, `/v1/ai/assist` лимиты/запрет медиа/запрет `classify_star`/`consent_ids`/`401 AI_NOT_CONFIGURED`/mock schema/`<UNTRUSTED_DATA>`/no-content-log, 7 статусов гипотез, SHA-256 экспорт/восстановление).
+- `tests/v45_mission.test.mjs` (**3/3 PASS**): миграция/откат `core_v2` (`5` таблиц), `NotificationOutboxWorker`, `PairDeletionWorker`, `BackupRotationService`, `/v1/ops/workers-status`, `/v1/auth/otp/*`, гонка принятия 128-бит инвайта, серверный/клиентский `Astrocortex` + бенчмарки `1k/5k/10k`.
+- `tests/v20_ecosystem.test.mjs` (**2/2 PASS**): миграция/откат `ecosystem_v20` (`69 -> 89 -> 69`) + полный приёмочный сьют **A–V**.
+- `tests/phase10_acceptance.test.mjs` (**4/4 PASS**): `phase10_hardening`, `NODE_ENV=production` блок `/v2/*`, Security Matrix & Journeys 1–7, `Astrocortex` `50k`.
+- `tests/phase11_validation.test.mjs` (**2/2 PASS**): Deep Agent adversarial A–J (включая race `[200,409,409]`, tamper, expiry, `DEF-P11-01` cancel `409`), CARE Client A/B + Spec A/B + revocation, DUO forged/revoked/expired invites, wipe isolation, `401` на `19` `/v2/*` маршрутах.
+- `tests/phase12_rc.test.mjs` (**2/2 PASS**): офлайн-очередь переживает перезапуск сервера + idempotent replay, истечение `CareDelegation` (`403`), исключение несогласованной памяти из AI Core, удаление `dt_revisions`, совместимость `/api` + `/v1` + `/v2`.
+- `tests/goal_hardening.test.mjs` (**2/2 PASS**): ротация ключей `DEEP_PROFILE_PREVIOUS_KEYS`, динамический `schemaVersion: 'phase10_hardening'` в `/api/health`, безопасная загрузка PDF/TXT/WAV (`Content-Disposition: attachment`, проверка сигнатуры `422`).
 
-## Целостность БД и границы проверки
-- **SQLite (`server/data/deep-profile.sqlite`, read-only проверка)**: `PRAGMA integrity_check = ok`, `47` таблиц, единственная строка `migration_history = phaseA_v5`, все `5` профилей сохранены без потерь и без DDL-миграций.
-- **Границы достоверности**: локальные unit/integration/security автотесты (`13/13`) подтверждают исправление серверных дефектов этапа **SECURITY HOTFIX**, но **не делают** проект готовым к промышленному запуску в интернете (для production требуются задачи `Phase B–G`, внешний `KMS/Vault`, `HTTPS/TLS/HSTS`, независимый аудит безопасности и внешний пентест).
+## 3. Реальные замеры производительности (`npm test`)
+- Загрузка `1 000+` узлов (`GET /api/universe/graph?limit=1200`): **`19 ms`** (цель `< 2000 ms`).
+- Локальный поиск (`GET /api/universe/search`, 20 прогонов, **p95**): **`8.9 ms`** (цель `< 300 ms`).
+- `Astrocortex` `1 000` узлов: `index_ms = 1.7`, `cull_ms = 0.1`, `bfs2_ms = 0.1` (`culled = 130`, `bfs2_nodes = 5`).
+- `Astrocortex` `5 000` узлов: `index_ms = 11.4`, `cull_ms = 0.1`, `bfs2_ms = 0.1` (`culled = 169`, `bfs2_nodes = 5`).
+- `Astrocortex` `10 000` узлов: `index_ms = 16.7`, `cull_ms = 0.0`, `bfs2_ms = 0.0` (`culled = 169`, `bfs2_nodes = 5`).
+- `Astrocortex` `50 000` узлов: `index_ms = 66.5`, `cull_ms = 0.3`, `bfs2_ms = 0.1` (`culled = 961`, `bfs2_nodes = 5`).
+- `npm audit --omit=dev`: `0` уязвимостей (`info:0, low:0, moderate:0, high:0, critical:0`).
+- 3D-прототип `stellar-proto.html` (1280×800, HDR HalfFloat ACES Filmic): `36–40 FPS` при `56 965 – 106 008` звёзд (`0` ошибок WebGL/GLSL).
 
-## Живая браузерная smoke-проверка Phase A (`http://127.0.0.1:3005`, `1440×900`)
-- Проверено в реальном браузере (`0` ошибок консоли, `0` нарушений `Content-Security-Policy`, `0` неожиданных HTTP-ошибок):
-  1. Главная страница, переключение тем (тёмная ↔ светлая), `/theme-init.js` (`HTTP 200`) и Service Worker — **PASS**.
-  2. Настройки (`MemoryView`): отображаются только взрослые профили (`personal-default`, `care-adult-default`), баннер `SINGLE_USER_DEMO_WARNING`, переключатели 7 раздельных согласий (проверено сохранение в SQLite и отзыв `memory_extraction`). Выявленное замечание — доступность `teen`/`child` в `PERSONAL MODE` формы создания профиля — сразу устранено в `MemoryView.tsx` и `server/index.ts`.
-  3. Цикл авторизации (`qaowner`: регистрация → «Выйти» → `AuthGate` → вход → отключение пароля) — **PASS**.
-  4. Профиль и тестовые записи сброшены в чистое состояние без остаточных паролей и активных согласий.
+## 4. База данных и резервные копии
+- Живая БД `server/data/deep-profile.sqlite`: `PRAGMA integrity_check = ok`, **`93`** таблицы, миграции `phaseA_v5`, `universe_v1`, `core_v1`, `core_v2`, `ecosystem_v20`, `phase10_hardening`, все **`5`** профилей сохранены (`voice_entries`: `0` строк, таблица сохранена).
+- Резервная копия до Phase 10: `server/backups/deep-profile-pre-phase10.sqlite` (`1069056` bytes, SHA-256 `23651c3226bd53505d6fef8b2b28a1a8882ee8311c6545aadf97fa8c202fda39`).
 
-## Ограничения проверки на данном этапе
-- Регрессионный визуальный осмотр 100% остальных экранов в `Graphite-First` палитре запланирован в рамках **Phase B**; здесь выполнена полная автоматическая регрессия `11/11` и целевая браузерная проверка контура Phase A (CSP, SW, тема, профили, 7 согласий, AuthGate).
+## 5. Что НЕ тестировалось автоматически (честный перечень)
+- Живой SMTP / email OTP провайдер и реальный Web Push/FCM/Telegram транспорт.
+- Внешние боевые ключи Gemini/OpenAI.
+- Визуальный E2E-прогон нового `Universe3DCanvas.tsx` в живом браузере и повторный скриншот финальной правки `HERO_STAR_FRAG` / `390×844` в `stellar-proto.html` (ранее браузерный сабагент `flash` получил `429 RESOURCE_EXHAUSTED`).
+- Внешний пентест и нагрузочное тестирование в многонодовой cloud-среде.

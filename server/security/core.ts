@@ -37,7 +37,7 @@ export function sanitizeSensitiveText(input: string): string {
     .replace(/enc:v1:[A-Za-z0-9+/=:-]+/g, '[REDACTED_CIPHER]')
     .replace(/AIza[A-Za-z0-9_-]{16,}/g, '[REDACTED_API_KEY]')
     .replace(/sk-[A-Za-z0-9_-]{16,}/g, '[REDACTED_API_KEY]')
-    .replace(/(authToken|x-auth-token|Bearer)[=:\s]+[A-Za-z0-9._-]{8,}/gi, '$1=[REDACTED_TOKEN]');
+    .replace(/(authToken|x-auth-token|dp_auth_token|token_hash|Authorization|Bearer)[=:\s]+[A-Za-z0-9._-]{8,}/gi, '$1=[REDACTED_TOKEN]');
 }
 
 let sqliteTxDepth = 0;

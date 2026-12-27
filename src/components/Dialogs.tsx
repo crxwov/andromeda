@@ -78,9 +78,9 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({ open, onAccept, on
       {...({ closedby: 'closerequest' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+        <h2 id={titleId} className="dialog-title">
           Согласие на ИИ-анализ данных
-        </h1>
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть">
           <CloseIcon />
         </button>
@@ -200,9 +200,9 @@ export const ServerAiSettingsDialog: React.FC<ServerAiSettingsDialogProps> = ({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
-          Серверное подключение ИИ
-        </h1>
+        <h2 id={titleId} className="dialog-title">
+          Подключить свою нейросеть
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть">
           <CloseIcon />
         </button>
@@ -210,10 +210,22 @@ export const ServerAiSettingsDialog: React.FC<ServerAiSettingsDialogProps> = ({
 
       <form className="dialog-body" onSubmit={handleSave}>
         <p className="field-help">
-          {configured
-            ? `Сейчас подключено на сервере: ${provider}${model ? ` · ${model}` : ''}.`
-            : 'API-ключ ещё не задан. Ключ сохраняется исключительно на серверной стороне (SQLite / .env) и никогда не передаётся в браузерный код.'}
+          Необязательная настройка для продвинутых пользователей.
+          {configured ? ` Сейчас подключена сторонняя модель: ${provider}${model ? ` · ${model}` : ''}.` : ''}
         </p>
+        <div
+          style={{
+            padding: '0.65rem 0.85rem',
+            borderRadius: '10px',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            background: 'rgba(255, 255, 255, 0.03)',
+            fontSize: '0.78rem',
+            lineHeight: 1.5,
+            color: 'rgba(255, 255, 255, 0.72)',
+          }}
+        >
+          Важно: поведение, стиль ответов и обработка запросов у вашей собственной нейросети могут заметно отличаться от встроенного ядра Andromeda. Ключ хранится только на сервере и не попадает в браузер.
+        </div>
 
         <div className="field-group">
           <label htmlFor="srv-provider" className="field-label">Провайдер</label>
@@ -321,9 +333,9 @@ export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
       {...({ closedby: 'closerequest' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+        <h2 id={titleId} className="dialog-title">
           Полностью удалить данные профиля?
-        </h1>
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть">
           <CloseIcon />
         </button>
@@ -373,9 +385,9 @@ export const AllAnswersDialog: React.FC<AllAnswersDialogProps> = ({ open, answer
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+        <h2 id={titleId} className="dialog-title">
           Ответы исследования ({answers.length})
-        </h1>
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть" autoFocus>
           <CloseIcon />
         </button>

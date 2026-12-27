@@ -32,12 +32,15 @@ import {
   setOnAuthRequired,
 } from './utils/api';
 import { toLocalIsoDate } from './utils/date';
+import { syncLocalOfflineDrafts } from './utils/v2Api';
 import { getRenderedTheme, subscribeThemeChanges, toggleColorScheme, type ResolvedTheme } from './utils/theme';
 import { navigateWithTransition } from './utils/viewTransition';
 import { Header, type WorkspaceTab } from './components/Header';
-import { AmbientCosmosShader } from './components/AmbientCosmosShader';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { LandingView } from './components/LandingView';
+import { WelcomeSiteView } from './components/WelcomeSiteView';
+import { AndromedaOnboarding } from './components/AndromedaOnboarding';
 import { CrisisScreen } from './components/CrisisScreen';
 import {
   AllAnswersDialog,
@@ -47,10 +50,14 @@ import {
 } from './components/Dialogs';
 import type { AnalysisErrorState, StageStateMap } from './components/AnalysisView';
 
+const UniverseView = lazy(() => import('./components/UniverseView').then((m) => ({ default: m.UniverseView })));
+const EcosystemHubView = lazy(() => import('./components/ecosystem/EcosystemHubView').then((m) => ({ default: m.EcosystemHubView })));
+const InsightCenterView = lazy(() => import('./components/InsightCenterView').then((m) => ({ default: m.InsightCenterView })));
 const DashboardView = lazy(() => import('./components/DashboardView').then((m) => ({ default: m.DashboardView })));
 const AssessmentView = lazy(() => import('./components/AssessmentView').then((m) => ({ default: m.AssessmentView })));
 const AssessmentStudioView = lazy(() => import('./components/AssessmentStudioView').then((m) => ({ default: m.AssessmentStudioView })));
 const MindMapView = lazy(() => import('./components/MindMapView').then((m) => ({ default: m.MindMapView })));
+const VoiceView = lazy(() => import('./components/VoiceView').then((m) => ({ default: m.VoiceView })));
 const LifeView = lazy(() => import('./components/LifeView').then((m) => ({ default: m.LifeView })));
 const SkillsView = lazy(() => import('./components/SkillsView').then((m) => ({ default: m.SkillsView })));
 const WearView = lazy(() => import('./components/WearView').then((m) => ({ default: m.WearView })));
@@ -72,42 +79,6 @@ function createInitialStages(): Record<AnalysisStageId, StageStateMap> {
     acc[s.id] = { state: 'pending' };
     return acc;
   }, {} as Record<AnalysisStageId, StageStateMap>);
-}
-
-class TabErrorBoundary extends React.Component<
-  { resetKey: string; children: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidUpdate(prevProps: { resetKey: string }) {
-    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
-      this.setState({ hasError: false });
-    }
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <main className="page-shell">
-          <div className="surface-card" style={{ maxWidth: 520, margin: '2rem auto', textAlign: 'center' }}>
-            <h2 className="page-title" style={{ fontSize: '1.25rem' }}>раздел не загрузился</h2>
-            <p className="muted-text" style={{ marginBlock: '0.75rem 1.25rem' }}>
-              похоже, соединение с сервером прервалось или обновился кэш страницы
-            </p>
-            <button type="button" className="btn-orbital-primary" onClick={() => window.location.reload()}>
-              обновить страницу
-            </button>
-          </div>
-        </main>
-      );
-    }
-    return this.props.children;
-  }
 }
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -143,6 +114,23 @@ export const App: React.FC = () => {
     telegramConfigured: false,
   });
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [assistantSeedPrompt, setAssistantSeedPrompt] = useState<string | null>(null);
+  const [userName, setUserName] = useState<string>(() => {
+    try {
+      return localStorage.getItem('dp:user-name') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [entryStage, setEntryStage] = useState<'welcome' | 'auth' | 'onboarding' | 'workspace'>(() => {
+    const hasTabParam = Boolean(new URLSearchParams(window.location.search).get('tab'));
+    if (hasTabParam) return 'workspace';
+    try {
+      return localStorage.getItem('dp:entered:v1') === '1' ? 'workspace' : 'welcome';
+    } catch {
+      return 'welcome';
+    }
+  });
 
   const [profiles, setProfiles] = useState<UserProfile[]>([DEFAULT_PROFILE]);
   const [activeProfileId, setActiveProfileId] = useState<string>(() => {
@@ -156,10 +144,14 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => {
     const param = new URLSearchParams(window.location.search).get('tab');
     const valid: WorkspaceTab[] = [
+      'universe',
+      'ecosystem',
+      'insights',
       'dashboard',
       'assessment',
       'studio',
       'mind',
+      'voice',
       'life',
       'skills',
       'wear',
@@ -206,8 +198,47 @@ export const App: React.FC = () => {
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [answersDialogOpen, setAnswersDialogOpen] = useState(false);
+  const [universeFocusNodeId, setUniverseFocusNodeId] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [offlineSyncNotice, setOfflineSyncNotice] = useState<string | null>(null);
 
   useEffect(() => subscribeThemeChanges(setTheme), []);
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      void syncLocalOfflineDrafts(activeProfileId).then((res) => {
+        if (res.total > 0) {
+          setOfflineSyncNotice(
+            `Сеть восстановлена: синхронизировано ${res.synced}/${res.total}` +
+              (res.conflicts ? `, конфликтов (сохранены локально): ${res.conflicts}` : '') +
+              (res.errors ? `, ошибок: ${res.errors}` : '')
+          );
+          setTimeout(() => setOfflineSyncNotice(null), 6000);
+        }
+      });
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [activeProfileId]);
+
+  // Load persisted Adaptive UI preferences (SOLO profiles only — CARE intentionally blocks /v2/ui-prefs)
+  const activeProfileMode = profiles.find((p) => p.id === activeProfileId)?.mode ?? '';
+  useEffect(() => {
+    if (activeProfileMode !== 'personal') return;
+    apiRequest<{ density?: string; motionMode?: string; highContrast?: boolean; fontScale?: number }>('/v2/ui-prefs')
+      .then((prefs) => {
+        if (prefs.density) document.documentElement.dataset.uiDensity = prefs.density;
+        if (prefs.motionMode) document.documentElement.dataset.uiMotion = prefs.motionMode;
+        document.documentElement.dataset.highContrast = prefs.highContrast ? 'true' : 'false';
+        if (prefs.fontScale) document.documentElement.style.fontSize = `${Math.round(prefs.fontScale * 16)}px`;
+      })
+      .catch(() => {});
+  }, [activeProfileId, activeProfileMode]);
 
   useEffect(() => {
     if ('serviceWorker' in navigator) {
@@ -528,28 +559,120 @@ export const App: React.FC = () => {
   const handleLockSession = async () => {
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setApiAuthToken(null);
+    try {
+      localStorage.removeItem('dp:entered:v1');
+    } catch {}
+    setEntryStage('welcome');
     refreshAuthStatus();
+  };
+
+  const handleSignOutToWelcome = () => {
+    try {
+      localStorage.removeItem('dp:entered:v1');
+    } catch {}
+    setEntryStage('welcome');
+  };
+
+  const handleStartOnboarding = () => {
+    if (authStatus?.hasAccount && !authStatus.authenticated) {
+      setEntryStage('auth');
+      return;
+    }
+    try {
+      if (localStorage.getItem('dp:onboarded:v1') === '1') {
+        localStorage.setItem('dp:entered:v1', '1');
+        setEntryStage('workspace');
+        return;
+      }
+    } catch {}
+    setEntryStage('onboarding');
+  };
+
+  const handleCompleteOnboarding = (result: {
+    userName: string;
+    preferredShape: 'rings' | 'tree' | 'cosmos' | 'orb' | 'nebula' | 'terrain';
+  }) => {
+    const trimmed = result.userName.trim();
+    setUserName(trimmed);
+    try {
+      if (trimmed) localStorage.setItem('dp:user-name', trimmed);
+      localStorage.setItem('dp:universe-shape', result.preferredShape);
+      localStorage.setItem('dp:onboarded:v1', '1');
+      localStorage.setItem('dp:entered:v1', '1');
+    } catch {}
+    setEntryStage('workspace');
+    switchTab('universe');
   };
 
   const lockedOut = Boolean(authStatus?.hasAccount && !authStatus.authenticated);
 
-  if (lockedOut && authStatus) {
+  if (entryStage === 'auth' || (lockedOut && entryStage === 'workspace')) {
+    if (authStatus) {
+      return (
+        <AuthGate
+          authStatus={authStatus}
+          onAuthenticated={(st) => {
+            setAuthStatus(st);
+            refreshHealth();
+            refreshProfiles();
+            void loadAllProfileData(activeProfileId);
+            try {
+              if (localStorage.getItem('dp:onboarded:v1') === '1') {
+                localStorage.setItem('dp:entered:v1', '1');
+                setEntryStage('workspace');
+              } else {
+                setEntryStage('onboarding');
+              }
+            } catch {
+              setEntryStage('onboarding');
+            }
+          }}
+        />
+      );
+    }
+  }
+
+  if (entryStage === 'welcome') {
     return (
-      <AuthGate
-        authStatus={authStatus}
-        onAuthenticated={(st) => {
-          setAuthStatus(st);
-          refreshHealth();
-          refreshProfiles();
-          void loadAllProfileData(activeProfileId);
+      <WelcomeSiteView
+        hasAccount={Boolean(authStatus?.hasAccount)}
+        onStartOnboarding={handleStartOnboarding}
+        onSignIn={() => {
+          if (authStatus?.hasAccount && !authStatus.authenticated) {
+            setEntryStage('auth');
+          } else {
+            let onboarded = false;
+            try {
+              onboarded = localStorage.getItem('dp:onboarded:v1') === '1';
+              if (onboarded) localStorage.setItem('dp:entered:v1', '1');
+            } catch {}
+            setEntryStage(onboarded ? 'workspace' : 'onboarding');
+          }
         }}
+      />
+    );
+  }
+
+  if (entryStage === 'onboarding') {
+    let savedShape: 'rings' | 'tree' | 'cosmos' | 'orb' | 'nebula' | 'terrain' = 'tree';
+    try {
+      const s = localStorage.getItem('dp:universe-shape');
+      if (s === 'rings' || s === 'tree' || s === 'cosmos' || s === 'orb' || s === 'nebula' || s === 'terrain') {
+        savedShape = s;
+      }
+    } catch {}
+    return (
+      <AndromedaOnboarding
+        initialName={userName}
+        initialShape={savedShape}
+        onComplete={handleCompleteOnboarding}
+        onBackToWelcome={() => setEntryStage('welcome')}
       />
     );
   }
 
   return (
     <>
-      {activeTab !== 'landing' && <AmbientCosmosShader />}
       <Header
         activeTab={activeTab}
         theme={theme}
@@ -560,32 +683,76 @@ export const App: React.FC = () => {
         onToggleTheme={handleToggleTheme}
         onOpenAiSettings={() => setAiSettingsOpen(true)}
         onLockSession={() => void handleLockSession()}
+        onOpenGuide={() => setEntryStage('onboarding')}
+        onSignOutToWelcome={handleSignOutToWelcome}
       />
+
+      {!isOnline && (
+        <div role="status" aria-live="polite" style={{ background: 'rgba(245, 158, 11, 0.14)', borderBottom: '1px solid rgba(245, 158, 11, 0.35)', padding: '8px 16px', textAlign: 'center', fontSize: 13 }}>
+          Нет подключения к сети. Локальные черновики не перезаписывают серверные версии без проверки конфликтов (DEEP OFFLINE INTELLIGENCE).
+        </div>
+      )}
+      {isOnline && offlineSyncNotice && (
+        <div role="status" aria-live="polite" style={{ background: 'rgba(56, 189, 248, 0.12)', borderBottom: '1px solid rgba(56, 189, 248, 0.3)', padding: '6px 16px', textAlign: 'center', fontSize: 13 }}>
+          {offlineSyncNotice}
+        </div>
+      )}
 
       {activeTab === 'landing' && (
         <LandingView
           answeredCount={answers.length}
           totalQuestions={totalQuestions}
-          checkins={checkins}
-          activeGoalsCount={goals.filter((g) => g.status === 'active').length}
+          hasReports={reports.length > 0}
           hasConversations={conversations.length > 0}
           onStartResearch={() => switchTab('assessment')}
           onResumeResearch={() => switchTab('assessment')}
-          onOpenAssistant={() => switchTab('assistant')}
+          onOpenCalendar={() => switchTab('calendar')}
+          onOpenAssistant={(seedPrompt) => {
+            if (seedPrompt) setAssistantSeedPrompt(seedPrompt);
+            switchTab('assistant');
+          }}
           onOpenDashboard={() => switchTab('dashboard')}
-          onNavigateTab={switchTab}
+          onOpenHabits={() => switchTab('habits')}
+          onOpenUniverse={() => switchTab('universe')}
+          onOpenDuo={() => switchTab('relationships')}
+          userName={userName}
+          onOpenGuide={() => setEntryStage('onboarding')}
         />
       )}
 
       {activeTab !== 'landing' && activeTab !== 'crisis' && (
-        <TabErrorBoundary resetKey={activeTab}>
-          <Suspense
-            fallback={
-              <main className="page-shell">
-                <p className="muted-text">Загрузка раздела...</p>
-              </main>
-            }
-          >
+        <ErrorBoundary key={activeTab} label={activeTab}>
+        <Suspense
+          fallback={
+            <main className="page-shell">
+              <p className="muted-text">Загрузка раздела...</p>
+            </main>
+          }
+        >
+          {activeTab === 'universe' && (
+            <UniverseView
+              profileId={activeProfile.id}
+              theme={theme}
+              aiConfigured={health.configured}
+              consentGranted={consent.granted}
+              onRequestConsent={() => requestConsentWithCallback()}
+              onOpenAiSettings={() => setAiSettingsOpen(true)}
+              onOpenInsightCenter={() => switchTab('insights')}
+              initialFocusNodeId={universeFocusNodeId}
+            />
+          )}
+
+          {activeTab === 'ecosystem' && <EcosystemHubView />}
+          {activeTab === 'insights' && (
+            <InsightCenterView
+              mode="solo"
+              onOpenUniverseNode={(nodeId) => {
+                setUniverseFocusNodeId(nodeId);
+                switchTab('universe');
+              }}
+            />
+          )}
+
           {activeTab === 'dashboard' && (
             <DashboardView
               checkins={checkins}
@@ -617,6 +784,15 @@ export const App: React.FC = () => {
               consentGranted={consent.granted}
               onRequestConsent={() => requestConsentWithCallback()}
               onAddStepToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
+              onCrisisDetected={handleCrisis}
+            />
+          )}
+
+          {activeTab === 'voice' && (
+            <VoiceView
+              profileId={activeProfile.id}
+              consentGranted={consent.granted}
+              onRequestConsent={() => requestConsentWithCallback()}
               onCrisisDetected={handleCrisis}
             />
           )}
@@ -662,6 +838,7 @@ export const App: React.FC = () => {
               onHabitsChanged={() => void refreshHabitsData()}
               onAddStepToCalendar={(t, n) => void handleAddCalendarTask(t, n)}
               onRequestConsent={() => requestConsentWithCallback()}
+              onCrisisDetected={handleCrisis}
             />
           )}
 
@@ -728,6 +905,8 @@ export const App: React.FC = () => {
               onRequestConsent={() => requestConsentWithCallback()}
               onOpenAiSettings={() => setAiSettingsOpen(true)}
               onCrisisDetected={handleCrisis}
+              initialPrompt={assistantSeedPrompt}
+              onConsumeInitialPrompt={() => setAssistantSeedPrompt(null)}
             />
           )}
 
@@ -814,8 +993,8 @@ export const App: React.FC = () => {
               onOpenDeleteConfirm={() => setDeleteDialogOpen(true)}
             />
           )}
-          </Suspense>
-        </TabErrorBoundary>
+        </Suspense>
+        </ErrorBoundary>
       )}
 
       {activeTab === 'crisis' && (

@@ -3,6 +3,7 @@ import type { CareHelpRequest, CareSupportPlan, CareTimelineEntry, ClinicalAlert
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
 import { ShieldAlertIcon } from './Icons';
+import { CareV2CasesPanel } from './ecosystem/BridgeCareDuoV2Panels';
 
 interface CareModeViewProps {
   profile: UserProfile;
@@ -374,6 +375,7 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
           </div>
         </article>
       </section>
+      <CareV2CasesPanel />
     </main>
   );
 };
