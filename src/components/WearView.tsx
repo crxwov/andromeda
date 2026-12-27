@@ -130,7 +130,7 @@ export const WearView: React.FC<WearViewProps> = ({ profileId, checkins }) => {
             <div className="grid-2">
               <div className="field-group">
                 <label className="field-label">Дата</label>
-                <input type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
+                <input aria-label="Дата измерения" type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
               </div>
               <div className="field-group">
                 <label className="field-label">Сон (часы) {consents.sleep ? '' : '· выключено'}</label>

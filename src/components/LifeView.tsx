@@ -146,10 +146,10 @@ export const LifeView: React.FC<LifeViewProps> = ({ profileId, checkins, goals }
             >
               <div className="grid-2">
                 <input className="field-input" value={evTitle} onChange={(e) => setEvTitle(e.target.value)} placeholder="Что произошло..." />
-                <input type="date" className="field-input" value={evDate} onChange={(e) => setEvDate(e.target.value)} />
+                <input aria-label="Дата события" type="date" className="field-input" value={evDate} onChange={(e) => setEvDate(e.target.value)} />
               </div>
               <div className="grid-2">
-                <select className="field-select" value={evCategory} onChange={(e) => setEvCategory(e.target.value as LifeEventCategory)}>
+                <select aria-label="Категория события" className="field-select" value={evCategory} onChange={(e) => setEvCategory(e.target.value as LifeEventCategory)}>
                   <option value="milestone">Важный этап</option>
                   <option value="relationship">Отношения</option>
                   <option value="achievement">Достижение</option>
@@ -160,7 +160,7 @@ export const LifeView: React.FC<LifeViewProps> = ({ profileId, checkins, goals }
                   <option value="hardship">Трудный период</option>
                   <option value="recovery">Восстановление</option>
                 </select>
-                <select className="field-select" value={evChapterId} onChange={(e) => setEvChapterId(e.target.value)}>
+                <select aria-label="Глава жизни" className="field-select" value={evChapterId} onChange={(e) => setEvChapterId(e.target.value)}>
                   <option value="">Без привязки к главе</option>
                   {chapters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
                 </select>

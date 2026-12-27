@@ -20,6 +20,7 @@ interface HabitsViewProps {
   onHabitsChanged: () => void;
   onAddStepToCalendar: (title: string, notes: string) => void;
   onRequestConsent: () => void;
+  onCrisisDetected?: (source: string) => void;
 }
 
 export const HabitsView: React.FC<HabitsViewProps> = ({
@@ -31,8 +32,9 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
   onHabitsChanged,
   onAddStepToCalendar,
   onRequestConsent,
+  onCrisisDetected,
 }) => {
-  const [subTab, setSubTab] = useState<'survey' | 'journal' | 'plans'>('survey');
+  const [subTab, setSubTab] = useState<'list' | 'plans' | 'survey' | 'journal'>('list');
   const [activeCategory, setActiveCategory] = useState<HabitCategory>('nicotine');
   const [medicalWarning, setMedicalWarning] = useState<string | null>(null);
   const [draftTexts, setDraftTexts] = useState<Record<string, string>>({});
@@ -49,6 +51,38 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
   const [planCategory, setPlanCategory] = useState<Exclude<HabitCategory, 'reasons'>>('nicotine');
   const [planBusy, setPlanBusy] = useState(false);
   const [planError, setPlanError] = useState<string | null>(null);
+
+  // Smart conversational habit creator state
+  const [chatHabitOpen, setChatHabitOpen] = useState(false);
+  const [chatHabitText, setChatHabitText] = useState('');
+  const [, setChatHabitStep] = useState<0 | 1>(0);
+  const [chatSavedNote, setChatSavedNote] = useState<string | null>(null);
+
+  const SELF_HARM_REGEX = /резат|порез|селфхарм|самоповрежд|убить себя|суицид|не хочу жить|поконч|умереть|причинять себе боль|вскрыть|повеси|таблетк.*умерет/i;
+
+  const habitEvaluation = useMemo(() => {
+    const t = chatHabitText.toLowerCase();
+    if (!t.trim()) return null;
+    if (SELF_HARM_REGEX.test(t)) {
+      return {
+        tone: 'crisis' as const,
+        badge: 'Нужна живая поддержка',
+        reply: 'Ты сейчас не один. Это не «привычка» и не повод заполнять анкету — если прямо сейчас больно или тяжело держаться, пожалуйста, свяжись с живым человеком или бесплатной экстренной службой (112, 8-800-2000-122 или 8-495-989-50-50).',
+      };
+    }
+    if (/кур|сигарет|вейп|алког|пив|вин|водк|листа|тикт|reels|шортс|недосып|поздно|сладк|фастфуд|кофе|энергет|прокраст|откладыв|ставк|казин|игр/.test(t)) {
+      return {
+        tone: 'tricky' as const,
+        badge: 'Добавим в список',
+        reply: 'Записал. Нажми «Добавить» — и прямо в списке сможешь в один клик собрать бережный план.',
+      };
+    }
+    return {
+      tone: 'neutral' as const,
+      badge: 'Понятно',
+      reply: 'Сохраним в список, чтобы спокойно вернуться и разобрать с ИИ, когда будет удобно.',
+    };
+  }, [chatHabitText]);
 
   const answerMap = useMemo(
     () => new Map(habitAnswers.map((a) => [a.questionId, a])),
@@ -163,25 +197,260 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
     <main className="page-shell stage-enter animate-enter">
       <div className="page-header-row">
         <div>
-          <span className="card-kicker">Спокойный и неосуждающий разбор (раздел 4)</span>
-          <h1 className="page-title">Вредные привычки и зависимости</h1>
+          <span className="card-kicker">Привычки и ритм дня</span>
+          <h1 className="page-title">Привычки</h1>
           <p className="page-subtitle">
-            Исследование никотина, алкоголя, веществ, медикаментов и поведенческих привычек, их причин и постепенных шагов изменений.
+            Опиши привычку своими словами — разберём вместе, помогает она тебе или забирает силы, без осуждения и давления.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <button type="button" className={subTab === 'survey' ? 'btn-accent' : 'btn-secondary'} onClick={() => setSubTab('survey')}>
-            Исследование (4.1–4.6)
+          <button
+            type="button"
+            className="btn-accent"
+            onClick={() => {
+              setSubTab('list');
+              setChatHabitOpen((v) => !v);
+            }}
+          >
+            + Добавить привычку
           </button>
-          <button type="button" className={subTab === 'journal' ? 'btn-accent' : 'btn-secondary'} onClick={() => setSubTab('journal')}>
-            Журнал тяги ({cravings.length})
-          </button>
-          <button type="button" className={subTab === 'plans' ? 'btn-accent' : 'btn-secondary'} onClick={() => setSubTab('plans')}>
-            Персональные планы ({plans.length})
-          </button>
+          {plans.length > 0 && (
+            <button
+              type="button"
+              className={subTab === 'plans' ? 'btn-accent' : 'btn-secondary'}
+              onClick={() => setSubTab(subTab === 'plans' ? 'list' : 'plans')}
+            >
+              {subTab === 'plans' ? 'К списку' : `Планы ИИ (${plans.length})`}
+            </button>
+          )}
         </div>
       </div>
+
+      {subTab === 'list' && !chatHabitOpen && (
+        <section className="surface-card" style={{ display: 'grid', gap: '0.65rem' }}>
+          <span className="card-kicker">Твои привычки ({cravings.length})</span>
+          {cravings.length === 0 ? (
+            <p className="muted-text" style={{ margin: 0 }}>
+              Пока пусто — нажми «+ Добавить привычку», расскажи в двух словах (например, «курение» или «алкоголь»), и я разберу её прямо в чате.
+            </p>
+          ) : (
+            <div style={{ display: 'grid', gap: '0.55rem' }}>
+              {cravings.map((c, idx) => (
+                <article
+                  key={c.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.85rem',
+                    flexWrap: 'wrap',
+                    padding: '0.85rem 1rem',
+                    borderRadius: '12px',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    background: 'rgba(255, 255, 255, 0.02)',
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', color: 'var(--obs-muted)', letterSpacing: '0.1em' }}>
+                      ПРИВЫЧКА {idx + 1}
+                    </div>
+                    <strong style={{ fontSize: '0.96rem', color: 'var(--obs-ink)' }}>{c.substanceOrBehavior}</strong>
+                    {c.trigger && c.trigger !== 'Не указан' && (
+                      <div className="muted-text" style={{ fontSize: '0.8rem', marginTop: '0.15rem' }}>
+                        {c.trigger}
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={planBusy}
+                      onClick={async () => {
+                        setPlanCategory(c.category);
+                        if (!consentGranted) {
+                          onRequestConsent();
+                          return;
+                        }
+                        setPlanBusy(true);
+                        setPlanError(null);
+                        try {
+                          await apiRequest('/api/habits/plans/generate', {
+                            method: 'POST',
+                            body: JSON.stringify({ category: c.category }),
+                          });
+                          onHabitsChanged();
+                          setSubTab('plans');
+                        } catch (err) {
+                          setPlanError(err instanceof Error ? err.message : 'Не удалось сформировать план.');
+                        } finally {
+                          setPlanBusy(false);
+                        }
+                      }}
+                    >
+                      {planBusy ? 'Составляю...' : 'Сформировать план ИИ'}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-pill-btn"
+                      onClick={() => void apiRequest(`/api/habits/cravings/${c.id}`, { method: 'DELETE' }).then(onHabitsChanged)}
+                      aria-label="Удалить привычку"
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {planError && <p className="error-message" style={{ color: 'var(--danger)' }}>{planError}</p>}
+        </section>
+      )}
+
+      {chatHabitOpen && (
+        <section className="surface-card surface-card--elevated" style={{ display: 'grid', gap: '0.85rem', marginBottom: '1.1rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <span className="card-kicker">Живой разбор с помощником</span>
+            {habitEvaluation && (
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  fontFamily: 'var(--font-mono)',
+                  padding: '0.22rem 0.65rem',
+                  borderRadius: '999px',
+                  border: '1px solid rgba(226,180,124,0.4)',
+                  color: habitEvaluation.tone === 'crisis' ? '#fda4af' : 'rgba(255,255,255,0.78)',
+                }}
+              >
+                {habitEvaluation.badge}
+              </span>
+            )}
+          </div>
+
+          {habitEvaluation?.tone === 'crisis' ? (
+            <div
+              role="alert"
+              style={{
+                display: 'grid',
+                gap: '0.75rem',
+                padding: '1rem 1.15rem',
+                borderRadius: '12px',
+                border: '1px solid rgba(251, 113, 133, 0.5)',
+                background: 'rgba(251, 113, 133, 0.08)',
+              }}
+            >
+              <strong style={{ color: '#fda4af', fontSize: '0.96rem' }}>
+                Если тебе сейчас очень тяжело — это важнее любых списков
+              </strong>
+              <p className="muted-text" style={{ margin: 0, color: 'rgba(255,255,255,0.88)', lineHeight: 1.55 }}>
+                {habitEvaluation.reply}
+              </p>
+              <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                {onCrisisDetected && (
+                  <button
+                    type="button"
+                    className="btn-accent"
+                    onClick={() => onCrisisDetected('Привычки')}
+                  >
+                    Открыть экран поддержки
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setChatHabitText('');
+                    setChatHabitStep(0);
+                  }}
+                >
+                  Очистить
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <input
+                className="field-input"
+                style={{ flex: '1 1 260px' }}
+                value={chatHabitText}
+                onChange={(e) => { setChatHabitText(e.target.value); setChatSavedNote(null); }}
+                placeholder="Например: курение, алкоголь по выходным, поздно ложусь..."
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter' && chatHabitText.trim()) {
+                    e.preventDefault();
+                    if (SELF_HARM_REGEX.test(chatHabitText)) return;
+                    const lower = chatHabitText.toLowerCase();
+                    const cat: Exclude<HabitCategory, 'reasons'> = /алког|пив|вин/.test(lower)
+                      ? 'alcohol'
+                      : /кур|сигарет|вейп/.test(lower)
+                        ? 'nicotine'
+                        : /таблет|препарат|лекар/.test(lower)
+                          ? 'medications'
+                          : 'behavioral';
+                    await apiRequest('/api/habits/cravings', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        category: cat,
+                        substanceOrBehavior: chatHabitText.trim(),
+                        trigger: '',
+                        intensity: 3,
+                        outcome: 'resisted',
+                        alternativeUsed: '',
+                        reflection: '',
+                        date: toLocalIsoDate(),
+                      }),
+                    }).catch(() => {});
+                    setChatSavedNote(`Добавил «${chatHabitText.trim()}».`);
+                    setChatHabitText('');
+                    setChatHabitStep(0);
+                    setChatHabitOpen(false);
+                    setSubTab('list');
+                    onHabitsChanged();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!chatHabitText.trim()}
+                onClick={async () => {
+                  const lower = chatHabitText.toLowerCase();
+                  const cat: Exclude<HabitCategory, 'reasons'> = /алког|пив|вин/.test(lower)
+                    ? 'alcohol'
+                    : /кур|сигарет|вейп/.test(lower)
+                      ? 'nicotine'
+                      : /таблет|препарат|лекар/.test(lower)
+                        ? 'medications'
+                        : 'behavioral';
+                  await apiRequest('/api/habits/cravings', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      category: cat,
+                      substanceOrBehavior: chatHabitText.trim(),
+                      trigger: '',
+                      intensity: 3,
+                      outcome: 'resisted',
+                      alternativeUsed: '',
+                      reflection: '',
+                      date: toLocalIsoDate(),
+                    }),
+                  }).catch(() => {});
+                  setChatSavedNote(`Добавил «${chatHabitText.trim()}».`);
+                  setChatHabitText('');
+                  setChatHabitStep(0);
+                  setChatHabitOpen(false);
+                  setSubTab('list');
+                  onHabitsChanged();
+                }}
+              >
+                Добавить
+              </button>
+            </div>
+          )}
+          {chatSavedNote && <span className="question-hint" style={{ color: '#84cfa0' }}>{chatSavedNote}</span>}
+        </section>
+      )}
 
       {medicalWarning && (
         <div className="crisis-card" role="alert" style={{ padding: '1.15rem 1.35rem' }}>

@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { HealthResponse } from '../shared/types';
 import { hasAuthAccount } from './auth';
-import { deleteServerSetting, getServerSetting, setServerSetting } from './db';
+import { db, deleteServerSetting, getServerSetting, setServerSetting } from './db';
 import { isProductionEnvironment, sanitizeSensitiveText } from './security/core';
 import { getTelegramToken } from './telegramBot';
 
@@ -119,6 +119,15 @@ export function resolveAiConfig(): ResolvedAiConfig | null {
 
 export function getHealthStatus(): HealthResponse {
   const resolved = resolveAiConfig();
+  let schemaVersion = 'phaseA_v5';
+  try {
+    const row = db
+      .prepare('SELECT id FROM migration_history ORDER BY applied_at DESC LIMIT 1')
+      .get() as { id: string } | undefined;
+    if (row?.id) schemaVersion = row.id;
+  } catch {
+    // Fallback if migration_history not created yet
+  }
   return {
     configured: Boolean(resolved),
     provider: resolved ? resolved.provider : 'none',
@@ -129,8 +138,46 @@ export function getHealthStatus(): HealthResponse {
     telegramConfigured: Boolean(getTelegramToken()),
     minorsCareEnabled: process.env.CARE_MINORS_ENABLED === 'true',
     singleUserDemoMode: !hasAuthAccount() && !isProductionEnvironment(),
-    schemaVersion: 'phaseA_v5',
+    schemaVersion,
+    operationalState: resolved ? ('CONFIGURED' as const) : ('NOT_CONFIGURED' as const),
   };
+}
+
+export const AI_OPERATIONAL_STATES = [
+  'NOT_CONFIGURED',
+  'CONFIGURED',
+  'CONNECTION_VERIFIED',
+  'FUNCTIONAL',
+  'DEGRADED',
+  'RATE_LIMITED',
+  'DISABLED',
+] as const;
+
+export function getAiProviderRegistry() {
+  const resolved = resolveAiConfig();
+  return [
+    {
+      id: 'gemini',
+      label: 'Google Gemini (@google/genai)',
+      configured: resolved?.provider === 'gemini',
+      operationalState: resolved?.provider === 'gemini' ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      capabilities: { dialogue: true, structuredJson: true, reasoning: true, embeddings: false, multimodal: false },
+    },
+    {
+      id: 'openai_compatible',
+      label: 'OpenAI-compatible Endpoint',
+      configured: resolved?.provider === 'openai_compatible',
+      operationalState: resolved?.provider === 'openai_compatible' ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      capabilities: { dialogue: true, structuredJson: true, reasoning: true, embeddings: false, multimodal: false },
+    },
+    {
+      id: 'none',
+      label: 'Local Manual Mode (no external LLM)',
+      configured: !resolved,
+      operationalState: !resolved ? 'FUNCTIONAL' : 'DISABLED',
+      capabilities: { dialogue: false, structuredJson: false, reasoning: false, embeddings: false, multimodal: false },
+    },
+  ];
 }
 
 function stripJsonFences(raw: string): string {

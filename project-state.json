@@ -1,9 +1,9 @@
 {
   "name": "deep-profile",
-  "version": "4.2.1-closure",
-  "codeVersion": "4.1.1-hotfix",
-  "updatedAt": "2026-12-23T12:20:00+03:00",
-  "currentPhase": "SECURITY HOTFIX COMPLETE (20/20 PASSED; 0 DB MIGRATIONS; AWAITING APPROVAL FOR PHASE B)",
+  "version": "4.3.0-universe",
+  "codeVersion": "4.3.0-universe",
+  "updatedAt": "2026-12-23T13:22:00+03:00",
+  "currentPhase": "PERSONAL UNIVERSE RESTRUCTURING COMPLETE (15/15 TESTS PASSED; universe_v1 APPLIED; PRODUCTION GATES OPEN)",
   "activeArchitecture": {
     "web": "React 19 + TypeScript + Vite 6 (CSP-clean /theme-init.js, 339.85 kB main chunk)",
     "backend": "Node 26 + Express + server/middleware.ts (RBAC, rate-limit) + governance + modules/*",
@@ -15,7 +15,8 @@
   "phaseProgress": {
     "phaseA": "verified",
     "securityHotfix": "verified_13_of_13_tests",
-    "phaseB": "planned_awaiting_approval",
+    "universeRestructure": "verified_15_of_15_tests",
+    "phaseB": "partially_closed_by_universe_restructure",
     "phaseC": "planned",
     "phaseD": "planned",
     "phaseE": "planned",
@@ -79,23 +80,25 @@
   },
   "database": {
     "path": "server/data/deep-profile.sqlite",
-    "backupPath": "server/backups/deep-profile-pre-phaseA.sqlite",
-    "backupSha256": "7eb3bc2d4465cefc36bccab30d69d925e0f48b924416cc6089addd43d4aa68d4",
-    "migrationsStatus": "phaseA_v5 untouched (47 tables, 5 profiles preserved, integrity_check=ok)"
+    "backupPath": "server/backups/deep-profile-pre-universe-restructure.sqlite",
+    "backupSha256": "5262093e9e17f8c7be31599f260540df83f8225cc8bd8a843d614638ca4e12e4",
+    "migrationsStatus": "phaseA_v5 + universe_v1 (52 tables, 5 profiles preserved, integrity_check=ok)"
   },
   "featureFlags": {
     "CARE_MINORS_ENABLED": false
   },
   "lastTests": {
     "command": "npm test",
-    "passed": 13,
+    "passed": 15,
     "failed": 0,
-    "durationMs": 3119
+    "durationMs": 3027
   },
   "lastBuild": {
-    "command": "npm run build",
+    "command": "vite build && tsc --noEmit",
     "exitCode": 0,
-    "mainChunkKb": 340.3
+    "mainChunkKb": 348.81,
+    "universeChunkKb": 52.68,
+    "insightCenterChunkKb": 14.39
   },
-  "nextStep": "Await explicit user approval before beginning Phase B (Graphite-First, <=3 spaces, CARE UI hiding & Option A legacy voice export/UI hide per ADR-017). Note: local security hotfix tests do not replace external pentest or Phase G production KMS/TLS hardening."
+  "nextStep": "Review restructuring results and browser QA; do NOT deploy to production until external KMS/Vault, HTTPS/TLS/HSTS, encrypted backup rotation, independent audit, external pentest, and <18 certification are completed."
 }

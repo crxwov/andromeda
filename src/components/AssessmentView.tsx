@@ -354,7 +354,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
           </div>
         </div>
 
-        <div className="progress-track" role="progressbar" aria-valuenow={Math.round(progressRatio * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <div className="progress-track" role="progressbar" aria-label="Прогресс исследования" aria-valuenow={Math.round(progressRatio * 100)} aria-valuemin={0} aria-valuemax={100}>
           <div className="progress-fill" style={{ transform: `scaleX(${progressRatio})` }} />
         </div>
 

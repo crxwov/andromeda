@@ -37,12 +37,16 @@ import {
 import {
   AuthError,
   bindProfileToAccount,
+  changeAccountPassword,
   disableAuthAccount,
   hasAuthAccount,
+  listActiveSessions,
   listAuthAccounts,
   loginAccount,
   logoutSession,
   registerAccount,
+  revokeAllSessionsForAccount,
+  revokeSessionByPublicId,
   setAutoLockMinutes,
   validateAndTouchSession,
 } from './auth';
@@ -121,15 +125,40 @@ import {
   sendError,
 } from './middleware';
 import { migrateUpPhaseA } from './migrations/phaseA';
+import { migrateUniverseV1 } from './migrations/universeV1';
+import { migrateCoreV1 } from './migrations/coreV1';
+import { migrateCoreV2 } from './migrations/coreV2';
+import { migrateEcosystemV2 } from './migrations/ecosystemV2';
+import { migratePhase10 } from './migrations/phase10';
+import { migrateSessionHashing } from './migrations/sessionHashing';
 import { governanceRouter } from './modules/governance';
 import { initSchemaV4 } from './modules/schemaV4';
 import { lifeRouter, mindRouter, skillsRouter, studioRouter, wearRouter } from './modules/mindLifeSkills';
 import { deleteProfileVoiceFiles, voiceRouter } from './modules/voice';
 import { bridgeRouter, relationshipsRouter } from './modules/relationshipsBridge';
 import { careExtendedRouter } from './modules/careEnhanced';
+import { universeRouter } from './modules/universe';
+import { insightsRouter } from './modules/insights';
+import { apiV1Router } from './modules/apiV1';
+import { emailOtpRouter } from './modules/emailOtp';
+import { astrocortexRouter } from './modules/astrocortex';
+import { digitalTwinRouter } from './modules/digitalTwin';
+import { intelligenceCoreRouter, knowledgeRouter, memoryV2Router } from './modules/knowledgeMemoryCore';
+import { anticipationsRouter, scenariosRouter, timeMachineRouter } from './modules/timeAndFutures';
+import { dreamsRouter, lifeSimulatorRouter, narrativesRouter, selfLabRouter } from './modules/developmentLab';
+import { creativeStudioRouter, researchLabRouter, socialIntelRouter } from './modules/creativeResearchSocial';
+import { adaptiveUiRouter, agentRouter, extensionsRouter, offlineSyncRouter, recoverInterruptedAgentTasks } from './modules/agentAndPlatform';
+import { bridgeV2Router, careV2Router, duoV2Router } from './modules/duoCareBridgeV2';
+import { createVerifiedRotatedBackup, getWorkerStats, startBackgroundWorkers, stopBackgroundWorkers } from './workers/backgroundWorkers';
 
 initSchemaV4();
 migrateUpPhaseA(db);
+migrateUniverseV1(db);
+migrateCoreV1(db);
+migrateCoreV2(db);
+migrateEcosystemV2(db);
+migratePhase10(db);
+migrateSessionHashing(db);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {
@@ -140,24 +169,27 @@ if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
 }
 
 const app = express();
-app.use(express.json({ limit: '12mb' }));
+app.use(express.json({ limit: '15mb' }));
 
 // Security Headers + CORS for Capacitor Android WebView & local development
 app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  if (process.env.NODE_ENV === 'production' || process.env.DEEP_PROFILE_PRODUCTION === '1') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
   );
-  if (req.path.startsWith('/api/')) {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/v1/') || req.path.startsWith('/v2/')) {
     res.setHeader('Cache-Control', 'no-store');
   }
   const origin = req.headers.origin;
   if (origin && (origin.startsWith('http://127.0.0.1') || origin.startsWith('http://localhost') || origin.startsWith('capacitor://'))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-profile-id, x-auth-token');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-profile-id, x-auth-token, Idempotency-Key, x-idempotency-key');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   }
   if (req.method === 'OPTIONS') {
@@ -183,6 +215,53 @@ app.use('/api/voice', voiceRouter);
 app.use('/api/relationships', relationshipsRouter);
 app.use('/api/bridge', bridgeRouter);
 app.use('/api/care', careExtendedRouter);
+app.use('/api/universe', universeRouter);
+app.use('/api/insights', insightsRouter);
+app.use('/v1/auth/otp', emailOtpRouter);
+app.use('/v1/graph', astrocortexRouter);
+app.get('/v1/ops/workers-status', (_req, res) => {
+  const auth = res.locals.authStatus;
+  if (auth?.hasAccount && auth.accountRole !== 'owner') {
+    res.status(403).json({ code: 'OWNER_ONLY', message: 'Мониторинг фоновых воркеров доступен только владельцу.' });
+    return;
+  }
+  res.json(getWorkerStats());
+});
+app.post('/v1/ops/backup', (_req, res) => {
+  const auth = res.locals.authStatus;
+  if (auth?.hasAccount && auth.accountRole !== 'owner') {
+    res.status(403).json({ code: 'OWNER_ONLY', message: 'Запуск резервного копирования доступен только владельцу.' });
+    return;
+  }
+  try {
+    res.json(createVerifiedRotatedBackup());
+  } catch (err) {
+    sendError(res, err, 'Ошибка создания резервной копии.');
+  }
+});
+app.use('/v1', apiV1Router);
+// DEEP PROFILE 2.0 Ecosystem Routers (protected by requireAuthIfEnabled + authorizeAndResolveProfile + Cache-Control: no-store)
+app.use('/v2/twin', digitalTwinRouter);
+app.use('/v2/knowledge', knowledgeRouter);
+app.use('/v2/memory', memoryV2Router);
+app.use('/v2/core', intelligenceCoreRouter);
+app.use('/v2/time', timeMachineRouter);
+app.use('/v2/scenarios', scenariosRouter);
+app.use('/v2/anticipations', anticipationsRouter);
+app.use('/v2/dreams', dreamsRouter);
+app.use('/v2/experiments', selfLabRouter);
+app.use('/v2/simulations', lifeSimulatorRouter);
+app.use('/v2/narratives', narrativesRouter);
+app.use('/v2/creative', creativeStudioRouter);
+app.use('/v2/research', researchLabRouter);
+app.use('/v2/social', socialIntelRouter);
+app.use('/v2/agent', agentRouter);
+app.use('/v2/extensions', extensionsRouter);
+app.use('/v2/offline', offlineSyncRouter);
+app.use('/v2/ui-prefs', adaptiveUiRouter);
+app.use('/v2/duo', duoV2Router);
+app.use('/v2/care', careV2Router);
+app.use('/v2/bridge', bridgeV2Router);
 
 // Health & Auth
 app.get('/api/health', (_req, res) => {
@@ -232,23 +311,89 @@ app.get('/api/auth/accounts', (req, res) => {
   res.json(listAuthAccounts());
 });
 
+const loginFailuresByUser = new Map<string, { count: number; resetAt: number }>();
+
 app.post('/api/auth/login', authRateLimit, (req, res) => {
   const { username, password } = (req.body || {}) as { username?: string; password?: string };
   if (!username || !password) {
     res.status(400).json({ code: 'MISSING_FIELDS', message: 'Введите имя пользователя и пароль.' });
     return;
   }
+  const userKey = username.trim().toLowerCase();
+  const limitEnabled = process.env.DEEP_PROFILE_DISABLE_RATE_LIMIT !== '1';
+  if (limitEnabled) {
+    const rec = loginFailuresByUser.get(userKey);
+    if (rec && rec.resetAt > Date.now() && rec.count >= 12) {
+      res.setHeader('Retry-After', String(Math.ceil((rec.resetAt - Date.now()) / 1000)));
+      res.status(429).json({
+        code: 'ACCOUNT_LOGIN_RATE_LIMITED',
+        message: 'Слишком много неудачных попыток входа. Повторите позже.',
+      });
+      return;
+    }
+  }
   const out = loginAccount(username, password);
   if (!out) {
+    if (limitEnabled) {
+      const now = Date.now();
+      const rec = loginFailuresByUser.get(userKey);
+      if (!rec || rec.resetAt <= now) {
+        loginFailuresByUser.set(userKey, { count: 1, resetAt: now + 10 * 60_000 });
+      } else {
+        rec.count += 1;
+      }
+    }
     res.status(401).json({ code: 'BAD_CREDENTIALS', message: 'Неверное имя пользователя или пароль.' });
     return;
   }
+  loginFailuresByUser.delete(userKey);
   res.json(out);
 });
 
 app.post('/api/auth/logout', (req, res) => {
   logoutSession(getAuthToken(req));
   res.json({ ok: true });
+});
+
+app.get('/api/auth/sessions', (req, res) => {
+  try {
+    res.json({ items: listActiveSessions(getAuthToken(req)) });
+  } catch (err) {
+    sendError(res, err, 'Не удалось получить список сессий.');
+  }
+});
+
+app.delete('/api/auth/sessions/:sessionId', (req, res) => {
+  try {
+    const removed = revokeSessionByPublicId(getAuthToken(req), String(req.params.sessionId || ''));
+    if (!removed) {
+      res.status(404).json({ code: 'SESSION_NOT_FOUND', message: 'Сессия не найдена.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать сессию.');
+  }
+});
+
+app.post('/api/auth/sessions/revoke-all', (req, res) => {
+  try {
+    const keepCurrent = (req.body as { keepCurrent?: boolean } | undefined)?.keepCurrent !== false;
+    const revoked = revokeAllSessionsForAccount(getAuthToken(req), keepCurrent);
+    res.json({ ok: true, revoked });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать сессии.');
+  }
+});
+
+app.post('/api/auth/change-password', authRateLimit, (req, res) => {
+  try {
+    const { currentPassword, newPassword } = (req.body || {}) as { currentPassword?: string; newPassword?: string };
+    const out = changeAccountPassword(getAuthToken(req), String(currentPassword || ''), String(newPassword || ''));
+    res.json(out);
+  } catch (err) {
+    sendError(res, err, 'Не удалось изменить пароль.');
+  }
 });
 
 app.post('/api/auth/disable', (req, res) => {
@@ -1084,6 +1229,14 @@ app.use((err: unknown, _req: express.Request, res: express.Response, next: expre
   next(err);
 });
 
+// Explicit JSON 404 for unknown API routes (never fall through to SPA index.html)
+app.all(['/api/*', '/v1/*', '/v2/*'], (req, res) => {
+  res.status(404).json({
+    code: 'ROUTE_NOT_FOUND',
+    message: `Маршрут ${req.method} ${req.path} не найден.`,
+  });
+});
+
 // Production Static Hosting
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../dist');
@@ -1097,9 +1250,21 @@ if (fs.existsSync(distDir)) {
 const port = Number(process.env.PORT || 3001);
 const host = process.env.HOST || '127.0.0.1';
 
+const recoveredAgentTasks = recoverInterruptedAgentTasks();
+if (recoveredAgentTasks > 0) {
+  console.log(`[startup] Recovered ${recoveredAgentTasks} interrupted agent task(s) -> failed_needs_review`);
+}
 startReminderScheduler();
 startTelegramBotPolling();
+startBackgroundWorkers();
 
-app.listen(port, host, () => {
+const httpServer = app.listen(port, host, () => {
   console.log(`DEEP PROFILE Ecosystem listening at http://${host}:${port}`);
 });
+
+const shutdown = () => {
+  stopBackgroundWorkers();
+  httpServer.close(() => process.exit(0));
+};
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);

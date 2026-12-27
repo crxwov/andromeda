@@ -1,54 +1,63 @@
 :root {
   color-scheme: light dark;
 
-  /* Raw Light / Dark Palette Tokens */
+  /* Raw Light / Dark Palette Tokens (Pure Obsidian Monochrome) */
   --palette-bg-light: #ffffff;
-  --palette-bg-dark: #0a0a0c;
+  --palette-bg-dark: #030303;
 
   --palette-elevated-light: #f5f5f7;
-  --palette-elevated-dark: #141417;
+  --palette-elevated-dark: #050505;
 
   --palette-card-light: #ffffff;
-  --palette-card-dark: #19191d;
+  --palette-card-dark: #080808;
 
   --palette-surface-hover-light: #ececf1;
-  --palette-surface-hover-dark: #222228;
+  --palette-surface-hover-dark: #111111;
 
   --palette-header-light: rgba(255, 255, 255, 0.78);
-  --palette-header-dark: rgba(10, 10, 12, 0.78);
+  --palette-header-dark: rgba(3, 3, 3, 0.82);
 
   --palette-text-primary-light: #1d1d1f;
-  --palette-text-primary-dark: #f5f5f7;
+  --palette-text-primary-dark: #ffffff;
 
   --palette-text-secondary-light: #6e6e73;
-  --palette-text-secondary-dark: #98989d;
+  --palette-text-secondary-dark: rgba(255, 255, 255, 0.72);
 
-  --palette-text-tertiary-light: #86868b;
-  --palette-text-tertiary-dark: #6e6e73;
+  --palette-text-tertiary-light: #636366;
+  --palette-text-tertiary-dark: #737373;
 
-  --palette-accent-light: #0066cc;
-  --palette-accent-dark: #5e9eff;
+  --palette-accent-light: #111111;
+  --palette-accent-dark: #ffffff;
 
-  --palette-accent-hover-light: #0052a8;
-  --palette-accent-hover-dark: #7db1ff;
+  --palette-accent-hover-light: #2a2a2a;
+  --palette-accent-hover-dark: #e5e5e5;
 
   --palette-accent-contrast-light: #ffffff;
-  --palette-accent-contrast-dark: #091526;
+  --palette-accent-contrast-dark: #030303;
 
-  --palette-accent-soft-light: rgba(0, 102, 204, 0.08);
-  --palette-accent-soft-dark: rgba(94, 158, 255, 0.14);
+  --palette-accent-soft-light: rgba(17, 17, 17, 0.08);
+  --palette-accent-soft-dark: rgba(255, 255, 255, 0.1);
 
   --palette-border-light: rgba(29, 29, 31, 0.11);
-  --palette-border-dark: rgba(245, 245, 247, 0.12);
+  --palette-border-dark: rgba(255, 255, 255, 0.08);
 
   --palette-border-strong-light: rgba(29, 29, 31, 0.24);
-  --palette-border-strong-dark: rgba(245, 245, 247, 0.26);
+  --palette-border-strong-dark: rgba(255, 255, 255, 0.22);
 
-  --palette-danger-light: #b82922;
-  --palette-danger-dark: #ff6961;
+  --palette-danger-light: #222222;
+  --palette-danger-dark: #d4d4d4;
 
-  --palette-danger-soft-light: rgba(184, 41, 34, 0.08);
-  --palette-danger-soft-dark: rgba(255, 105, 97, 0.14);
+  --palette-danger-soft-light: rgba(17, 17, 17, 0.08);
+  --palette-danger-soft-dark: rgba(255, 255, 255, 0.12);
+
+  --palette-nebula-soft-dark: rgba(255, 255, 255, 0.14);
+  --palette-accent-fill-dark: #ffffff;
+  --palette-accent-fill-hover-dark: #e5e5e5;
+  --palette-accent-fill-contrast-dark: #030303;
+  --palette-nebula-soft-light: rgba(0, 0, 0, 0.08);
+  --palette-accent-fill-light: #0a0a0a;
+  --palette-accent-fill-hover-light: #262626;
+  --palette-accent-fill-contrast-light: #ffffff;
 
   /* Fallback default (Light) */
   --bg-canvas: var(--palette-bg-light);
@@ -67,16 +76,27 @@
   --border-strong: var(--palette-border-strong-light);
   --danger: var(--palette-danger-light);
   --danger-soft: var(--palette-danger-soft-light);
+  --nebula-soft: var(--palette-nebula-soft-light);
+  --accent-fill: var(--palette-accent-fill-light);
+  --accent-fill-hover: var(--palette-accent-fill-hover-light);
+  --accent-fill-contrast: var(--palette-accent-fill-contrast-light);
 
   /* System Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Onest Variable", "Onest", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, Roboto, sans-serif;
+  --font-display: "Unbounded Variable", "Unbounded", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
 
   /* Motion Curves (Emil Kowalski / Apple Fluid Interfaces) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --duration-fast: 160ms;
+  --duration-base: 260ms;
 
   /* Radii & Spacing */
+  --space-4: 16px;
+  --radius-xs: 8px;
   --radius-sm: 10px;
   --radius-md: 14px;
   --radius-lg: 20px;
@@ -118,6 +138,10 @@
     --border-strong: var(--palette-border-strong-dark);
     --danger: var(--palette-danger-dark);
     --danger-soft: var(--palette-danger-soft-dark);
+    --nebula-soft: var(--palette-nebula-soft-dark);
+    --accent-fill: var(--palette-accent-fill-dark);
+    --accent-fill-hover: var(--palette-accent-fill-hover-dark);
+    --accent-fill-contrast: var(--palette-accent-fill-contrast-dark);
     --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.28);
     --shadow-modal: 0 24px 72px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
   }
@@ -141,6 +165,10 @@
     --border-strong: light-dark(var(--palette-border-strong-light), var(--palette-border-strong-dark));
     --danger: light-dark(var(--palette-danger-light), var(--palette-danger-dark));
     --danger-soft: light-dark(var(--palette-danger-soft-light), var(--palette-danger-soft-dark));
+    --nebula-soft: light-dark(var(--palette-nebula-soft-light), var(--palette-nebula-soft-dark));
+    --accent-fill: light-dark(var(--palette-accent-fill-light), var(--palette-accent-fill-dark));
+    --accent-fill-hover: light-dark(var(--palette-accent-fill-hover-light), var(--palette-accent-fill-hover-dark));
+    --accent-fill-contrast: light-dark(var(--palette-accent-fill-contrast-light), var(--palette-accent-fill-contrast-dark));
   }
 }
 

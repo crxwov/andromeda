@@ -147,6 +147,8 @@ function buildProfileMemorySnapshot(profile: UserProfile) {
   let mindNodes: unknown[] = [];
   let lifeEvents: unknown[] = [];
   let memoryCapsules: unknown[] = [];
+  let universeStars: unknown[] = [];
+  let universeAntinomies: unknown[] = [];
   if (allowMemory) {
     try {
       const mRows = db
@@ -175,6 +177,35 @@ function buildProfileMemorySnapshot(profile: UserProfile) {
         .map((r) => decryptSensitive(r.payload_enc))
         .filter((d): d is string => Boolean(d))
         .map((d) => JSON.parse(d));
+
+      // Include approved non-archived Universe stars & antinomies (exclude disputed/rejected/expired)
+      const nowIso = new Date().toISOString();
+      const uRows = db
+        .prepare("SELECT id, star_type, domain_id, personality_layer, verification_status, payload_enc FROM universe_nodes WHERE profile_id = ? AND archived = 0 AND node_kind IN ('star','event','experience','object','branch') AND verification_status != 'disputed' ORDER BY updated_at DESC LIMIT 24")
+        .all(profile.id) as Array<{ id: string; star_type: string | null; domain_id: string | null; personality_layer: string | null; verification_status: string; payload_enc: string }>;
+      universeStars = uRows
+        .filter((r) => !blockedIds.has(r.id))
+        .map((r) => {
+          const dec = decryptSensitive(r.payload_enc);
+          if (!dec) return null;
+          const p = JSON.parse(dec) as { title?: string; description?: string; validUntil?: string | null };
+          if (p.validUntil && p.validUntil <= nowIso) return null;
+          return { id: r.id, title: p.title, description: p.description, starType: r.star_type, domainId: r.domain_id, personalityLayer: r.personality_layer, status: r.verification_status };
+        })
+        .filter(Boolean);
+
+      const aRows = db
+        .prepare("SELECT id, antinomy_type, status, payload_enc FROM universe_antinomies WHERE profile_id = ? AND archived = 0 ORDER BY updated_at DESC LIMIT 12")
+        .all(profile.id) as Array<{ id: string; antinomy_type: string; status: string; payload_enc: string }>;
+      universeAntinomies = aRows
+        .filter((r) => !blockedIds.has(r.id))
+        .map((r) => {
+          const dec = decryptSensitive(r.payload_enc);
+          if (!dec) return null;
+          const p = JSON.parse(dec) as { title?: string; poleALabel?: string; poleBLabel?: string; summary?: string };
+          return { id: r.id, type: r.antinomy_type, status: r.status, title: p.title, poles: [p.poleALabel, p.poleBLabel], summary: p.summary };
+        })
+        .filter(Boolean);
     } catch {
       // Optional tables best-effort read
     }
@@ -256,6 +287,8 @@ function buildProfileMemorySnapshot(profile: UserProfile) {
     mindNodes: allowMemory ? mindNodes : undefined,
     lifeEvents: allowMemory ? lifeEvents : undefined,
     memoryCapsules: allowMemory ? memoryCapsules : undefined,
+    universeStars: allowMemory ? universeStars : undefined,
+    universeAntinomies: allowMemory ? universeAntinomies : undefined,
     wearSummary,
     calendarSummary: {
       completedCount: calendar.filter((e) => e.completed).length,
