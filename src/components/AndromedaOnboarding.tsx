@@ -35,7 +35,7 @@ const WORKSPACE_BUTTONS: ReadonlyArray<{
 }> = [
   { label: 'Вселенная', desc: 'твоё дерево или космос', dotClass: 'obs-dot--amber' },
   { label: 'Диалог', desc: 'живой разговор со мной', dotClass: 'obs-dot--cyan' },
-  { label: 'Инсайты', desc: 'простые наблюдения о себе', dotClass: 'obs-dot--sage' },
+  { label: 'Идеи', desc: 'простые наблюдения о себе', dotClass: 'obs-dot--sage' },
   { label: 'Привычки', desc: 'разбор в диалоге и ритм', dotClass: 'obs-dot--copper' },
   { label: 'Профиль', desc: 'сводка и настройки', dotClass: 'obs-dot--amber' },
   { label: 'Ещё', desc: 'календарь, цели, отчёты', dotClass: 'obs-dot--cyan' },
@@ -176,7 +176,7 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
           <span className="obs-mono-label" style={{ color: 'var(--obs-muted)' }}>
-            {step} / {TOTAL_STEPS}
+            {step}/{TOTAL_STEPS} · {['Знакомство', 'Приватность', 'Личный мир', 'Для двоих', 'Со специалистом', 'Итог', 'Старт'][step - 1]} · ~{Math.max(1, Math.ceil((TOTAL_STEPS - step + 1) * 0.25))} мин
           </span>
           <button
             type="button"
@@ -691,11 +691,11 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
                   background: '#050507',
                   cursor: 'pointer',
                 }}
-                onClick={() => onComplete({ userName, preferredShape: 'rings' })}
+                onClick={finish}
               >
                 <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
                   <ObsidianHeroCanvas
-                    activeScene={0}
+                    activeScene={isTreeSelected ? 3 : 0}
                     className="obs-canvas-fill"
                     allowWheelPassThrough={false}
                   />
@@ -724,7 +724,7 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
                 type="button"
                 className="obs-btn-white"
                 style={{ padding: '0.9rem 1.9rem', fontSize: '0.84rem' }}
-                onClick={() => onComplete({ userName, preferredShape: 'rings' })}
+                onClick={finish}
               >
                 <span>Создать себя</span>
                 <ArrowRightIcon />

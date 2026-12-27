@@ -787,3 +787,70 @@
     transform: translateY(0);
   }
 }
+
+
+/* Mobile Bottom Sheets for Life Rings folders & add popover */
+@media (max-width: 760px) {
+  .universe-toolbar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    padding: 0.55rem 0.7rem !important;
+    gap: 0.35rem !important;
+  }
+
+  .universe-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .universe-toolbar-group {
+    flex-wrap: nowrap !important;
+    flex-shrink: 0;
+  }
+
+  .universe-pill {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 0.32rem 0.62rem !important;
+    font-size: 0.72rem !important;
+  }
+
+  .life-rings-folder {
+    position: fixed !important;
+    inset: auto 0 calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px)) 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 62dvh !important;
+    border-radius: 20px 20px 0 0 !important;
+    border-bottom: 0 !important;
+    padding: 1rem 0.9rem 1.2rem !important;
+    z-index: 220 !important;
+  }
+
+  .life-rings-popover {
+    position: fixed !important;
+    inset: auto 0 calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px)) 0 !important;
+    left: 0 !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 20px 20px 0 0 !important;
+    border-bottom: 0 !important;
+    padding: 1rem 0.9rem 1.2rem !important;
+    z-index: 225 !important;
+  }
+
+  .life-rings-dock {
+    bottom: 0.9rem !important;
+    max-width: 96vw !important;
+  }
+
+  .lr3d-hint {
+    display: none !important;
+  }
+
+  .lr3d-label {
+    font-size: 0.58rem;
+    padding: 0.24rem 0.52rem;
+  }
+}

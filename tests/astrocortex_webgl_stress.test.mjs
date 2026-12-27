@@ -195,6 +195,10 @@ test('PART 2: ASTROCORTEX real WebGL diagnostics, context loss/restore, mount/un
     chrome.kill();
     server.kill('SIGTERM');
     await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 180 });
+    } catch {
+      // Windows SQLite file handles can briefly linger past process exit
+    }
   }
 });

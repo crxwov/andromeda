@@ -531,12 +531,12 @@ export const WelcomeSiteView: React.FC<WelcomeSiteViewProps> = ({
 
         {/* Optical corner micro-markers & live telemetry */}
         <span className="obs-entry-cross obs-entry-cross--tl" aria-hidden="true">+</span>
-        <span className="obs-entry-meta obs-entry-meta--tl" aria-hidden="true">DP / 2.0 · {currentSlide.code} · NODES: 9,600</span>
+        <span className="obs-entry-meta obs-entry-meta--tl" aria-hidden="true">DP / 2.0 · {currentSlide.code} · ЧАСТИЦЫ: 6,400</span>
         <span className="obs-entry-cross obs-entry-cross--tr" aria-hidden="true">+</span>
         <span className="obs-entry-meta obs-entry-meta--tr" aria-hidden="true">SOLO · DUO · CARE</span>
         <span className="obs-entry-cross obs-entry-cross--bl" aria-hidden="true">+</span>
         <span className="obs-entry-coords" aria-hidden="true">X: {cursorHud.x} / Y: {cursorHud.y}</span>
-        <span className="obs-entry-status" aria-hidden="true">FPS: {liveFps} · NODES: 9,600 · WEBGL</span>
+        <span className="obs-entry-status" aria-hidden="true">FPS: {liveFps} · ЧАСТИЦЫ: 6,400 · WEBGL</span>
         <span className="obs-entry-cross obs-entry-cross--br" aria-hidden="true">+</span>
 
         <EditionSwitcher />
@@ -559,7 +559,7 @@ export const WelcomeSiteView: React.FC<WelcomeSiteViewProps> = ({
               setFocusedNode(null);
             }}
           >
-            Reset View · {focusedNode.code}
+            Сбросить вид · {focusedNode.code}
           </button>
         )}
 
@@ -638,7 +638,7 @@ export const WelcomeSiteView: React.FC<WelcomeSiteViewProps> = ({
               />
             </div>
             <div className="obs-entry-controls-hint" aria-hidden="true">
-              LEFT DRAG TO ORBIT · SCROLL TO ZOOM · CLICK NODE
+              Тяни — вращать · Колёсико — масштаб · Клик по узлу — фокус
             </div>
           </div>
 

@@ -11,6 +11,7 @@ export interface LifeRing3DInput {
 export interface LifeRings3DCallbacks {
   onSelectRing: (id: string | null) => void;
   onHoverRing?: (id: string | null) => void;
+  onContextLostChange?: (lost: boolean) => void;
 }
 
 interface RingEntry {
@@ -92,6 +93,7 @@ export class LifeRings3D {
   private selectedId: string | null = null;
   private hoveredId: string | null = null;
   private disposed = false;
+  private contextLost = false;
   private rafId = 0;
   private lastTs = 0;
   private elapsed = 0;
@@ -106,6 +108,8 @@ export class LifeRings3D {
   private readonly onPointerUpBound: (e: PointerEvent) => void;
   private readonly onPointerLeaveBound: () => void;
   private readonly onWheelBound: (e: WheelEvent) => void;
+  private readonly onContextLostBound: (e: Event) => void;
+  private readonly onContextRestoredBound: () => void;
 
   constructor(container: HTMLElement, labelLayer: HTMLElement, callbacks: LifeRings3DCallbacks) {
     this.container = container;
@@ -186,6 +190,15 @@ export class LifeRings3D {
     this.onPointerUpBound = this.handlePointerUp.bind(this);
     this.onPointerLeaveBound = this.handlePointerLeave.bind(this);
     this.onWheelBound = this.handleWheel.bind(this);
+    this.onContextLostBound = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.callbacks.onContextLostChange?.(true);
+    };
+    this.onContextRestoredBound = () => {
+      this.contextLost = false;
+      this.callbacks.onContextLostChange?.(false);
+    };
 
     const dom = this.renderer.domElement;
     dom.addEventListener('pointermove', this.onPointerMoveBound);
@@ -193,6 +206,8 @@ export class LifeRings3D {
     dom.addEventListener('pointerup', this.onPointerUpBound);
     dom.addEventListener('pointerleave', this.onPointerLeaveBound);
     dom.addEventListener('wheel', this.onWheelBound, { passive: false });
+    dom.addEventListener('webglcontextlost', this.onContextLostBound, false);
+    dom.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
@@ -421,6 +436,7 @@ export class LifeRings3D {
   private readonly loop = (now: number): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    if (this.contextLost) return;
 
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
     this.lastTs = now;
@@ -510,6 +526,8 @@ export class LifeRings3D {
     dom.removeEventListener('pointerup', this.onPointerUpBound);
     dom.removeEventListener('pointerleave', this.onPointerLeaveBound);
     dom.removeEventListener('wheel', this.onWheelBound);
+    dom.removeEventListener('webglcontextlost', this.onContextLostBound);
+    dom.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
     for (const entry of this.entries.values()) {
       entry.ringLine.geometry.dispose();
       entry.ringMat.dispose();

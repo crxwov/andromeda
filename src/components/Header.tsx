@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AuthStatus, UserProfile } from '../../shared/types';
 import { BrandMark } from './Icons';
 import type { ResolvedTheme } from '../utils/theme';
@@ -321,7 +322,7 @@ export const Header: React.FC<HeaderProps> = ({
           {showSoloSubNav && (
             <nav
               ref={moreWrapRef}
-              className="workspace-nav-bar"
+              className="workspace-nav-bar solo-subnav-desktop"
               aria-label="Навигация внутри выбранного пространства"
               style={{ position: 'relative' }}
             >
@@ -402,6 +403,107 @@ export const Header: React.FC<HeaderProps> = ({
             </nav>
           )}
         </>
+      )}
+
+      {showWorkspaceBar && showSoloSubNav && typeof document !== 'undefined' && createPortal(
+        <>
+          <nav className="mobile-bottom-nav" aria-label="Нижняя мобильная навигация">
+            {SOLO_PRIMARY_TABS.map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`mobile-bottom-nav__btn${active ? ' is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onSelectTab(t.id);
+                  }}
+                >
+                  <span className="mobile-bottom-nav__icon" aria-hidden="true">
+                    {t.id === 'universe' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <circle cx="12" cy="12" r="3" />
+                        <ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-22 12 12)" />
+                      </svg>
+                    )}
+                    {t.id === 'assistant' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                      </svg>
+                    )}
+                    {t.id === 'insights' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    )}
+                    {t.id === 'habits' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <polyline points="9 11 12 14 22 4" />
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                      </svg>
+                    )}
+                    {t.id === 'dashboard' && (
+                      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7">
+                        <circle cx="12" cy="8" r="4" />
+                        <path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
+                      </svg>
+                    )}
+                  </span>
+                  <span className="mobile-bottom-nav__label">{t.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={`mobile-bottom-nav__btn${activeInMore || moreOpen ? ' is-active' : ''}`}
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <span className="mobile-bottom-nav__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <circle cx="5" cy="12" r="1.5" />
+                  <circle cx="12" cy="12" r="1.5" />
+                  <circle cx="19" cy="12" r="1.5" />
+                </svg>
+              </span>
+              <span className="mobile-bottom-nav__label">Ещё</span>
+            </button>
+          </nav>
+
+          {moreOpen && (
+            <div
+              className="mobile-more-sheet"
+              role="dialog"
+              aria-label="Дополнительные разделы"
+            >
+              <div className="mobile-more-sheet__head">
+                <span>Разделы</span>
+                <button type="button" className="life-rings-close" onClick={() => setMoreOpen(false)} aria-label="Закрыть">
+                  ×
+                </button>
+              </div>
+              <div className="mobile-more-sheet__grid">
+                {SOLO_MORE_TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`mobile-more-sheet__item${activeTab === t.id ? ' is-active' : ''}`}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSelectTab(t.id);
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>,
+        document.body
       )}
     </header>
   );

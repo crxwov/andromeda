@@ -173,8 +173,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
           <div className="obs-widget">
             <div className="obs-widget-head">
-              <span>Ритм и прогресс</span>
-              <span>{Math.round(progressRatio * 100)}%</span>
+              <span>Вопросы исследования</span>
+              <span>{answeredCount}/{totalQuestions}</span>
             </div>
             <div className="obs-meter-bars" aria-hidden="true">
               {meterHeights.map((h, i) => (
@@ -184,6 +184,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   style={{ height: `${Math.round(h * 100)}%` }}
                 />
               ))}
+            </div>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', lineHeight: 1.35 }}>
+              Только заполненность анкеты — не оценка состояния
             </div>
             <button type="button" className="obs-widget-row" onClick={onOpenHabits}>
               <span>Привычки и цели</span>

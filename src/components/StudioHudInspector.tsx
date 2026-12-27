@@ -14,6 +14,7 @@ import {
   type HubNodeMeta,
   type StudioHudConfig,
 } from '../webgl/types';
+import { getHudStrings, HUD_THEME_LABELS_RU } from '../utils/i18n';
 
 interface StudioHudInspectorProps {
   activeScene: HeroSceneIndex;
@@ -25,21 +26,55 @@ interface StudioHudInspectorProps {
 }
 
 interface SliderSpec {
-  key: 'glow' | 'nodeSize' | 'links' | 'rings' | 'lightBeams' | 'orbitSpeed' | 'spread';
-  label: string;
+  key: 'glow' | 'nodeSize' | 'links' | 'rings' | 'lightBeams' | 'orbitSpeed' | 'spread' | 'density';
+  labelKey: 'glow' | 'nodeSize' | 'links' | 'rings' | 'lightBeams' | 'orbitSpeed' | 'spread' | 'density';
   min: number;
   max: number;
   step: number;
 }
 
-const SLIDERS: SliderSpec[] = [
-  { key: 'glow', label: 'Glow / Bloom', min: 0, max: 2.2, step: 0.05 },
-  { key: 'nodeSize', label: 'Node Size', min: 0.5, max: 2.2, step: 0.05 },
-  { key: 'links', label: 'Links', min: 0, max: 2.4, step: 0.05 },
-  { key: 'rings', label: 'Rings', min: 0, max: 2.4, step: 0.05 },
-  { key: 'lightBeams', label: 'Light Beams', min: 0, max: 2.4, step: 0.05 },
-  { key: 'orbitSpeed', label: 'Orbit Speed', min: 0, max: 3.0, step: 0.05 },
-  { key: 'spread', label: 'Spread', min: 0.55, max: 1.75, step: 0.05 },
+const BASIC_SLIDERS: SliderSpec[] = [
+  { key: 'glow', labelKey: 'glow', min: 0, max: 2.2, step: 0.05 },
+  { key: 'nodeSize', labelKey: 'nodeSize', min: 0.5, max: 2.2, step: 0.05 },
+];
+
+const VISUAL_SLIDERS: SliderSpec[] = [
+  { key: 'links', labelKey: 'links', min: 0, max: 2.4, step: 0.05 },
+  { key: 'rings', labelKey: 'rings', min: 0, max: 2.4, step: 0.05 },
+  { key: 'lightBeams', labelKey: 'lightBeams', min: 0, max: 2.4, step: 0.05 },
+  { key: 'orbitSpeed', labelKey: 'orbitSpeed', min: 0, max: 3.0, step: 0.05 },
+  { key: 'spread', labelKey: 'spread', min: 0.55, max: 1.75, step: 0.05 },
+];
+
+const PERF_SLIDERS: SliderSpec[] = [
+  { key: 'density', labelKey: 'density', min: 0.4, max: 1.5, step: 0.05 },
+];
+
+const PRESETS: Array<{
+  id: 'default' | 'minimal' | 'cinematic' | 'performance';
+  labelKey: 'presetDefault' | 'presetMinimal' | 'presetCinematic' | 'presetPerformance';
+  patch: Partial<StudioHudConfig>;
+}> = [
+  {
+    id: 'default',
+    labelKey: 'presetDefault',
+    patch: { glow: 1.0, nodeSize: 1.0, links: 1.0, rings: 1.0, lightBeams: 1.0, orbitSpeed: 1.0, spread: 1.0, density: 1.0, showComets: true, showLabels: true, autoSpin: true },
+  },
+  {
+    id: 'minimal',
+    labelKey: 'presetMinimal',
+    patch: { glow: 0.45, nodeSize: 0.85, links: 0.65, rings: 0.75, lightBeams: 0.35, orbitSpeed: 0.45, spread: 0.95, density: 0.7, showComets: false, showLabels: false, autoSpin: true },
+  },
+  {
+    id: 'cinematic',
+    labelKey: 'presetCinematic',
+    patch: { glow: 1.45, nodeSize: 1.2, links: 1.35, rings: 1.3, lightBeams: 1.4, orbitSpeed: 1.15, spread: 1.12, density: 1.35, showComets: true, showLabels: true, autoSpin: true },
+  },
+  {
+    id: 'performance',
+    labelKey: 'presetPerformance',
+    patch: { glow: 0.35, nodeSize: 0.9, links: 0.55, rings: 0.65, lightBeams: 0.25, orbitSpeed: 0.6, spread: 1.0, density: 0.45, showComets: false, showLabels: false, autoSpin: false },
+  },
 ];
 
 export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
@@ -50,7 +85,9 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
   onSelectScene,
   onResetComplete,
 }) => {
+  const s = getHudStrings();
   const [config, setConfig] = useState<StudioHudConfig>(() => getHudConfig());
+  const [activePreset, setActivePreset] = useState<string>('default');
   const [internalOpen, setInternalOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1220 : false
   );
@@ -65,7 +102,6 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
     return unsub;
   }, []);
 
-  // Sync CSS accent variables on root for seamless studio cohesion site-wide
   useEffect(() => {
     const theme = resolveThemePalette(config);
     const root = document.documentElement.style;
@@ -85,10 +121,43 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
     if (activeScene !== 3) {
       onSelectScene(3);
     }
-    // Slight delay allows scene switch to begin before growth sweep
     window.setTimeout(() => {
       triggerHudRegrow();
     }, 30);
+  };
+
+  const renderSliderRow = (spec: SliderSpec) => {
+    const val = config[spec.key];
+    const id = `hud-slider-${spec.key}`;
+    return (
+      <div className="obs-hud-slider-row" key={spec.key}>
+        <div className="obs-hud-slider-meta">
+          <label htmlFor={id}>{s[spec.labelKey]}</label>
+          <span>{val.toFixed(2)}</span>
+        </div>
+        <input
+          id={id}
+          type="range"
+          className="obs-hud-range"
+          min={spec.min}
+          max={spec.max}
+          step={spec.step}
+          value={val}
+          aria-valuetext={val.toFixed(2)}
+          style={
+            {
+              '--attr-min': spec.min,
+              '--attr-max': spec.max,
+              '--control-value': val,
+            } as React.CSSProperties
+          }
+          onChange={(e) => {
+            setActivePreset('custom');
+            updateHudConfig({ [spec.key]: parseFloat(e.target.value) });
+          }}
+        />
+      </div>
+    );
   };
 
   if (!open) {
@@ -98,39 +167,57 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
         className="obs-hud-toggle"
         onClick={() => setOpen(true)}
         aria-expanded={false}
-        aria-label="Open Studio HUD Inspector"
+        aria-label={s.toggleAria}
       >
         <span className="obs-hud-toggle-dot" aria-hidden="true" />
-        <span>HUD</span>
+        <span>{s.toggleLabel}</span>
       </button>
     );
   }
 
   return (
-    <aside
-      className="obs-hud-inspector"
-      aria-label="Studio 3D Inspector"
-    >
+    <aside className="obs-hud-inspector" aria-label={s.title}>
       <div className="obs-hud-head">
         <div className="obs-hud-title-group">
           <span className="obs-hud-title-dot" aria-hidden="true" />
-          <span className="obs-hud-title">INSPECTOR</span>
+          <span className="obs-hud-title">{s.title}</span>
         </div>
         <button
           type="button"
           className="obs-hud-close"
           onClick={() => setOpen(false)}
           aria-expanded={true}
-          aria-label="Collapse Studio HUD Inspector"
+          aria-label={s.closeAria}
         >
           —
         </button>
       </div>
 
-      {/* THEME */}
+      {/* PRESETS */}
       <div className="obs-hud-section">
-        <div className="obs-hud-section-label">THEME</div>
-        <div className="obs-hud-themes" role="group" aria-label="Color theme">
+        <div className="obs-hud-section-label">{s.groupPresets}</div>
+        <div className="obs-hud-themes" role="group" aria-label={s.groupPresets}>
+          {PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`obs-hud-theme-btn${activePreset === p.id ? ' is-active' : ''}`}
+              aria-pressed={activePreset === p.id}
+              onClick={() => {
+                setActivePreset(p.id);
+                updateHudConfig(p.patch);
+              }}
+            >
+              <span>{s[p.labelKey]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* BASIC */}
+      <div className="obs-hud-section">
+        <div className="obs-hud-section-label">{s.groupBasic} · {s.themeLabel}</div>
+        <div className="obs-hud-themes" role="group" aria-label={s.themeLabel}>
           {HUD_THEME_ORDER.map((id) => {
             const t = HUD_THEMES[id];
             const active = config.theme === id;
@@ -142,60 +229,32 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
                 aria-pressed={active}
                 onClick={() => updateHudConfig({ theme: id, customAccent: null })}
               >
-                <span
-                  className="obs-hud-swatch"
-                  style={{ background: t.swatch }}
-                  aria-hidden="true"
-                />
-                <span>{t.label}</span>
+                <span className="obs-hud-swatch" style={{ background: t.swatch }} aria-hidden="true" />
+                <span>{HUD_THEME_LABELS_RU[id] || t.label}</span>
               </button>
             );
           })}
         </div>
+        <div className="obs-hud-sliders" style={{ marginTop: '0.5rem' }}>
+          {BASIC_SLIDERS.map(renderSliderRow)}
+        </div>
       </div>
 
-      {/* CUSTOMIZE SLIDERS */}
+      {/* VISUALIZATION */}
       <div className="obs-hud-section">
-        <div className="obs-hud-section-label">CUSTOMIZE</div>
-        <div className="obs-hud-sliders">
-          {SLIDERS.map((s) => {
-            const val = config[s.key];
-            const id = `hud-slider-${s.key}`;
-            return (
-              <div className="obs-hud-slider-row" key={s.key}>
-                <div className="obs-hud-slider-meta">
-                  <label htmlFor={id}>{s.label}</label>
-                  <span>{val.toFixed(2)}</span>
-                </div>
-                <input
-                  id={id}
-                  type="range"
-                  className="obs-hud-range"
-                  min={s.min}
-                  max={s.max}
-                  step={s.step}
-                  value={val}
-                  aria-valuetext={val.toFixed(2)}
-                  style={
-                    {
-                      '--attr-min': s.min,
-                      '--attr-max': s.max,
-                      '--control-value': val,
-                    } as React.CSSProperties
-                  }
-                  onChange={(e) => {
-                    updateHudConfig({ [s.key]: parseFloat(e.target.value) });
-                  }}
-                />
-              </div>
-            );
-          })}
-        </div>
+        <div className="obs-hud-section-label">{s.groupVisual}</div>
+        <div className="obs-hud-sliders">{VISUAL_SLIDERS.map(renderSliderRow)}</div>
+      </div>
+
+      {/* PERFORMANCE */}
+      <div className="obs-hud-section">
+        <div className="obs-hud-section-label">{s.groupPerf}</div>
+        <div className="obs-hud-sliders">{PERF_SLIDERS.map(renderSliderRow)}</div>
       </div>
 
       {/* SHOW TOGGLES */}
       <div className="obs-hud-section">
-        <div className="obs-hud-section-label">SHOW</div>
+        <div className="obs-hud-section-label">{s.groupExtra}</div>
         <div className="obs-hud-toggles">
           <button
             type="button"
@@ -203,7 +262,7 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
             aria-pressed={config.showComets}
             onClick={() => updateHudConfig({ showComets: !config.showComets })}
           >
-            Comets
+            {s.showComets}
           </button>
           <button
             type="button"
@@ -211,7 +270,7 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
             aria-pressed={config.showLabels}
             onClick={() => updateHudConfig({ showLabels: !config.showLabels })}
           >
-            Labels
+            {s.showLabels}
           </button>
           <button
             type="button"
@@ -219,7 +278,7 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
             aria-pressed={config.autoSpin}
             onClick={() => updateHudConfig({ autoSpin: !config.autoSpin })}
           >
-            Auto Spin
+            {s.autoSpin}
           </button>
         </div>
       </div>
@@ -231,20 +290,16 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
           className={`obs-hud-action-btn${focusedNode ? ' is-highlight' : ''}`}
           onClick={handleResetView}
         >
-          Reset View
+          {s.resetView}
         </button>
-        <button
-          type="button"
-          className="obs-hud-action-btn"
-          onClick={handleRegrow}
-        >
-          Regrow
+        <button type="button" className="obs-hud-action-btn" onClick={handleRegrow}>
+          {s.regrow}
         </button>
       </div>
 
       {focusedNode && (
         <div className="obs-hud-focus-readout" aria-live="polite">
-          <span>FOCUS: {focusedNode.code}</span>
+          <span>{s.focusPrefix}: {focusedNode.code}</span>
           <span>{focusedNode.label}</span>
         </div>
       )}

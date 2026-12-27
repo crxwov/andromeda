@@ -234,9 +234,14 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         <div>
           <span className="card-kicker">Разбор трудностей и доказательные техники</span>
           <h1 className="page-title">Мой персональный помощник</h1>
-          <p className="page-subtitle">
-            Контекст: исследование ({answersCount}), привычки ({habitsCount}), цели ({goalsCount}), трекер ({checkinsCount}). Стиль: {STYLE_LABELS[profile.preferredStyle || 'calm_concise']} · бюджет шага ~{profile.dailyAvailableMinutes || 20} мин/день.
-          </p>
+          <details style={{ marginTop: '0.45rem' }}>
+            <summary className="muted-text" style={{ cursor: 'pointer', fontSize: '0.82rem' }}>
+              О контексте диалога
+            </summary>
+            <p className="page-subtitle" style={{ marginTop: '0.3rem', fontSize: '0.82rem' }}>
+              Учитываются только данные, на которые дано согласие: исследование ({answersCount}), привычки ({habitsCount}), цели ({goalsCount}), трекер ({checkinsCount}). Стиль: {STYLE_LABELS[profile.preferredStyle || 'calm_concise']} · шаг ~{profile.dailyAvailableMinutes || 20} мин/день.
+            </p>
+          </details>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
@@ -286,10 +291,27 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         <section className="chat-panel" aria-label="Окно диалога с помощником">
           <div className="chat-messages">
             {messages.length === 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', padding: '1rem 0' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem 0' }}>
                 <p className="muted-text" style={{ margin: 0, lineHeight: 1.6 }}>
                   Просто напиши своими словами, что происходит прямо сейчас — без выбора тем и шаблонов. Помощник сам разберётся, поможет разложить мысли и предложит, куда это сохранить.
                 </p>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }}>
+                  {[
+                    'Хочу разобраться в своих мыслях',
+                    'Обсудить произошедшее сегодня',
+                    'Сформулировать небольшую цель',
+                    'Разобрать привычку или тягу',
+                  ].map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      className="icon-pill-btn"
+                      onClick={() => setInputText(starter)}
+                    >
+                      <span>{starter}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 

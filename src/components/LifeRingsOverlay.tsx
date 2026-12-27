@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LifeRings3D } from '../webgl/LifeRings3D';
+import { apiRequest } from '../utils/api';
+import { getHudStrings } from '../utils/i18n';
 
 export type LifeRingBucketKey = 'good' | 'hard' | 'problems' | 'improve';
 
@@ -13,7 +16,18 @@ export interface LifeRingItem {
   id: string;
   name: string;
   color: string;
+  serverNodeId?: string;
   buckets: Record<LifeRingBucketKey, LifeRingNote[]>;
+}
+
+function formatBucketsAsNotes(buckets: Record<LifeRingBucketKey, LifeRingNote[]>): string {
+  return BUCKET_META.map((b) => {
+    const items = buckets[b.key] || [];
+    if (items.length === 0) return '';
+    return `${b.label}:\n${items.map((n) => `- ${n.text}`).join('\n')}`;
+  })
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 const STORAGE_KEY = 'dp:life-rings:v1';
@@ -78,6 +92,21 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
   const [customName, setCustomName] = useState('');
   const [activeRingId, setActiveRingId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<'idle' | 'synced' | 'local'>('idle');
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 760 : false
+  );
+  const strings = getHudStrings();
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(max-width: 760px)');
+    if (!mq) return;
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
 
   useEffect(() => {
     saveLifeRings(rings);
@@ -85,15 +114,22 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
 
   useEffect(() => {
     if (!mountRef.current || !labelLayerRef.current) return;
-    const engine = new LifeRings3D(mountRef.current, labelLayerRef.current, {
-      onSelectRing: (id) => {
-        setShowAdd(false);
-        setActiveRingId(id);
-      },
-    });
-    engineRef.current = engine;
+    let engine: LifeRings3D | null = null;
+    try {
+      engine = new LifeRings3D(mountRef.current, labelLayerRef.current, {
+        onSelectRing: (id) => {
+          setShowAdd(false);
+          setActiveRingId(id);
+        },
+        onContextLostChange: (lost) => setWebglUnavailable(lost),
+      });
+      engineRef.current = engine;
+      setWebglUnavailable(false);
+    } catch {
+      setWebglUnavailable(true);
+    }
     return () => {
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
   }, []);
@@ -130,11 +166,48 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     setShowAdd(false);
     setActiveRingId(nextRing.id);
     onRingAdded?.();
+
+    void apiRequest<{ id: string }>('/api/universe/nodes', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: nextRing.name,
+        nodeKind: 'branch',
+        description: `Сфера жизни: ${nextRing.name}`,
+        notes: '',
+        tags: ['life-ring'],
+        visualColor: nextRing.color,
+        verificationStatus: 'reported',
+      }),
+    })
+      .then((created) => {
+        if (!created?.id) return;
+        setRings((prev) =>
+          prev.map((r) => (r.id === nextRing.id ? { ...r, serverNodeId: created.id } : r))
+        );
+        setSyncNotice('synced');
+      })
+      .catch(() => {
+        setSyncNotice('local');
+      });
   };
 
   const removeRing = (ringId: string) => {
+    const target = rings.find((r) => r.id === ringId);
     setRings((prev) => prev.filter((r) => r.id !== ringId));
     if (activeRingId === ringId) setActiveRingId(null);
+    if (target?.serverNodeId) {
+      void apiRequest(`/api/universe/nodes/${target.serverNodeId}`, { method: 'DELETE' }).catch(() => {});
+    }
+  };
+
+  const syncRingNotes = (ring: LifeRingItem) => {
+    if (!ring.serverNodeId) return;
+    void apiRequest(`/api/universe/nodes/${ring.serverNodeId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ notes: formatBucketsAsNotes(ring.buckets) }),
+    })
+      .then(() => setSyncNotice('synced'))
+      .catch(() => setSyncNotice('local'));
   };
 
   const addNote = (ringId: string, bucket: LifeRingBucketKey) => {
@@ -147,22 +220,33 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       createdAt: new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' }),
     };
     setRings((prev) =>
-      prev.map((r) =>
-        r.id === ringId
-          ? { ...r, buckets: { ...r.buckets, [bucket]: [note, ...(r.buckets[bucket] || [])] } }
-          : r
-      )
+      prev.map((r) => {
+        if (r.id !== ringId) return r;
+        const updated: LifeRingItem = {
+          ...r,
+          buckets: { ...r.buckets, [bucket]: [note, ...(r.buckets[bucket] || [])] },
+        };
+        syncRingNotes(updated);
+        return updated;
+      })
     );
     setDrafts((prev) => ({ ...prev, [draftKey]: '' }));
   };
 
   const removeNote = (ringId: string, bucket: LifeRingBucketKey, noteId: string) => {
     setRings((prev) =>
-      prev.map((r) =>
-        r.id === ringId
-          ? { ...r, buckets: { ...r.buckets, [bucket]: (r.buckets[bucket] || []).filter((n) => n.id !== noteId) } }
-          : r
-      )
+      prev.map((r) => {
+        if (r.id !== ringId) return r;
+        const updated: LifeRingItem = {
+          ...r,
+          buckets: {
+            ...r.buckets,
+            [bucket]: (r.buckets[bucket] || []).filter((n) => n.id !== noteId),
+          },
+        };
+        syncRingNotes(updated);
+        return updated;
+      })
     );
   };
 
@@ -172,6 +256,46 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       <div ref={mountRef} className="lr3d-canvas" />
       {/* Projected crisp horizontal 3D->2D planet pills */}
       <div ref={labelLayerRef} className="lr3d-label-layer" />
+      {webglUnavailable && (
+        <div
+          role="status"
+          style={{
+            position: 'absolute',
+            inset: '1.2rem',
+            zIndex: 14,
+            display: 'grid',
+            placeContent: 'center',
+            textAlign: 'center',
+            gap: '0.35rem',
+            background: 'rgba(5, 6, 9, 0.88)',
+            border: '1px solid rgba(255,255,255,0.12)',
+            borderRadius: '14px',
+            padding: '1.25rem',
+            pointerEvents: 'none',
+          }}
+        >
+          <strong style={{ fontSize: '0.92rem' }}>{strings.webglFallbackTitle}</strong>
+          <span className="muted-text" style={{ fontSize: '0.8rem' }}>{strings.webglFallbackText}</span>
+        </div>
+      )}
+      {syncNotice === 'local' && initialized && (
+        <span
+          aria-live="polite"
+          style={{
+            position: 'absolute',
+            top: '0.85rem',
+            right: '0.9rem',
+            zIndex: 12,
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.58rem',
+            letterSpacing: '0.08em',
+            color: 'rgba(255,255,255,0.45)',
+            pointerEvents: 'none',
+          }}
+        >
+          Сохранено локально
+        </span>
+      )}
 
       {/* Initial seed button before first ring */}
       {!initialized && (
@@ -246,135 +370,141 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
         </div>
       )}
 
-      {/* Add sphere popover */}
-      {initialized && showAdd && (
-        <div className="life-rings-popover" role="dialog" aria-label="Добавить сферу на кольцо">
-          <div className="life-rings-popover-head">
-            <span>Кольцо {rings.length + 1} — что добавить?</span>
-            <button type="button" className="life-rings-close" onClick={() => setShowAdd(false)} aria-label="Закрыть">
-              ×
-            </button>
-          </div>
-          <div className="life-rings-presets">
-            {PRESET_SPHERES.map((preset) => {
-              const exists = rings.some((r) => r.name.toLowerCase() === preset.name.toLowerCase());
-              return (
-                <button
-                  key={preset.name}
-                  type="button"
-                  className="life-rings-preset-btn"
-                  disabled={exists}
-                  onClick={() => addRing(preset.name, preset.color)}
-                >
-                  <span className="life-rings-chip-dot" style={{ backgroundColor: preset.color }} />
-                  {preset.name}
-                </button>
-              );
-            })}
-          </div>
-          <form
-            className="life-rings-custom-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              addRing(customName);
-            }}
-          >
-            <input
-              type="text"
-              className="life-rings-input"
-              placeholder="Своя сфера (например, Деньги)..."
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-            />
-            <button type="submit" className="life-rings-submit" disabled={!customName.trim()}>
-              Добавить
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Calm folder card for the selected ring */}
-      {initialized && activeRing && (
-        <div className="life-rings-folder" role="dialog" aria-label={`Папка: ${activeRing.name}`}>
-          <div className="life-rings-folder-head">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span className="life-rings-chip-dot" style={{ backgroundColor: activeRing.color }} />
-              <strong>
-                Кольцо {rings.findIndex((r) => r.id === activeRing.id) + 1} · {activeRing.name}
-              </strong>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <button
-                type="button"
-                className="life-rings-delete-ring"
-                onClick={() => removeRing(activeRing.id)}
-              >
-                Убрать кольцо
-              </button>
-              <button
-                type="button"
-                className="life-rings-close"
-                onClick={() => setActiveRingId(null)}
-                aria-label="Закрыть папку"
-              >
+      {/* Add sphere popover (portaled to body on mobile to avoid backdrop-filter/overflow traps) */}
+      {initialized && showAdd && (() => {
+        const popover = (
+          <div className="life-rings-popover" role="dialog" aria-label="Добавить сферу на кольцо">
+            <div className="life-rings-popover-head">
+              <span>Кольцо {rings.length + 1} — что добавить?</span>
+              <button type="button" className="life-rings-close" onClick={() => setShowAdd(false)} aria-label="Закрыть">
                 ×
               </button>
             </div>
-          </div>
-
-          <div className="life-rings-buckets">
-            {BUCKET_META.map((b) => {
-              const items = activeRing.buckets[b.key] || [];
-              const draftKey = `${activeRing.id}:${b.key}`;
-              return (
-                <section key={b.key} className="life-rings-bucket">
-                  <div className="life-rings-bucket-title">
-                    <span>{b.label}</span>
-                    <span className="life-rings-chip-count">{items.length}</span>
-                  </div>
-                  <div className="life-rings-notes">
-                    {items.map((n) => (
-                      <div key={n.id} className="life-rings-note">
-                        <span className="life-rings-note-text">{n.text}</span>
-                        <button
-                          type="button"
-                          className="life-rings-note-del"
-                          onClick={() => removeNote(activeRing.id, b.key, n.id)}
-                          aria-label="Удалить заметку"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                  <form
-                    className="life-rings-note-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      addNote(activeRing.id, b.key);
-                    }}
+            <div className="life-rings-presets">
+              {PRESET_SPHERES.map((preset) => {
+                const exists = rings.some((r) => r.name.toLowerCase() === preset.name.toLowerCase());
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    className="life-rings-preset-btn"
+                    disabled={exists}
+                    onClick={() => addRing(preset.name, preset.color)}
                   >
-                    <input
-                      type="text"
-                      className="life-rings-input"
-                      placeholder={b.placeholder}
-                      value={drafts[draftKey] || ''}
-                      onChange={(e) => setDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))}
-                    />
-                    <button
-                      type="submit"
-                      className="life-rings-submit"
-                      disabled={!(drafts[draftKey] || '').trim()}
-                    >
-                      +
-                    </button>
-                  </form>
-                </section>
-              );
-            })}
+                    <span className="life-rings-chip-dot" style={{ backgroundColor: preset.color }} />
+                    {preset.name}
+                  </button>
+                );
+              })}
+            </div>
+            <form
+              className="life-rings-custom-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addRing(customName);
+              }}
+            >
+              <input
+                type="text"
+                className="life-rings-input"
+                placeholder="Своя сфера (например, Деньги)..."
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+              />
+              <button type="submit" className="life-rings-submit" disabled={!customName.trim()}>
+                Добавить
+              </button>
+            </form>
           </div>
-        </div>
-      )}
+        );
+        return isMobile && typeof document !== 'undefined' ? createPortal(popover, document.body) : popover;
+      })()}
+
+      {/* Calm folder card for the selected ring (portaled to body on mobile) */}
+      {initialized && activeRing && (() => {
+        const folder = (
+          <div className="life-rings-folder" role="dialog" aria-label={`Папка: ${activeRing.name}`}>
+            <div className="life-rings-folder-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span className="life-rings-chip-dot" style={{ backgroundColor: activeRing.color }} />
+                <strong>
+                  Кольцо {rings.findIndex((r) => r.id === activeRing.id) + 1} · {activeRing.name}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <button
+                  type="button"
+                  className="life-rings-delete-ring"
+                  onClick={() => removeRing(activeRing.id)}
+                >
+                  Убрать кольцо
+                </button>
+                <button
+                  type="button"
+                  className="life-rings-close"
+                  onClick={() => setActiveRingId(null)}
+                  aria-label="Закрыть папку"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+
+            <div className="life-rings-buckets">
+              {BUCKET_META.map((b) => {
+                const items = activeRing.buckets[b.key] || [];
+                const draftKey = `${activeRing.id}:${b.key}`;
+                return (
+                  <section key={b.key} className="life-rings-bucket">
+                    <div className="life-rings-bucket-title">
+                      <span>{b.label}</span>
+                      <span className="life-rings-chip-count">{items.length}</span>
+                    </div>
+                    <div className="life-rings-notes">
+                      {items.map((n) => (
+                        <div key={n.id} className="life-rings-note">
+                          <span className="life-rings-note-text">{n.text}</span>
+                          <button
+                            type="button"
+                            className="life-rings-note-del"
+                            onClick={() => removeNote(activeRing.id, b.key, n.id)}
+                            aria-label="Удалить заметку"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <form
+                      className="life-rings-note-form"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        addNote(activeRing.id, b.key);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="life-rings-input"
+                        placeholder={b.placeholder}
+                        value={drafts[draftKey] || ''}
+                        onChange={(e) => setDrafts((prev) => ({ ...prev, [draftKey]: e.target.value }))}
+                      />
+                      <button
+                        type="submit"
+                        className="life-rings-submit"
+                        disabled={!(drafts[draftKey] || '').trim()}
+                      >
+                        +
+                      </button>
+                    </form>
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+        );
+        return isMobile && typeof document !== 'undefined' ? createPortal(folder, document.body) : folder;
+      })()}
     </div>
   );
 };

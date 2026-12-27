@@ -3286,3 +3286,164 @@ select.field-select:focus-visible {
   background: #08080b;
   color: #f3f2ef;
 }
+
+
+/* Mobile-First Navigation, Safe-Area Insets, Overflow Guard & Bottom Sheets */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+.mobile-bottom-nav,
+.mobile-more-sheet {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  body {
+    padding-bottom: calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px) + 8px);
+  }
+
+  .solo-subnav-desktop {
+    display: none !important;
+  }
+
+  .mobile-bottom-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 200;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: center;
+    gap: 2px;
+    padding: 0.35rem 0.25rem max(0.45rem, env(safe-area-inset-bottom, 0px));
+    background: rgba(6, 7, 10, 0.94);
+    backdrop-filter: blur(20px) saturate(140%);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .mobile-bottom-nav__btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: rgba(220, 226, 238, 0.62);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 46px;
+    padding: 4px 2px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: color 160ms ease, background-color 160ms ease;
+  }
+
+  .mobile-bottom-nav__btn.is-active {
+    color: var(--studio-accent, #ffffff);
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  .mobile-bottom-nav__label {
+    font-size: 0.58rem;
+    font-weight: 500;
+    line-height: 1.05;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .mobile-more-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px));
+    z-index: 210;
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.9rem 1rem 1.05rem;
+    background: rgba(8, 10, 14, 0.97);
+    backdrop-filter: blur(24px);
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.72);
+  }
+
+  .mobile-more-sheet__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  .mobile-more-sheet__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .mobile-more-sheet__item {
+    min-height: 44px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #f3f5fa;
+    font-size: 0.84rem;
+    cursor: pointer;
+  }
+
+  .mobile-more-sheet__item.is-active {
+    border-color: var(--studio-accent, rgba(255, 255, 255, 0.45));
+    background: var(--studio-accent-soft, rgba(255, 255, 255, 0.12));
+  }
+
+  /* Studio HUD Inspector turns into clean Bottom Sheet on phones */
+  .obs-hud-inspector {
+    position: fixed !important;
+    inset: auto 0 0 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 70dvh !important;
+    border-radius: 20px 20px 0 0 !important;
+    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 230 !important;
+    overflow-y: auto !important;
+  }
+
+  .obs-hud-toggle {
+    top: auto !important;
+    bottom: 5.4rem !important;
+    right: 0.75rem !important;
+  }
+
+  /* Compact Hero & Header controls down to 320px */
+  .header-inner {
+    padding-inline: 0.6rem !important;
+    gap: 0.35rem !important;
+  }
+
+  .obs-entry-controls-hint {
+    display: none !important;
+  }
+}
+
+@media (max-width: 400px) {
+  .brand-wordmark {
+    font-size: 0.74rem !important;
+    letter-spacing: 0.12em !important;
+  }
+
+  .icon-pill-btn {
+    padding-inline: 0.48rem !important;
+    font-size: 0.7rem !important;
+  }
+
+  .profile-badge-pill {
+    display: none !important;
+  }
+}
