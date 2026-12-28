@@ -89,6 +89,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSignOutToWelcome,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [colorOpen, setColorOpen] = useState(false);
   const [activeAccent, setActiveAccent] = useState<string>(() => resolveThemePalette(getHudConfig()).cssAccent);
   const colorRef = useRef<HTMLDivElement | null>(null);
@@ -183,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
         )}
 
-        <div className="header-actions">
+        <div className="header-actions header-actions--desktop">
           <span
             className="profile-badge-pill"
             data-mode={profile.mode}
@@ -296,7 +297,71 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
         </div>
+
+        <div className="header-mobile-controls">
+          {onOpenHelp && (
+            <button
+              type="button"
+              className="icon-pill-btn header-help-btn"
+              onClick={onOpenHelp}
+              aria-label="Экстренная помощь и горячие линии"
+            >
+              <span>Помощь</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-pill-btn header-menu-toggle"
+            aria-expanded={mobileMenuOpen}
+            aria-label="Открыть меню"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            <span>{mobileMenuOpen ? 'Закрыть' : 'Меню'}</span>
+          </button>
+        </div>
       </div>
+
+      {mobileMenuOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          className="mobile-header-sheet"
+          role="dialog"
+          aria-label="Меню ANDROMEDA"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div className="mobile-header-sheet__panel" onClick={(e) => e.stopPropagation()}>
+            <div className="mobile-header-sheet__head">
+              <span>{profile.mode === 'care' ? 'Со специалистом' : 'Личный профиль'}</span>
+              <button
+                type="button"
+                className="icon-pill-btn"
+                style={{ minHeight: 44 }}
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Закрыть
+              </button>
+            </div>
+            <div className="mobile-header-sheet__grid">
+              <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('universe'); }}>Для себя</button>
+              {profile.mode === 'personal' && (
+                <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('relationships'); }}>Для двоих</button>
+              )}
+              {canSeeCare && (
+                <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('care'); }}>Со специалистом</button>
+              )}
+              <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('reminders'); }}>Напоминания</button>
+              <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('memory'); }}>Настройки</button>
+              {authStatus?.hasAccount && authStatus.authenticated ? (
+                <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onLockSession(); }}>Выйти</button>
+              ) : (
+                onSignOutToWelcome && (
+                  <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSignOutToWelcome(); }}>Выйти</button>
+                )
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {showWorkspaceBar && (
         <>

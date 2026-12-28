@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { SpaceShowcaseCanvas, type SpaceSoloNode } from './SpaceShowcaseCanvas';
 import { ArrowLeftIcon, ArrowRightIcon, BrandMark, CheckIcon } from './Icons';
-import { ObsidianHeroCanvas } from './ObsidianHeroCanvas';
 import { OrbitalCoreCanvas } from './OrbitalCoreCanvas';
 
 export type OnboardingShape = 'rings' | 'tree' | 'cosmos' | 'orb' | 'nebula' | 'terrain';
@@ -13,66 +12,24 @@ export interface AndromedaOnboardingProps {
   onBackToWelcome?: () => void;
 }
 
-const TOTAL_STEPS = 7;
+const TOTAL_STEPS = 3;
 
 const SAMPLE_TREE_NODES: SpaceSoloNode[] = [
   { id: 'n1', title: 'Спокойный вечер дома', kind: 'experience', tone: 'positive', dateLabel: '12 дек', story: 'Отпустил напряжение недели и просто отдохнул.' },
   { id: 'n2', title: 'Ранний подъём без спешки', kind: 'habit', tone: 'positive', dateLabel: '15 дек', story: 'Успел спокойно выпить чай и не срываться.' },
   { id: 'n3', title: 'Честный разговор с близким', kind: 'experience', tone: 'positive', dateLabel: '16 дек', story: 'Наконец сказал вслух, что для меня важно.' },
   { id: 'n4', title: 'Перегруз на работе', kind: 'event', tone: 'hard', dateLabel: '10 дек', story: 'Взял лишние задачи и почувствовал выгорание к вечеру.' },
-  { id: 'n5', title: 'Недосып три дня подряд', kind: 'event', tone: 'hard', dateLabel: '7 дек', story: 'Из-за усталости всё казалось острее, чем на самом деле.' },
-  { id: 'n6', title: 'Разрешил себе отдых без вины', kind: 'insight', tone: 'insight', dateLabel: '18 дек', story: 'Заметил, что пауза помогает думать яснее, а не тормозит.' },
-  { id: 'n7', title: 'Тёплая поддержка от друга', kind: 'experience', tone: 'positive', dateLabel: '19 дек', story: 'Попросил выслушать — и стало заметно легче.' },
-  { id: 'n8', title: 'Заметил чужие ожидания', kind: 'insight', tone: 'insight', dateLabel: '14 дек', story: 'Часть тревоги была из-за желания понравиться всем.' },
-  { id: 'n9', title: 'Прогулка перед сном', kind: 'habit', tone: 'neutral', dateLabel: '20 дек', story: 'Короткий шаг на свежем воздухе вместо ленты.' },
-  { id: 'n10', title: 'Появился живой интерес', kind: 'insight', tone: 'insight', dateLabel: '21 дек', story: 'Захотелось снова пробовать новое без давления.' },
+  { id: 'n5', title: 'Разрешил себе отдых без вины', kind: 'insight', tone: 'insight', dateLabel: '18 дек', story: 'Заметил, что пауза помогает думать яснее, а не тормозит.' },
+  { id: 'n6', title: 'Прогулка перед сном', kind: 'habit', tone: 'neutral', dateLabel: '20 дек', story: 'Короткий шаг на свежем воздухе вместо ленты.' },
 ];
 
-const WORKSPACE_BUTTONS: ReadonlyArray<{
-  label: string;
-  desc: string;
-  dotClass: string;
-}> = [
-  { label: 'Вселенная', desc: 'твоё дерево или космос', dotClass: 'obs-dot--amber' },
-  { label: 'Диалог', desc: 'живой разговор со мной', dotClass: 'obs-dot--cyan' },
-  { label: 'Идеи', desc: 'простые наблюдения о себе', dotClass: 'obs-dot--sage' },
-  { label: 'Привычки', desc: 'разбор в диалоге и ритм', dotClass: 'obs-dot--copper' },
-  { label: 'Профиль', desc: 'сводка и настройки', dotClass: 'obs-dot--amber' },
-  { label: 'Ещё', desc: 'календарь, цели, отчёты', dotClass: 'obs-dot--cyan' },
-];
-
-const CARE_LAYERS: ReadonlyArray<{
-  badge: string;
-  title: string;
-  desc: string;
-  accent: string;
-  bg: string;
-  border: string;
-}> = [
-  {
-    badge: '01 · Замок',
-    title: 'Личное (только ты)',
-    desc: 'Дневник, черновики и личный чат с ИИ остаются только у тебя. Их не видит никто.',
-    accent: 'var(--obs-amber)',
-    bg: 'rgba(226, 180, 124, 0.06)',
-    border: 'rgba(226, 180, 124, 0.24)',
-  },
-  {
-    badge: '02 · Выбор',
-    title: 'Выбранные фрагменты (по согласию)',
-    desc: 'Ты сам отмечаешь, какие выводы или заметки показать психологу или врачу перед встречей.',
-    accent: 'var(--obs-cyan)',
-    bg: 'rgba(135, 186, 201, 0.06)',
-    border: 'rgba(135, 186, 201, 0.24)',
-  },
-  {
-    badge: '03 · Контроль',
-    title: 'Доступ отзывается в 1 клик',
-    desc: 'В любой момент можно закрыть просмотр одной кнопкой — без объяснений и задержек.',
-    accent: 'var(--obs-sage)',
-    bg: 'rgba(140, 196, 157, 0.06)',
-    border: 'rgba(140, 196, 157, 0.24)',
-  },
+const WORKSPACE_BUTTONS: ReadonlyArray<{ label: string; desc: string }> = [
+  { label: 'Вселенная', desc: 'твои сферы, темы и заметки' },
+  { label: 'Диалог', desc: 'спокойный разбор с помощником' },
+  { label: 'Идеи', desc: 'наблюдения по твоим записям' },
+  { label: 'Привычки', desc: 'ритм дня без давления' },
+  { label: 'Профиль', desc: 'сводка, настройки и приватность' },
+  { label: 'Ещё', desc: 'календарь, цели, исследование' },
 ];
 
 export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
@@ -102,7 +59,6 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
     setStep((prev) => Math.min(TOTAL_STEPS, prev + 1));
   };
 
-  // Global Enter key advances onboarding smoothly (ignoring Shift+Enter, textarea, select, or focused button)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
@@ -139,14 +95,14 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
         <OrbitalCoreCanvas mode="orb" className="obs-canvas-fill" activity={0.55} />
       </div>
 
-      <header className="obs-onboard-top">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+      <header className="obs-onboard-top" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
           <BrandMark size={22} />
           <span
             style={{
               fontFamily: 'var(--font-mono)',
               fontSize: '0.78rem',
-              letterSpacing: '0.16em',
+              letterSpacing: '0.12em',
               color: 'var(--obs-ink)',
             }}
           >
@@ -174,22 +130,24 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
           })}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-          <span className="obs-mono-label" style={{ color: 'var(--obs-muted)' }}>
-            {step}/{TOTAL_STEPS} · {['Знакомство', 'Приватность', 'Личный мир', 'Для двоих', 'Со специалистом', 'Итог', 'Старт'][step - 1]} · ~{Math.max(1, Math.ceil((TOTAL_STEPS - step + 1) * 0.25))} мин
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexShrink: 0 }}>
+          <span className="obs-mono-label" style={{ color: 'var(--obs-muted)', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+            {step}/{TOTAL_STEPS}
           </span>
           <button
             type="button"
             onClick={finish}
             style={{
               background: 'transparent',
-              border: 0,
-              padding: '0.25rem 0.35rem',
-              color: 'var(--obs-muted)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.7rem',
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
+              border: '1px solid rgba(255,255,255,0.16)',
+              borderRadius: '999px',
+              padding: '0.45rem 0.85rem',
+              minHeight: 44,
+              color: 'var(--obs-ink)',
+              fontFamily: 'var(--font-sans)',
+              fontSize: '0.78rem',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
               cursor: 'pointer',
             }}
           >
@@ -199,542 +157,202 @@ export const AndromedaOnboarding: React.FC<AndromedaOnboardingProps> = ({
       </header>
 
       <main className="obs-onboard-main">
-        <section
-          key={step}
-          className="obs-onboard-card obs-anim-step"
-          aria-live="polite"
-        >
+        <section key={step} className="obs-onboard-card obs-anim-step" aria-live="polite">
           {step === 1 && (
             <>
               <div>
-                <div className="obs-eyebrow">Шаг 1 · Знакомство</div>
+                <div className="obs-eyebrow" style={{ fontSize: '0.75rem' }}>Шаг 1 · Знакомство</div>
                 <h1
                   style={{
                     fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(1.45rem, 3vw, 2.05rem)',
+                    fontSize: 'clamp(1.35rem, 3vw, 1.95rem)',
                     fontWeight: 500,
-                    lineHeight: 1.18,
+                    lineHeight: 1.2,
                     margin: 0,
                     color: 'var(--obs-ink)',
                   }}
                 >
-                  Привет, я твой помощник Андромеда. Давай знакомиться
+                  Привет! Давай коротко настроим пространство
                 </h1>
-                <p
-                  style={{
-                    margin: '0.85rem 0 0',
-                    fontSize: '0.98rem',
-                    lineHeight: 1.6,
-                    color: 'var(--obs-muted)',
-                  }}
-                >
-                  Сейчас спокойно пройдём всё шаг за шагом, без спешки. Я покажу, как устроено твоё
-                  пространство и где здесь что лежит.
+                <p style={{ margin: '0.75rem 0 0', fontSize: '0.95rem', lineHeight: 1.55, color: 'var(--obs-muted)' }}>
+                  Всего 3 быстрых шага: имя, вид карты и где лежат разделы. Всё можно поменять позже.
                 </p>
               </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '0.5rem',
-                  padding: '1.1rem',
-                  borderRadius: '14px',
-                  background: 'rgba(255, 255, 255, 0.03)',
-                  border: '1px solid var(--obs-border)',
-                }}
-              >
-                <label
-                  htmlFor="onboard-user-name"
-                  style={{
-                    fontFamily: 'var(--font-mono)',
-                    fontSize: '0.72rem',
-                    letterSpacing: '0.08em',
-                    textTransform: 'uppercase',
-                    color: 'var(--obs-amber)',
-                  }}
-                >
-                  Как к тебе обращаться? (по желанию)
+              <div className="field-group" style={{ marginTop: '0.5rem' }}>
+                <label className="field-label" htmlFor="onboard-name" style={{ fontSize: '0.82rem' }}>
+                  Как тебя называть? (по желанию)
                 </label>
                 <input
-                  id="onboard-user-name"
+                  id="onboard-name"
                   type="text"
+                  className="field-input"
                   value={userName}
                   onChange={(e) => setUserName(e.target.value)}
-                  placeholder="Как тебя называть?"
-                  style={{
-                    width: '100%',
-                    padding: '0.78rem 0.95rem',
-                    borderRadius: '10px',
-                    border: '1px solid var(--obs-border-strong)',
-                    background: 'rgba(5, 5, 7, 0.72)',
-                    color: 'var(--obs-ink)',
-                    fontFamily: 'var(--font-sans)',
-                    fontSize: '0.96rem',
-                    outline: 'none',
-                  }}
+                  placeholder="Имя или ник"
+                  style={{ minHeight: 44 }}
                 />
-                <span style={{ fontSize: '0.82rem', color: 'var(--obs-faint)' }}>
-                  Имя можно изменить в любой момент в настройках профиля.
-                </span>
               </div>
+
+              <p style={{ margin: 0, fontSize: '0.82rem', lineHeight: 1.5, color: 'var(--obs-muted)' }}>
+                Личные записи хранятся в твоём профиле и шифруются на сервере. В режиме «Для двоих» и «Со специалистом» ты сам выбираешь, чем делиться.
+              </p>
             </>
           )}
 
           {step === 2 && (
             <>
               <div>
-                <div className="obs-eyebrow">Шаг 2 · Зачем всё это</div>
+                <div className="obs-eyebrow" style={{ fontSize: '0.75rem' }}>Шаг 2 · Вид вселенной</div>
                 <h1
                   style={{
                     fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(1.45rem, 3vw, 2rem)',
+                    fontSize: 'clamp(1.35rem, 3vw, 1.9rem)',
                     fontWeight: 500,
-                    lineHeight: 1.18,
+                    lineHeight: 1.2,
                     margin: 0,
                     color: 'var(--obs-ink)',
                   }}
                 >
-                  Для кого мы созданы и что исправляем
+                  Как удобнее видеть записи{greetingName}?
                 </h1>
+                <p style={{ margin: '0.6rem 0 0', fontSize: '0.92rem', lineHeight: 1.5, color: 'var(--obs-muted)' }}>
+                  Выбери один из двух видов — переключить можно в любой момент.
+                </p>
               </div>
 
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                  gap: '0.9rem',
-                }}
-              >
-                <div
+              <div style={{ display: 'inline-flex', gap: 6, background: 'rgba(255,255,255,0.04)', padding: 4, borderRadius: 999, border: '1px solid var(--obs-border)', width: 'fit-content' }}>
+                <button
+                  type="button"
+                  onClick={() => setPreferredShape('tree')}
                   style={{
-                    padding: '1.1rem',
-                    borderRadius: '14px',
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid var(--obs-border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.45rem',
+                    minHeight: 44,
+                    padding: '0 1.25rem',
+                    borderRadius: 999,
+                    border: 0,
+                    background: isTreeSelected ? '#ffffff' : 'transparent',
+                    color: isTreeSelected ? '#050505' : 'var(--obs-ink)',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
                   }}
                 >
-                  <span className="obs-mono-label" style={{ color: 'var(--obs-amber)' }}>
-                    Для кого
-                  </span>
-                  <p style={{ margin: 0, fontSize: '0.93rem', lineHeight: 1.55, color: 'var(--obs-ink)' }}>
-                    Для тебя лично, для пары или близкой дружбы, и для спокойной работы со специалистом.
-                  </p>
-                </div>
-
-                <div
+                  Дерево
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreferredShape('cosmos')}
                   style={{
-                    padding: '1.1rem',
-                    borderRadius: '14px',
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid var(--obs-border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.45rem',
+                    minHeight: 44,
+                    padding: '0 1.25rem',
+                    borderRadius: 999,
+                    border: 0,
+                    background: !isTreeSelected ? '#ffffff' : 'transparent',
+                    color: !isTreeSelected ? '#050505' : 'var(--obs-ink)',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
                   }}
                 >
-                  <span className="obs-mono-label" style={{ color: 'var(--obs-cyan)' }}>
-                    Что делаем
-                  </span>
-                  <p style={{ margin: 0, fontSize: '0.93rem', lineHeight: 1.55, color: 'var(--obs-ink)' }}>
-                    Помогаем замечать связи в жизни, эмоциях и привычках без оценок.
-                  </p>
-                </div>
-
-                <div
-                  style={{
-                    padding: '1.1rem',
-                    borderRadius: '14px',
-                    background: 'rgba(255, 255, 255, 0.03)',
-                    border: '1px solid var(--obs-border)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '0.45rem',
-                  }}
-                >
-                  <span className="obs-mono-label" style={{ color: 'var(--obs-sage)' }}>
-                    Что исправляем
-                  </span>
-                  <p style={{ margin: 0, fontSize: '0.93rem', lineHeight: 1.55, color: 'var(--obs-ink)' }}>
-                    Вместо кучи разрозненных заметок, ярлыков и чувства вины — спокойная система, где
-                    всё под твоим контролем.
-                  </p>
-                </div>
+                  Карта
+                </button>
               </div>
-            </>
-          )}
-
-          {step === 3 && (
-            <>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-end',
-                  justifyContent: 'space-between',
-                  gap: '1rem',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div>
-                  <div className="obs-eyebrow">Шаг 3 · SOLO</div>
-                  <h1
-                    style={{
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 'clamp(1.4rem, 2.8vw, 1.95rem)',
-                      fontWeight: 500,
-                      lineHeight: 1.18,
-                      margin: 0,
-                      color: 'var(--obs-ink)',
-                    }}
-                  >
-                    Твой личный мир — SOLO
-                  </h1>
-                </div>
-
-                <div className="obs-mode-pills" role="group" aria-label="Вид Вселенной">
-                  <button
-                    type="button"
-                    className="obs-mode-pill"
-                    aria-pressed={isTreeSelected}
-                    onClick={() => setPreferredShape('tree')}
-                  >
-                    Дерево
-                  </button>
-                  <button
-                    type="button"
-                    className="obs-mode-pill"
-                    aria-pressed={!isTreeSelected}
-                    onClick={() => setPreferredShape('cosmos')}
-                  >
-                    Космос
-                  </button>
-                </div>
-              </div>
-
-              <p style={{ margin: 0, fontSize: '0.92rem', lineHeight: 1.55, color: 'var(--obs-muted)' }}>
-                Выбери, как тебе приятнее видеть свои мысли, привычки и опоры. Этот выбор сразу
-                сохранится для твоей настоящей Вселенной.
-              </p>
 
               <div
                 style={{
                   position: 'relative',
-                  height: 230,
-                  borderRadius: '14px',
+                  width: '100%',
+                  height: 240,
+                  borderRadius: 16,
                   overflow: 'hidden',
-                  border: '1px solid var(--obs-border-strong)',
-                  background: '#050507',
+                  border: '1px solid var(--obs-border)',
+                  background: '#050505',
                 }}
               >
                 {isTreeSelected ? (
                   <SpaceShowcaseCanvas
                     mode="solo"
                     soloNodes={SAMPLE_TREE_NODES}
-                    height={230}
+                    height={240}
                   />
                 ) : (
-                  <>
-                    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-                      <ObsidianHeroCanvas
-                        activeScene={0}
-                        className="obs-canvas-fill"
-                        allowWheelPassThrough={false}
-                      />
-                    </div>
-                    <div
-                      style={{
-                        position: 'absolute',
-                        bottom: 12,
-                        left: 14,
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '0.68rem',
-                        letterSpacing: '0.08em',
-                        textTransform: 'uppercase',
-                        color: 'rgba(243, 242, 239, 0.78)',
-                        background: 'rgba(5, 5, 7, 0.7)',
-                        padding: '0.32rem 0.65rem',
-                        borderRadius: '999px',
-                        border: '1px solid var(--obs-border)',
-                      }}
-                    >
-                      Режим Космос · Живая туманность связей
-                    </div>
-                  </>
+                  <OrbitalCoreCanvas mode="orb" className="obs-canvas-fill" activity={0.65} />
                 )}
               </div>
             </>
           )}
 
-          {step === 4 && (
+          {step === 3 && (
             <>
               <div>
-                <div className="obs-eyebrow">Шаг 4 · Для двоих</div>
+                <div className="obs-eyebrow" style={{ fontSize: '0.75rem' }}>Шаг 3 · Навигация</div>
                 <h1
                   style={{
                     fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(1.4rem, 2.8vw, 1.95rem)',
+                    fontSize: 'clamp(1.35rem, 3vw, 1.9rem)',
                     fontWeight: 500,
-                    lineHeight: 1.18,
+                    lineHeight: 1.2,
                     margin: 0,
                     color: 'var(--obs-ink)',
                   }}
                 >
-                  Две вселенные — отношения и дружба
+                  Всё важное — в одном меню
                 </h1>
-                <p style={{ margin: '0.6rem 0 0', fontSize: '0.94rem', lineHeight: 1.55, color: 'var(--obs-muted)' }}>
-                  Это пространство для двух живых людей — не для тебя и нейросети.
-                  <br />
-                  Ты сам решаешь, какие истории и общие моменты перенести на мост между вашими галактиками.
+                <p style={{ margin: '0.6rem 0 0', fontSize: '0.92rem', lineHeight: 1.5, color: 'var(--obs-muted)' }}>
+                  На телефоне разделы находятся в нижней панели (а «Помощь» и «Меню» — всегда сверху). На компьютере — в верхней строке.
                 </p>
               </div>
 
-              <div style={{ borderRadius: '14px', overflow: 'hidden', border: '1px solid var(--obs-border-strong)' }}>
-                <SpaceShowcaseCanvas
-                  mode="duo"
-                  myLabel={userName.trim() || 'Ты'}
-                  partnerLabel="Близкий человек"
-                  sharedCount={6}
-                  bridgesCount={4}
-                  casesCount={3}
-                  height={280}
-                />
-              </div>
-            </>
-          )}
-
-          {step === 5 && (
-            <>
-              <div>
-                <div className="obs-eyebrow">Шаг 5 · Помощь со специалистом</div>
-                <h1
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(1.4rem, 2.8vw, 1.95rem)',
-                    fontWeight: 500,
-                    lineHeight: 1.18,
-                    margin: 0,
-                    color: 'var(--obs-ink)',
-                  }}
-                >
-                  Специалист и полная приватность — CARE
-                </h1>
-                <p style={{ margin: '0.6rem 0 0', fontSize: '0.94rem', lineHeight: 1.55, color: 'var(--obs-muted)' }}>
-                  Если работаешь с психологом или врачом, ничего не открывается автоматически — всё
-                  решаешь только ты.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                {CARE_LAYERS.map((layer) => (
-                  <div
-                    key={layer.badge}
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.32rem',
-                      padding: '1rem 1.15rem',
-                      borderRadius: '14px',
-                      background: layer.bg,
-                      border: `1px solid ${layer.border}`,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '0.75rem',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <strong style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--obs-ink)' }}>
-                        {layer.title}
-                      </strong>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '0.68rem',
-                          letterSpacing: '0.08em',
-                          textTransform: 'uppercase',
-                          color: layer.accent,
-                        }}
-                      >
-                        {layer.badge}
-                      </span>
-                    </div>
-                    <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.5, color: 'var(--obs-muted)' }}>
-                      {layer.desc}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-          {step === 6 && (
-            <>
-              <div>
-                <div className="obs-eyebrow">Шаг 6 · Навигация</div>
-                <h1
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(1.4rem, 2.8vw, 1.95rem)',
-                    fontWeight: 500,
-                    lineHeight: 1.18,
-                    margin: 0,
-                    color: 'var(--obs-ink)',
-                  }}
-                >
-                  Как устроены кнопки на сайте
-                </h1>
-                <p style={{ margin: '0.55rem 0 0', fontSize: '0.94rem', lineHeight: 1.55, color: 'var(--obs-muted)' }}>
-                  Вот короткая карта верхнего меню{greetingName} — всё самое важное всегда под рукой:
-                </p>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                  gap: '0.65rem',
-                }}
-              >
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.6rem' }}>
                 {WORKSPACE_BUTTONS.map((btn) => (
                   <div
                     key={btn.label}
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.7rem',
+                      flexDirection: 'column',
+                      gap: '0.18rem',
                       padding: '0.78rem 0.9rem',
-                      borderRadius: '12px',
+                      borderRadius: 12,
                       background: 'rgba(255, 255, 255, 0.03)',
                       border: '1px solid var(--obs-border)',
                     }}
                   >
-                    <span className={`obs-dot ${btn.dotClass}`} aria-hidden="true" />
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.12rem' }}>
-                      <span style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--obs-ink)' }}>
-                        {btn.label}
-                      </span>
-                      <span style={{ fontSize: '0.82rem', color: 'var(--obs-muted)' }}>
-                        {btn.desc}
-                      </span>
-                    </div>
+                    <span style={{ fontSize: '0.92rem', fontWeight: 600, color: 'var(--obs-ink)' }}>{btn.label}</span>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--obs-muted)' }}>{btn.desc}</span>
                   </div>
                 ))}
               </div>
 
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '1rem',
-                  flexWrap: 'wrap',
-                  padding: '0.85rem 1.05rem',
-                  borderRadius: '14px',
-                  background: 'rgba(226, 180, 124, 0.06)',
-                  border: '1px solid rgba(226, 180, 124, 0.22)',
-                }}
-              >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.5rem',
-                    fontSize: '0.88rem',
-                    color: 'var(--obs-ink)',
-                  }}
-                >
-                  <CheckIcon />
-                  Всё готово — выбран вид: {isTreeSelected ? 'Дерево' : 'Космос'}
-                </span>
-                <span className="obs-mono-label" style={{ color: 'var(--obs-amber)' }}>
-                  Можно менять в любое время
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', color: 'var(--obs-ink)' }}>
+                <CheckIcon />
+                <span>Выбран вид: {isTreeSelected ? 'Дерево' : 'Карта'} — можно менять в любой момент.</span>
               </div>
             </>
           )}
 
-          {step === 7 && (
-            <>
-              <div style={{ textAlign: 'center' }}>
-                <div className="obs-eyebrow">Шаг 7 · Готово</div>
-                <h1
-                  style={{
-                    fontFamily: 'var(--font-display)',
-                    fontSize: 'clamp(1.55rem, 3.2vw, 2.3rem)',
-                    fontWeight: 500,
-                    lineHeight: 1.16,
-                    margin: 0,
-                    color: 'var(--obs-ink)',
-                  }}
-                >
-                  Мы всё подготовили
-                </h1>
-                <p style={{ margin: '0.65rem auto 0', maxWidth: '480px', fontSize: '0.96rem', lineHeight: 1.55, color: 'var(--obs-muted)' }}>
-                  Нажми кнопку ниже — появится твоя галактика, где ты сможешь создавать свои ветви, звёзды и цветные подзвёзды.
-                </p>
-              </div>
+          <div className="obs-onboard-actions" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: '0.5rem' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ minHeight: 44, whiteSpace: 'nowrap' }}
+              onClick={handlePrev}
+            >
+              <ArrowLeftIcon />
+              <span>Назад</span>
+            </button>
 
-              <div
-                style={{
-                  position: 'relative',
-                  height: '240px',
-                  borderRadius: '16px',
-                  border: '1px solid var(--obs-border-strong)',
-                  overflow: 'hidden',
-                  background: '#050507',
-                  cursor: 'pointer',
-                }}
-                onClick={finish}
-              >
-                <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-                  <ObsidianHeroCanvas
-                    activeScene={isTreeSelected ? 3 : 0}
-                    className="obs-canvas-fill"
-                    allowWheelPassThrough={false}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="obs-onboard-nav">
-            <div>
-              {(step > 1 || Boolean(onBackToWelcome)) && (
-                <button type="button" className="obs-btn-ghost" onClick={handlePrev}>
-                  <ArrowLeftIcon />
-                  <span>{step === 1 ? 'На главную' : 'Назад'}</span>
-                </button>
-              )}
-            </div>
-
-            {step < TOTAL_STEPS ? (
-              <button type="button" className="obs-btn-white" onClick={handleNext}>
-                <span>Продолжить</span>
-                <ArrowRightIcon />
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="obs-btn-white"
-                style={{ padding: '0.9rem 1.9rem', fontSize: '0.84rem' }}
-                onClick={finish}
-              >
-                <span>Создать себя</span>
-                <ArrowRightIcon />
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn-orbital-primary"
+              style={{ minHeight: 44, whiteSpace: 'nowrap' }}
+              onClick={handleNext}
+            >
+              <span>{step >= TOTAL_STEPS ? 'Открыть пространство' : 'Продолжить'}</span>
+              <ArrowRightIcon />
+            </button>
           </div>
         </section>
       </main>
     </div>
   );
 };
-
-export default AndromedaOnboarding;

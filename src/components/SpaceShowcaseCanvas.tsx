@@ -518,13 +518,13 @@ export const SpaceShowcaseCanvas: React.FC<SpaceShowcaseCanvasProps> = ({
               ...GLASS_PILL_STYLE,
               padding: '5px 10px',
               borderRadius: '999px',
-              fontSize: '9.5px',
-              letterSpacing: '0.12em',
-              color: 'rgba(255, 255, 255, 0.56)',
+              fontSize: '12px',
+              letterSpacing: '0.04em',
+              color: 'rgba(255, 255, 255, 0.72)',
               pointerEvents: 'none',
             }}
           >
-            DRAG TO ROTATE
+            Тяни, чтобы вращать
           </span>
           <button
             type="button"

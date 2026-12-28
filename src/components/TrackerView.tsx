@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import type { CheckinCadence, PeriodReview, ReminderSettings, StateCheckin } from '../../shared/types';
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
-import { TrashIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 interface TrackerViewProps {
   checkins: StateCheckin[];
@@ -465,14 +465,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   <span className="answer-review-meta">
                     {c.date} · {c.moodLabel} ({c.moodLevel}/5) · Стресс: {c.stressLevel}/5 · Сон: {c.sleepQuality}/5 · Энергия: {c.energyLevel}/5
                   </span>
-                  <button
-                    type="button"
-                    className="icon-pill-btn"
-                    onClick={() => void handleDeleteCheckin(c.id)}
-                    aria-label="Удалить запись"
-                  >
-                    <TrashIcon />
-                  </button>
+                  <ConfirmDeleteButton
+                    ariaLabel="Удалить запись"
+                    onConfirm={() => handleDeleteCheckin(c.id)}
+                  />
                 </div>
                 {c.mainEvent && <div className="muted-text"><strong>Событие дня:</strong> {c.mainEvent}</div>}
                 {c.substanceChangeNote && <div className="muted-text"><strong>Привычки/вещества:</strong> {c.substanceChangeNote}</div>}

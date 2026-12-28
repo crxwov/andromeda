@@ -7,7 +7,8 @@ import type {
   UserProfile,
 } from '../../shared/types';
 import { apiRequest } from '../utils/api';
-import { CalendarIcon, PlusIcon, TrashIcon } from './Icons';
+import { CalendarIcon, PlusIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 interface AssistantViewProps {
   profile: UserProfile;
@@ -274,15 +275,11 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     {TOPICS.find((t) => t.id === conv.topic)?.label || conv.topic}
                   </div>
                 </button>
-                <button
-                  type="button"
+                <ConfirmDeleteButton
+                  ariaLabel="Удалить диалог"
                   className="dialog-close-btn"
-                  style={{ minInlineSize: '28px', minBlockSize: '28px' }}
-                  onClick={() => void handleDeleteConversation(conv.id)}
-                  aria-label="Удалить диалог"
-                >
-                  <TrashIcon />
-                </button>
+                  onConfirm={() => handleDeleteConversation(conv.id)}
+                />
               </div>
             ))
           )}

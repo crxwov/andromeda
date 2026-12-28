@@ -161,7 +161,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ authStatus, onAuthenticated,
                 className="field-input"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Как обращаться в приложении"
+                placeholder="Как тебя называть"
               />
             </div>
           )}

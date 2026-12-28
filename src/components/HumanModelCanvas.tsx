@@ -74,8 +74,8 @@ export const HumanModelCanvas: React.FC<HumanModelCanvasProps> = ({
       />
 
       <div className="obs-body3d-hud" aria-hidden="true">
-        <span>3D HOLOGRAM · {activeLayer ? activeLayer.toUpperCase() : 'ALL'}</span>
-        <span>DRAG TO ROTATE</span>
+        <span>{activeLayer ? activeLayer.toUpperCase() : 'МОДЕЛЬ'}</span>
+        <span>Тяни, чтобы вращать</span>
       </div>
 
       {webglError && (
