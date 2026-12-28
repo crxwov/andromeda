@@ -27,6 +27,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { decryptSensitive, encryptSensitive } from './crypto';
+import { exportPersonalAndOwnDuoFromRegistry, wipeProfileDataInTx } from './dataRegistry';
 
 const dataDir = path.resolve(process.cwd(), 'server', 'data');
 if (!fs.existsSync(dataDir)) {
@@ -1132,144 +1133,24 @@ export function listClinicalAlerts(profileId: string): ClinicalAlertRecord[] {
 }
 
 export function wipeProfileData(profileId: string): void {
-  const tables = [
-    'assessment_answers',
-    'fear_entries',
-    'habits_answers',
-    'habit_cravings',
-    'habit_plans',
-    'reports',
-    'ai_messages',
-    'ai_conversations',
-    'goals',
-    'calendar_events',
-    'state_checkins',
-    'period_reviews',
-    'reminder_settings',
-    'push_subscriptions',
-    'telegram_links',
-    'telegram_link_codes',
-    'care_help_requests',
-    'clinical_alerts',
-    'mind_nodes',
-    'personal_dna',
-    'decision_lab',
-    'assessment_studio_sessions',
-    'voice_entries',
-    'life_chapters',
-    'life_events',
-    'memory_capsules',
-    'skill_progress',
-    'wear_consents',
-    'wear_metrics',
-    'relationship_members',
-    'care_timeline',
-    'care_support_plans',
-    'granular_consents',
-    'data_provenance',
-    'consents',
-    'universe_edges',
-    'universe_antinomies',
-    'universe_proposals',
-    'universe_preferences',
-    'universe_nodes',
-    'audit_logs',
-  ];
-  for (const tbl of tables) {
-    try {
-      db.prepare(`DELETE FROM ${tbl} WHERE profile_id = ?`).run(profileId);
-    } catch {
-      // Ignore if table not yet initialized
-    }
-  }
+  db.exec('BEGIN IMMEDIATE;');
   try {
-    db.prepare('DELETE FROM bridge_shares WHERE author_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM disclosure_grants WHERE owner_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM idempotency_keys WHERE profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM v1_hypotheses WHERE profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM v1_consent_grants WHERE owner_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM notification_outbox WHERE recipient_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM account_blocks WHERE blocker_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM astrocortex_node_meta WHERE profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM astrocortex_edge_meta WHERE profile_id = ?').run(profileId);
-    for (const v2Tbl of [
-      'dt_dimensions',
-      'dt_snapshots',
-      'dt_settings',
-      'v2_scenarios',
-      'v2_dreams',
-      'v2_experiments',
-      'v2_agent_tasks',
-      'v2_life_simulations',
-      'v2_creative_projects',
-      'v2_narratives',
-      'v2_anticipations',
-      'v2_social_contacts',
-      'v2_research_projects',
-      'v2_memory_items',
-      'v2_extensions',
-      'v2_offline_sync_queue',
-      'v2_adaptive_ui_prefs',
-      'dt_revisions',
-      'v2_agent_approvals',
-      'v2_memory_media',
-    ]) {
-      try {
-        db.prepare(`DELETE FROM ${v2Tbl} WHERE profile_id = ?`).run(profileId);
-      } catch {
-        // Ignore if table not initialized
-      }
-    }
+    wipeProfileDataInTx(db, profileId);
+    db.exec('COMMIT;');
+  } catch (err) {
     try {
-      db.prepare('DELETE FROM v2_bridge_transfers WHERE owner_profile_id = ?').run(profileId);
-      db.prepare('DELETE FROM v2_bridge_executions WHERE owner_profile_id = ?').run(profileId);
-      db.prepare('DELETE FROM v2_duo_initiatives WHERE proposer_profile_id = ?').run(profileId);
-      db.prepare('DELETE FROM v2_care_cases WHERE ward_profile_id = ?').run(profileId);
-      db.prepare('DELETE FROM v1_pair_invites WHERE creator_profile_id = ?').run(profileId);
+      db.exec('ROLLBACK;');
     } catch {
-      // Ignore
+      // Ignore secondary rollback failure
     }
-    db.prepare('DELETE FROM server_settings WHERE key = ? OR key = ?').run(
-      `sec_consent_epoch:${profileId}`,
-      `sec_care_internal_notes_v1:${profileId}`
-    );
-    const delRow = getServerSetting('sec_care_delegations_v1');
-    if (delRow) {
-      try {
-        const list = JSON.parse(delRow) as Array<{ wardProfileId?: string }>;
-        if (Array.isArray(list)) {
-          setServerSetting('sec_care_delegations_v1', JSON.stringify(list.filter((d) => d.wardProfileId !== profileId)));
-        }
-      } catch {
-        // Ignore parse error
-      }
-    }
-  } catch {
-    // Ignore
+    throw err;
   }
 }
 
 export function exportProfileData(profileId: string): Record<string, unknown> {
   logAudit(profileId, 'web', 'DATA_EXPORTED', 'Экспорт полного JSON-архива профиля');
-  let universeNodes: unknown[] = [];
-  let universeAntinomies: unknown[] = [];
-  let universeEdges: unknown[] = [];
-  try {
-    universeNodes = (db.prepare('SELECT id, node_kind, star_type, domain_id, personality_layer, parent_id, privacy_scope, source_kind, verification_status, archived, payload_enc, created_at, updated_at FROM universe_nodes WHERE profile_id = ?').all(profileId) as Array<Record<string, unknown>>).map((r) => ({
-      ...r,
-      payload: JSON.parse(decryptSensitive(String(r.payload_enc || '')) || '{}'),
-      payload_enc: undefined,
-    }));
-    universeEdges = db.prepare('SELECT id, source_id, target_id, relation_kind, weight, verification_status, archived, created_at FROM universe_edges WHERE profile_id = ?').all(profileId);
-    universeAntinomies = (db.prepare('SELECT id, antinomy_type, status, archived, payload_enc, created_at, updated_at FROM universe_antinomies WHERE profile_id = ?').all(profileId) as Array<Record<string, unknown>>).map((r) => ({
-      ...r,
-      payload: JSON.parse(decryptSensitive(String(r.payload_enc || '')) || '{}'),
-      payload_enc: undefined,
-    }));
-  } catch {
-    // Universe tables optional before migration
-  }
-  // InternalClinicalNote and non-consented partner data are NEVER stored in these tables and remain excluded
+  const reg = exportPersonalAndOwnDuoFromRegistry(db, profileId);
+  // InternalClinicalNote and non-consented partner data/drafts are strictly excluded by dataRegistry
   return {
     exportedAt: new Date().toISOString(),
     profile: getProfile(profileId),
@@ -1289,11 +1170,14 @@ export function exportProfileData(profileId: string): Record<string, unknown> {
       messages: listMessages(profileId, c.id),
     })),
     universe: {
-      nodes: universeNodes,
-      edges: universeEdges,
-      antinomies: universeAntinomies,
+      nodes: reg.tables.universe_nodes || [],
+      edges: reg.tables.universe_edges || [],
+      antinomies: reg.tables.universe_antinomies || [],
     },
     reminderSettings: getReminderSettings(profileId),
     auditLogs: listAuditLogs(profileId),
+    registryTables: reg.tables,
+    duoSharedOwnOnly: reg.duoSharedOwnOnly,
+    duoRules: reg.duoRules,
   };
 }

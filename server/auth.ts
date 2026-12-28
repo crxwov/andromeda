@@ -601,13 +601,13 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
   }
 
   if (!token) {
-    const firstAcct = listAuthAccounts()[0];
     return {
       hasAccount: true,
       accountCount: count,
       authenticated: false,
       accountId: null,
-      username: count === 1 ? firstAcct?.username || getServerSetting(AUTH_USER_KEY) : null,
+      // SEC-06: never leak account username to unauthenticated callers
+      username: null,
       accountRole: null,
       allowedProfileIds: [],
       singleUserDemoMode: false,
@@ -626,13 +626,13 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
 
   if (!row || Date.parse(row.expires_at) <= Date.now()) {
     if (row) db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
-    const firstAcct = listAuthAccounts()[0];
     return {
       hasAccount: true,
       accountCount: count,
       authenticated: false,
       accountId: null,
-      username: count === 1 ? firstAcct?.username || getServerSetting(AUTH_USER_KEY) : null,
+      // SEC-06: never leak account username on expired/invalid sessions
+      username: null,
       accountRole: null,
       allowedProfileIds: [],
       singleUserDemoMode: false,
@@ -782,6 +782,55 @@ export function changeAccountPassword(
   const res = db.prepare('DELETE FROM auth_sessions WHERE account_id = ?').run(acct.id);
   const rotated = createAuthSessionForAccount({ ...acct, passwordHash: nextHash });
   return { ...rotated, revokedOtherSessions: Number(res.changes || 0) };
+}
+
+export function verifyAccountPasswordByToken(token: string | undefined, password: string): AuthStatus {
+  const st = validateAndTouchSession(token);
+  if (!st.authenticated || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  const acct = findAccountById(st.accountId);
+  if (!acct || !password || !verifyPassword(password, acct.passwordHash)) {
+    throw new AuthError(401, 'BAD_CREDENTIALS', 'Неверный текущий пароль.');
+  }
+  return st;
+}
+
+export function assertCanDeleteAccount(accountId: string): void {
+  const acct = findAccountById(accountId);
+  if (!acct) return;
+  if (acct.accountRole === 'owner') {
+    const total = getAccountCount();
+    const otherOwners = (
+      db.prepare("SELECT COUNT(*) AS c FROM auth_accounts WHERE account_role = 'owner' AND id != ?").get(accountId) as { c: number }
+    ).c;
+    if (total > 1 && otherOwners === 0) {
+      throw new AuthError(
+        409,
+        'CANNOT_DELETE_LAST_OWNER',
+        'Нельзя удалить последнего владельца (owner), пока в системе есть другие участники. Сначала назначьте другого владельца.'
+      );
+    }
+  }
+}
+
+export function deleteAccountInTx(accountId: string): void {
+  assertCanDeleteAccount(accountId);
+  const acct = findAccountById(accountId);
+  if (!acct) return;
+  db.prepare('DELETE FROM auth_sessions WHERE account_id = ?').run(accountId);
+  if (hasInvitesTable()) {
+    db.prepare('DELETE FROM auth_invites WHERE created_by_account_id = ?').run(accountId);
+  }
+  if (hasBindConsentsTable()) {
+    db.prepare('DELETE FROM profile_bind_consents WHERE granted_by_account_id = ?').run(accountId);
+  }
+  db.prepare('DELETE FROM auth_accounts WHERE id = ?').run(accountId);
+  const legacyUser = getServerSetting(AUTH_USER_KEY);
+  if (legacyUser && legacyUser.toLowerCase() === acct.username.toLowerCase()) {
+    deleteServerSetting(AUTH_USER_KEY);
+    deleteServerSetting(AUTH_HASH_KEY);
+  }
 }
 
 export function disableAuthAccount(token: string | undefined): void {

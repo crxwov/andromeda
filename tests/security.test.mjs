@@ -183,6 +183,7 @@ test('Security Suite (20/20): Authorization, CARE, DUO Invites, Safety Boundary,
       apiKey: 'sk-test-local-mock-12345678',
       baseUrl: `http://127.0.0.1:${MOCK_AI_PORT}/v1`,
       model: 'mock-sec-model',
+      currentPassword: 'Password_Alice_123',
     }),
   });
   assert.equal(setAiRes.status, 200);

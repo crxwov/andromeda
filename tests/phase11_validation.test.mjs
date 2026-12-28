@@ -195,7 +195,7 @@ test('Phase 11 — CARE Multi-Client & Multi-Specialist Isolation + Delegation R
     assert.equal(bobMem.status, 201);
     assert.equal(extMem.status, 201);
     const extH = { 'x-auth-token': ext.json.token, 'x-profile-id': ext.json.status.allowedProfileIds[0] };
-    assert.equal((await api('/api/data/wipe', { method: 'DELETE', headers: extH, body: JSON.stringify({ confirm: 'DELETE_ALL' }) })).status, 200);
+    assert.equal((await api('/api/data/wipe', { method: 'DELETE', headers: extH, body: JSON.stringify({ confirm: 'DELETE_ALL', currentPassword: 'password123' }) })).status, 200);
     assert.equal((await api('/v2/memory', { headers: extH })).json.items.length, 0);
     assert.equal((await api('/v2/memory', { headers: bH })).json.items.length, 1); // Bob untouched!
     // Check offline sync idempotency replay

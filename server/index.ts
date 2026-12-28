@@ -1,3 +1,4 @@
+import './loadEnv';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +25,7 @@ import {
   getHealthStatus,
   resolveAiConfig,
   saveServerAiSettings,
+  validateAiBaseUrl,
 } from './aiClient';
 import {
   decomposeGoalWithAi,
@@ -39,6 +41,7 @@ import {
   bindProfileToAccount,
   changeAccountPassword,
   createAuthInvite,
+  deleteAccountInTx,
   disableAuthAccount,
   grantProfileBindConsent,
   hasAuthAccount,
@@ -54,6 +57,7 @@ import {
   revokeSessionByPublicId,
   setAutoLockMinutes,
   validateAndTouchSession,
+  verifyAccountPasswordByToken,
 } from './auth';
 import {
   addCareHelpRequest,
@@ -101,11 +105,10 @@ import {
   upsertCalendarEvent,
   upsertGoal,
   upsertHabitAnswer,
-  wipeProfileData,
 } from './db';
 import { buildCalendarIcs } from './ics';
 import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler } from './pushService';
-import { assertCareAccess, findActiveCareDelegation, validateBridgeDirection } from './security/core';
+import { assertCareAccess, findActiveCareDelegation, runInSqliteTx, validateBridgeDirection } from './security/core';
 import {
   detectAbuseOrImmediateThreat,
   detectAnswerCrisis,
@@ -138,10 +141,16 @@ import { migrateEcosystemV2 } from './migrations/ecosystemV2';
 import { migratePhase10 } from './migrations/phase10';
 import { migrateSessionHashing } from './migrations/sessionHashing';
 import { migrateAuthInvites } from './migrations/authInvites';
+import { migrateDataHygiene } from './migrations/dataHygiene';
+import {
+  flushPendingFileDeletions,
+  persistDeletionTombstones,
+  wipeProfileDataInTx,
+} from './dataRegistry';
 import { governanceRouter } from './modules/governance';
 import { initSchemaV4 } from './modules/schemaV4';
 import { lifeRouter, mindRouter, skillsRouter, studioRouter, wearRouter } from './modules/mindLifeSkills';
-import { deleteProfileVoiceFiles, voiceRouter } from './modules/voice';
+import { getProfileVoiceDirPath, voiceRouter } from './modules/voice';
 import { bridgeRouter, relationshipsRouter } from './modules/relationshipsBridge';
 import { careExtendedRouter } from './modules/careEnhanced';
 import { universeRouter } from './modules/universe';
@@ -167,6 +176,7 @@ migrateEcosystemV2(db);
 migratePhase10(db);
 migrateSessionHashing(db);
 migrateAuthInvites(db);
+migrateDataHygiene(db);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {
@@ -177,6 +187,14 @@ if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
 }
 
 const app = express();
+// SEC-04: trust first reverse proxy hop (nginx) so req.ip reflects client IP instead of proxy IP
+const trustProxyRaw = process.env.DEEP_PROFILE_TRUST_PROXY;
+if (trustProxyRaw === '0' || trustProxyRaw === 'false') {
+  app.set('trust proxy', false);
+} else {
+  const hops = Number(trustProxyRaw ?? 1);
+  app.set('trust proxy', Number.isFinite(hops) && hops >= 0 ? hops : 1);
+}
 app.use(express.json({ limit: '15mb' }));
 
 // Security Headers + CORS for Capacitor Android WebView & local development
@@ -377,9 +395,12 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
     return;
   }
   const userKey = username.trim().toLowerCase();
+  // SEC-04: rate-limit per (client IP + username) so one attacker IP cannot lock out the legitimate user
+  const clientIp = req.ip || req.socket.remoteAddress || 'local';
+  const attemptKey = `${clientIp}:${userKey}`;
   const limitEnabled = process.env.DEEP_PROFILE_DISABLE_RATE_LIMIT !== '1';
   if (limitEnabled) {
-    const rec = loginFailuresByUser.get(userKey);
+    const rec = loginFailuresByUser.get(attemptKey);
     if (rec && rec.resetAt > Date.now() && rec.count >= 12) {
       res.setHeader('Retry-After', String(Math.ceil((rec.resetAt - Date.now()) / 1000)));
       res.status(429).json({
@@ -393,9 +414,9 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
   if (!out) {
     if (limitEnabled) {
       const now = Date.now();
-      const rec = loginFailuresByUser.get(userKey);
+      const rec = loginFailuresByUser.get(attemptKey);
       if (!rec || rec.resetAt <= now) {
-        loginFailuresByUser.set(userKey, { count: 1, resetAt: now + 10 * 60_000 });
+        loginFailuresByUser.set(attemptKey, { count: 1, resetAt: now + 10 * 60_000 });
       } else {
         rec.count += 1;
       }
@@ -403,7 +424,7 @@ app.post('/api/auth/login', authRateLimit, (req, res) => {
     res.status(401).json({ code: 'BAD_CREDENTIALS', message: 'Неверное имя пользователя или пароль.' });
     return;
   }
-  loginFailuresByUser.delete(userKey);
+  loginFailuresByUser.delete(attemptKey);
   res.json(out);
 });
 
@@ -475,31 +496,61 @@ app.patch('/api/auth/auto-lock', (req, res) => {
   res.json(validateAndTouchSession(getAuthToken(req)));
 });
 
-// Server-side AI settings
+// Server-side AI settings (SEC-03: owner-only, password re-auth, URL allowlist, key reset on host change)
 app.post('/api/settings/server-ai', (req, res) => {
-  const st = validateAndTouchSession(getAuthToken(req));
-  if (hasAuthAccount() && st.accountRole !== 'owner' && st.accountRole !== 'care_admin') {
-    res.status(403).json({ code: 'OWNER_OR_ADMIN_REQUIRED', message: 'Изменение серверных ключей ИИ доступно только владельцу или администратору.' });
-    return;
+  try {
+    const token = getAuthToken(req);
+    const st = validateAndTouchSession(token);
+    if (hasAuthAccount() && (!st.authenticated || st.accountRole !== 'owner')) {
+      res.status(403).json({
+        code: 'OWNER_ONLY',
+        message: 'Изменение серверных настроек ИИ доступно только владельцу (owner).',
+      });
+      return;
+    }
+    const { provider, apiKey, baseUrl, model, clear, currentPassword } = (req.body || {}) as {
+      provider?: 'gemini' | 'openai_compatible';
+      apiKey?: string;
+      baseUrl?: string;
+      model?: string;
+      clear?: boolean;
+      currentPassword?: string;
+    };
+    if (hasAuthAccount()) {
+      verifyAccountPasswordByToken(token, String(currentPassword || ''));
+    }
+    if (clear) {
+      clearServerAiSettings();
+      logAudit(st.allowedProfileIds?.[0] || 'personal-default', 'web', 'AI_PROVIDER_CLEARED', 'Настройки AI-провайдера очищены владельцем.');
+      res.json(getHealthStatus());
+      return;
+    }
+    if (provider !== 'gemini' && provider !== 'openai_compatible') {
+      res.status(400).json({ code: 'INVALID_PROVIDER', message: 'Неизвестный тип провайдера.' });
+      return;
+    }
+    let normalizedBaseUrl = baseUrl;
+    if (baseUrl !== undefined) {
+      const urlCheck = validateAiBaseUrl(baseUrl);
+      if (!urlCheck.ok) {
+        res.status(400).json({ code: 'AI_BASE_URL_NOT_ALLOWED', message: urlCheck.message });
+        return;
+      }
+      normalizedBaseUrl = urlCheck.normalized;
+    }
+    const change = saveServerAiSettings({ provider, apiKey, baseUrl: normalizedBaseUrl, model });
+    if (change.baseUrlChanged) {
+      logAudit(
+        st.allowedProfileIds?.[0] || 'personal-default',
+        'web',
+        'AI_PROVIDER_CHANGED',
+        `AI baseUrl changed: ${change.previousHost || 'default'} -> ${change.nextHost || 'default'} (keyReset=${change.keyReset})`
+      );
+    }
+    res.json({ ...getHealthStatus(), keyReset: change.keyReset, baseUrlChanged: change.baseUrlChanged });
+  } catch (err) {
+    sendError(res, err, 'Ошибка сохранения настроек AI-провайдера.');
   }
-  const { provider, apiKey, baseUrl, model, clear } = (req.body || {}) as {
-    provider?: 'gemini' | 'openai_compatible';
-    apiKey?: string;
-    baseUrl?: string;
-    model?: string;
-    clear?: boolean;
-  };
-  if (clear) {
-    clearServerAiSettings();
-    res.json(getHealthStatus());
-    return;
-  }
-  if (provider !== 'gemini' && provider !== 'openai_compatible') {
-    res.status(400).json({ code: 'INVALID_PROVIDER', message: 'Неизвестный тип провайдера.' });
-    return;
-  }
-  saveServerAiSettings({ provider, apiKey, baseUrl, model });
-  res.json(getHealthStatus());
 });
 
 app.post('/api/ai/test', aiRateLimit, async (_req, res) => {
@@ -1279,11 +1330,46 @@ app.get('/api/data/export', (req, res) => {
 });
 
 app.delete('/api/data/wipe', (req, res) => {
-  const pid = resolveProfile(req).id;
-  wipeProfileData(pid);
-  deleteProfileVoiceFiles(pid);
-  res.setHeader('Clear-Site-Data', '"cache", "storage"');
-  res.json({ ok: true });
+  try {
+    const token = getAuthToken(req);
+    const pid = resolveProfile(req).id;
+    const { currentPassword, deleteAccount } = (req.body || {}) as {
+      currentPassword?: string;
+      deleteAccount?: boolean;
+    };
+    let auth: ReturnType<typeof validateAndTouchSession> | null = null;
+    if (hasAuthAccount()) {
+      auth = verifyAccountPasswordByToken(token, String(currentPassword || ''));
+    }
+
+    const voiceDirPath = getProfileVoiceDirPath(pid) || undefined;
+    const result = runInSqliteTx(() => {
+      const wiped = wipeProfileDataInTx(db, pid, {
+        voiceDirPath,
+        reason: deleteAccount ? 'account_delete' : 'profile_wipe',
+      });
+      if (deleteAccount && auth?.accountId) {
+        deleteAccountInTx(auth.accountId);
+      }
+      return wiped;
+    });
+
+    // Amendment #3 & #5: execute side effects strictly AFTER SQLite COMMIT succeeds
+    persistDeletionTombstones(result.tombstones);
+    const fileCleanup = flushPendingFileDeletions(db);
+
+    res.setHeader('Clear-Site-Data', '"cache", "storage"');
+    res.json({
+      ok: true,
+      deletedRows: result.deletedRows,
+      accountDeleted: Boolean(deleteAccount && auth?.accountId),
+      fileCleanup,
+      backupNotice:
+        'Рабочая база данных и файлы очищены. Ранее созданные резервные копии хранятся до истечения срока ротации; при восстановлении применяется журнал удалений.',
+    });
+  } catch (err) {
+    sendError(res, err, 'Ошибка полного удаления данных профиля.');
+  }
 });
 
 // Structured Route Error Handler (AuthError / HttpRouteError / AiServiceError)

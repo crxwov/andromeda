@@ -547,9 +547,21 @@ export const App: React.FC = () => {
     setReminders(saved);
   };
 
-  const handleWipeAllData = async () => {
-    await apiRequest('/api/data/wipe', { method: 'DELETE' });
+  const handleWipeAllData = async (opts?: { currentPassword?: string; deleteAccount?: boolean }) => {
+    await apiRequest('/api/data/wipe', {
+      method: 'DELETE',
+      body: JSON.stringify({
+        currentPassword: opts?.currentPassword,
+        deleteAccount: Boolean(opts?.deleteAccount),
+      }),
+    });
     setDeleteDialogOpen(false);
+    if (opts?.deleteAccount) {
+      setApiAuthToken(null);
+      setEntryStage('welcome');
+      refreshAuthStatus();
+      return;
+    }
     await loadAllProfileData(activeProfileId);
     switchTab('landing');
   };
@@ -1055,8 +1067,9 @@ export const App: React.FC = () => {
 
       <DeleteConfirmDialog
         open={deleteDialogOpen}
+        requiresPassword={Boolean(authStatus?.hasAccount)}
         onClose={() => setDeleteDialogOpen(false)}
-        onConfirmDelete={() => void handleWipeAllData()}
+        onConfirmDelete={(opts) => void handleWipeAllData(opts)}
       />
 
       <AllAnswersDialog

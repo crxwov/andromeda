@@ -430,6 +430,7 @@ test('Universe End-to-End: bootstrap, CRUD, edges, merge, 500+ culling, antinomi
       apiKey: 'sk-uni-local-mock-key-1234',
       baseUrl: `http://127.0.0.1:${MOCK_AI_PORT}/v1`,
       model: 'mock-uni-model',
+      currentPassword: 'Password_Alice_123',
     }),
   });
   assert.equal(aiCfg.status, 200);
@@ -577,7 +578,7 @@ test('Universe End-to-End: bootstrap, CRUD, edges, merge, 500+ culling, antinomi
   assert.equal(exp.status, 200);
   assert.ok(exp.json.universe && Array.isArray(exp.json.universe.nodes));
 
-  const wipe = await api('/api/data/wipe', { method: 'DELETE', headers: alicePH });
+  const wipe = await api('/api/data/wipe', { method: 'DELETE', headers: alicePH, body: JSON.stringify({ currentPassword: 'Password_Alice_123' }) });
   assert.equal(wipe.status, 200);
   const verifyDb = new DatabaseSync(dbPath);
   for (const tbl of ['universe_nodes', 'universe_edges', 'universe_antinomies', 'universe_proposals', 'universe_preferences']) {

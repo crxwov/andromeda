@@ -362,7 +362,7 @@ test('Spec v1.0 Full Suite: Auth, 2-step Invites, Blocks, Threads/Q&A/Reconcilia
   await api('/api/settings/server-ai', {
     method: 'POST',
     headers: { 'x-auth-token': regA.json.token },
-    body: JSON.stringify({ provider: 'openai_compatible', apiKey: 'sk-v1-local-mock-1234', baseUrl: `http://127.0.0.1:${MOCK_AI_PORT}/v1`, model: 'mock-v1' }),
+    body: JSON.stringify({ provider: 'openai_compatible', apiKey: 'sk-v1-local-mock-1234', baseUrl: `http://127.0.0.1:${MOCK_AI_PORT}/v1`, model: 'mock-v1', currentPassword: 'Password_Alice_123' }),
   });
   const secretPhrase = 'UNIQUE_PRIVATE_NOTE_NOT_IN_LOGS_991';
   const aiOk = await api('/v1/ai/assist', {
