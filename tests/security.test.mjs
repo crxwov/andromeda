@@ -833,6 +833,7 @@ test('[17] Production mode blocks unauthenticated singleUserDemoMode while allow
   const prodProc = startChildServer(PROD_PORT, prodDbPath, prodVoiceDir, {
     NODE_ENV: 'production',
     DEEP_PROFILE_SETUP_TOKEN: setupToken,
+    DEEP_PROFILE_ALLOW_NEW_DB: '1',
   });
   try {
     await waitForServer(PROD_BASE);

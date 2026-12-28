@@ -58,7 +58,7 @@ test('Production mode blocks unauthenticated /v2/* requests (403 DEMO_MODE_DISAB
   const dbPath = path.join(dir, 'prod.sqlite');
   const port = freePort();
   const proc = spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
-    env: { ...process.env, PORT: String(port), NODE_ENV: 'production', DEEP_PROFILE_DB_PATH: dbPath, DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
+    env: { ...process.env, PORT: String(port), NODE_ENV: 'production', DEEP_PROFILE_DB_PATH: dbPath, DEEP_PROFILE_ALLOW_NEW_DB: '1', DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {

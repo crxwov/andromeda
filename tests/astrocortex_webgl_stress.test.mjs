@@ -72,7 +72,7 @@ test('PART 2: ASTROCORTEX real WebGL diagnostics, context loss/restore, mount/un
 
   const server = spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
     cwd: REPO_ROOT,
-    env: { ...process.env, PORT: String(appPort), DEEP_PROFILE_DB_PATH: dbPath, DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
+    env: { ...process.env, PORT: String(appPort), DEEP_PROFILE_DB_PATH: dbPath, DEEP_PROFILE_ALLOW_NEW_DB: '1', DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const chrome = spawn(CHROME_PATH, [

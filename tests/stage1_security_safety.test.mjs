@@ -37,6 +37,7 @@ async function startServer(envOverrides = {}, { stripEnv = [] } = {}) {
     DISABLE_BG_WORKERS: '1',
     DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
     DEEP_PROFILE_DEV_MODE: '1',
+    DEEP_PROFILE_ALLOW_NEW_DB: '1',
     ...envOverrides,
   };
   for (const k of stripEnv) delete childEnv[k];
