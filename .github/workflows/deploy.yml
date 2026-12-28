@@ -1,0 +1,136 @@
+name: Deploy Production
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_ref:
+        description: 'Optional Git commit or tag to roll back to (leave empty to deploy latest main)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CARE_MINORS_ENABLED: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check required deploy secrets
+        id: check_secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
+          DEPLOY_RESTART_CMD: ${{ secrets.DEPLOY_RESTART_CMD }}
+        run: |
+          MISSING=""
+          [ -z "$DEPLOY_HOST" ] && MISSING="$MISSING DEPLOY_HOST"
+          [ -z "$DEPLOY_USER" ] && MISSING="$MISSING DEPLOY_USER"
+          [ -z "$DEPLOY_SSH_KEY" ] && MISSING="$MISSING DEPLOY_SSH_KEY"
+          [ -z "$DEPLOY_APP_DIR" ] && MISSING="$MISSING DEPLOY_APP_DIR"
+          [ -z "$DEPLOY_RESTART_CMD" ] && MISSING="$MISSING DEPLOY_RESTART_CMD"
+          if [ -n "$MISSING" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Production auto-deploy skipped. Add these GitHub Secrets to activate:$MISSING"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify tests before deploy
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install, build, and test
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+
+      - name: Save rollback tag on GitHub (previous commit)
+        if: steps.check_secrets.outputs.configured == 'true' && inputs.rollback_ref == ''
+        run: |
+          if git rev-parse HEAD~1 >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f rollback-prev HEAD~1
+            git push origin rollback-prev --force
+          fi
+
+      - name: Deploy over SSH with DB backup and auto-rollback
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
+          DEPLOY_RESTART_CMD: ${{ secrets.DEPLOY_RESTART_CMD }}
+          TARGET_REF: ${{ inputs.rollback_ref || github.sha }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -i ~/.ssh/deploy_key -p "$PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            APP_DIR="$DEPLOY_APP_DIR" \
+            RESTART_CMD="$DEPLOY_RESTART_CMD" \
+            TARGET_REF="$TARGET_REF" \
+            'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          PREV_COMMIT="$(git rev-parse HEAD)"
+          echo "$PREV_COMMIT" > .last_good_commit
+
+          # Backup SQLite database and encryption key outside git checkout
+          BK_DIR="$APP_DIR/server/backups/deploy-$(date -u +%Y%m%dT%H%M%SZ)"
+          mkdir -p "$BK_DIR"
+          if [ -f server/data/deep-profile.sqlite ]; then
+            cp -p server/data/deep-profile.sqlite "$BK_DIR/"
+            [ -f server/data/deep-profile.sqlite-wal ] && cp -p server/data/deep-profile.sqlite-wal "$BK_DIR/" || true
+          fi
+          if [ -f server/data/.encryption.key ]; then
+            cp -p server/data/.encryption.key "$BK_DIR/"
+            chmod 600 "$BK_DIR/.encryption.key"
+          fi
+
+          git fetch --all --tags
+          git checkout --detach "$TARGET_REF"
+          npm ci --no-audit --no-fund
+          npm run build
+          eval "$RESTART_CMD"
+
+          sleep 3
+          if ! curl -sf --max-time 10 https://yayca.duckdns.org/api/health >/dev/null; then
+            echo "Health check failed! Rolling back to $PREV_COMMIT..."
+            git checkout --detach "$PREV_COMMIT"
+            npm ci --no-audit --no-fund
+            npm run build
+            eval "$RESTART_CMD"
+            exit 1
+          fi
+          echo "Deploy OK: $(git rev-parse --short HEAD)"
+          REMOTE
