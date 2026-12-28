@@ -201,24 +201,40 @@ if (trustProxyRaw === '0' || trustProxyRaw === 'false') {
   const hops = Number(trustProxyRaw ?? 1);
   app.set('trust proxy', Number.isFinite(hops) && hops >= 0 ? hops : 1);
 }
-// PERF-01: lightweight built-in gzip compression for text/JSON/JS/CSS/SVG responses > 1 KB
+// PERF-01: lightweight built-in gzip compression for compressible non-streaming, non-download, non-Range responses > 1 KB
 app.use((req, res, next) => {
   const accept = String(req.headers['accept-encoding'] || '');
-  if (!accept.includes('gzip') || req.method === 'HEAD') {
+  if (!accept.includes('gzip') || req.method === 'HEAD' || req.headers.range) {
     next();
     return;
   }
   const origSend = res.send.bind(res);
   res.send = ((body?: unknown) => {
-    if (res.headersSent || res.getHeader('Content-Encoding')) return origSend(body);
+    if (
+      res.headersSent ||
+      res.statusCode === 206 ||
+      res.getHeader('Content-Encoding') ||
+      res.getHeader('Content-Range')
+    ) {
+      return origSend(body);
+    }
+    const cd = String(res.getHeader('Content-Disposition') || '');
+    if (/attachment/i.test(cd)) return origSend(body);
     const ct = String(res.getHeader('Content-Type') || '');
-    const compressible = /json|text|javascript|svg/i.test(ct) || typeof body === 'string';
-    if (!compressible || body === undefined || body === null) return origSend(body);
+    if (/text\/event-stream/i.test(ct)) return origSend(body);
+    // Express sets Content-Type to application/json or text/html only inside origSend for raw objects/strings.
+    const isCompressibleType =
+      /^(application\/(json|javascript)|text\/(plain|html|css|javascript|csv)|image\/svg\+xml)/i.test(ct) ||
+      (!ct && body !== null && (typeof body === 'string' || (typeof body === 'object' && !Buffer.isBuffer(body))));
+    if (!isCompressibleType || body === undefined || body === null) return origSend(body);
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
     if (buf.length < 1024) return origSend(body);
     res.setHeader('Content-Encoding', 'gzip');
     res.setHeader('Vary', 'Accept-Encoding');
     res.removeHeader('Content-Length');
+    if (!ct) {
+      res.setHeader('Content-Type', typeof body === 'string' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8');
+    }
     return origSend(zlib.gzipSync(buf));
   }) as typeof res.send;
   next();
@@ -1418,6 +1434,14 @@ app.delete('/api/data/wipe', (req, res) => {
     let auth: ReturnType<typeof validateAndTouchSession> | null = null;
     if (hasAuthAccount()) {
       auth = verifyAccountPasswordByToken(token, String(currentPassword || ''));
+      // Security: delegated specialist access NEVER grants permission to wipe a ward profile
+      if (!(auth.allowedProfileIds || []).includes(pid)) {
+        throw new AuthError(
+          403,
+          'PROFILE_OWNER_REQUIRED',
+          'Удалить данные профиля может только его владелец.'
+        );
+      }
     }
 
     const voiceDirPath = getProfileVoiceDirPath(pid) || undefined;

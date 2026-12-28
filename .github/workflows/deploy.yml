@@ -127,8 +127,24 @@ jobs:
           mkdir -p "$BK_DIR"
           chmod 700 "$BK_BASE" "$BK_DIR"
 
-          DB_FILE="${DEEP_PROFILE_DB_PATH:-$APP_DIR/server/data/deep-profile.sqlite}"
-          JOURNAL_FILE="${DEEP_PROFILE_DELETION_JOURNAL_PATH:-$APP_DIR/server/data/deletion-journal.jsonl}"
+          # Read .env paths safely via Node (matches server/loadEnv.ts without executing shell code or printing secrets)
+          read_env_var() {
+            node --input-type=module -e "
+              import fs from 'node:fs';
+              if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+              const v = process.env[process.argv[1]];
+              if (v) process.stdout.write(v.trim());
+            " "$1"
+          }
+          ENV_DB_PATH="$(read_env_var DEEP_PROFILE_DB_PATH)"
+          ENV_JOURNAL_PATH="$(read_env_var DEEP_PROFILE_DELETION_JOURNAL_PATH)"
+          ENV_KEY_SET="$(node --input-type=module -e "
+            import fs from 'node:fs';
+            if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+            process.stdout.write(process.env.DEEP_PROFILE_ENCRYPTION_KEY?.trim() ? '1' : '0');
+          ")"
+          DB_FILE="${ENV_DB_PATH:-$APP_DIR/server/data/deep-profile.sqlite}"
+          JOURNAL_FILE="${ENV_JOURNAL_PATH:-$APP_DIR/server/data/deletion-journal.jsonl}"
           BK_DB="$BK_DIR/deep-profile.sqlite"
 
           SERVICE_STOPPED=0
@@ -170,8 +186,8 @@ jobs:
           trap cleanup_on_exit EXIT
 
           # Verify encryption key is present (without printing, moving, regenerating, or copying it next to DB backup)
-          if [ -z "${DEEP_PROFILE_ENCRYPTION_KEY:-}" ] && [ ! -f "$APP_DIR/server/data/.encryption.key" ]; then
-            echo "ERROR: encryption key not found in env (DEEP_PROFILE_ENCRYPTION_KEY) or $APP_DIR/server/data/.encryption.key"
+          if [ "$ENV_KEY_SET" != "1" ] && [ ! -f "$APP_DIR/server/data/.encryption.key" ]; then
+            echo "ERROR: encryption key not found in env/.env (DEEP_PROFILE_ENCRYPTION_KEY) or $APP_DIR/server/data/.encryption.key"
             exit 1
           fi
 

@@ -16,10 +16,14 @@ ls -lh server/data/deep-profile.sqlite server/data/.encryption.key 2>/dev/null
 df -h "$APP_DIR"
 ```
 
-**Важно про `.env`:** начиная с этого обновления `server/loadEnv.ts` загружает `.env` **до** `crypto.ts` и `db.ts`.
+**Важно про `.env` и версию на сервере:**
+- Начиная с этого обновления `server/loadEnv.ts` загружает `.env` **до** `crypto.ts` и `db.ts`.
+- Если на сервере сейчас стоит `2d08c1e` (а не `d3177f3`), между `2d08c1e` и `d3177f3` **нет миграций БД** и изменений в `auth.ts`/`db.ts`/`crypto.ts` (менялись только CSP-директива `font-src` в `server/index.ts` и текст в `governance.ts`). При этом в `2d08c1e` `/api/auth/status` без входа отдавал `username`, а `.github/workflows/deploy.yml` отсутствовал.
 - Если в `.env` раньше лежал старый/другой `DEEP_PROFILE_ENCRYPTION_KEY` или `DEEP_PROFILE_DB_PATH`, проверь их сейчас — иначе новый `startupGuard.ts` специально откажется запускаться (это защита, а не поломка).
+- `deploy.yml` теперь сам читает `DEEP_PROFILE_DB_PATH`, `DEEP_PROFILE_DELETION_JOURNAL_PATH` и флаг наличия `DEEP_PROFILE_ENCRYPTION_KEY` из `.env` через Node `process.loadEnvFile` (без выполнения shell-кода и без вывода секретов).
 - Если база **пустая** (0 аккаунтов), обязательно задай одноразовый `DEEP_PROFILE_SETUP_TOKEN` (32+ случайных символа).
 - Публичная регистрация теперь закрыта по умолчанию независимо от `NODE_ENV`.
+- **Важно про Email OTP:** без SMTP в production вход по коду отключён (`503 OTP_DISABLED`). Не включай `EMAIL_OTP_ENABLED=true` без настройки SMTP и отдельной проверки политики регистрации (сейчас подтверждение нового email через OTP автоматически создаёт аккаунт `member` в обход закрытой регистрации).
 
 ## 2. Остановка записи и согласованные копии БД и ключа
 
@@ -57,7 +61,8 @@ chmod 600 "$BK_DIR/deep-profile.sqlite"
 
 ## 3. Проверка и обновление
 
-1. Убедись, что бэкап читается и расшифровывается твоим ключом (скрипт самопроверки без реального ключа: `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs`).
+1. Самопроверка механизма бэкапа/расшифровки и журнала удалений (гоняется на временной синтетической БД, реальную базу и ключ не трогает): `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs`.
+   (После запуска новой версии реальные зашифрованные строки проверяет `startupGuard.ts` в read-only режиме до любых миграций.)
 2. Задай GitHub Secrets перед включением автодеплоя:
    `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (если не 22), `DEPLOY_SSH_KEY`, `DEPLOY_APP_DIR`, `DEPLOY_STOP_CMD`, `DEPLOY_START_CMD`, опционально `DEPLOY_BACKUP_DIR`.
    Без `DEPLOY_STOP_CMD` и `DEPLOY_START_CMD` workflow специально завершится с ошибкой и ничего не тронет.
@@ -70,10 +75,21 @@ chmod 600 "$BK_DIR/deep-profile.sqlite"
    $DEPLOY_START_CMD
    curl -sf --max-time 10 https://yayca.duckdns.org/api/health
    ```
-4. Проверь в браузере:
+4. Проверь в браузере и через `curl`:
    - `/api/auth/status` без входа возвращает `"username": null`.
    - Регистрация без кода приглашения возвращает `403 REGISTRATION_CLOSED`.
    - Вход владельца работает, старые записи расшифровываются, кнопка `Помощь` открывает горячие линии.
+   - Потоковый `/api/report/analyze` (SSE), скачивания (`.ics`, JSON export) и `Range`-запросы не сжимаются gzip.
+   - Примечание по `nginx`: встроенный gzip работает для JSON/текстовых ответов `res.send` > 1 КБ; для статики `/assets/*.js|css` (`express.static` отдаёт потоком) оставь `gzip on;` в `nginx`.
+
+## 5. Итоги предрелизной репетиции (на временной копии, без прода)
+
+- Репетиция `2d08c1e` -> `HEAD` -> откат на `2d08c1e` прошла успешно на синтетической БД:
+  - `VACUUM INTO` + `PRAGMA integrity_check`: `ok`.
+  - Подменённый `DEEP_PROFILE_ENCRYPTION_KEY`: сервер отказался стартовать (`startup-guard`), ключ в лог не попал.
+  - После обновления до `HEAD`: `/api/auth/status` без входа вернул `username: null`, регистрация закрыта (`403 REGISTRATION_CLOSED`), владелец вошёл со старым паролем, цели/чек-ины/зашифрованные `mind_nodes` и `life_events` расшифровались, таблицы `auth_invites`, `deletion_tombstones`, `pending_file_deletions` созданы.
+  - Откат к бэкапу `2d08c1e`: `PRAGMA integrity_check: ok`, вход и расшифровка старой записи работают.
+- Исправленная находка самообзора: делегированный специалист не может вызвать `DELETE /api/data/wipe` для профиля подопечного (`403 PROFILE_OWNER_REQUIRED`).
 
 ## 4. Ручной откат (если что-то пошло не так)
 
