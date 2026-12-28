@@ -357,6 +357,11 @@ html:active-view-transition-type(backward)::view-transition-new(stage) {
     padding-inline: 0.6rem;
     font-size: 0.78rem;
   }
+  .header-help-btn {
+    min-height: 44px;
+    padding-inline: 0.75rem;
+    border-color: rgba(255, 255, 255, 0.34);
+  }
 }
 
 .icon-pill-btn {

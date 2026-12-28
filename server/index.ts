@@ -38,14 +38,19 @@ import {
   AuthError,
   bindProfileToAccount,
   changeAccountPassword,
+  createAuthInvite,
   disableAuthAccount,
+  grantProfileBindConsent,
   hasAuthAccount,
+  isExplicitDevMode,
   listActiveSessions,
   listAuthAccounts,
+  listAuthInvites,
   loginAccount,
   logoutSession,
   registerAccount,
   revokeAllSessionsForAccount,
+  revokeAuthInvite,
   revokeSessionByPublicId,
   setAutoLockMinutes,
   validateAndTouchSession,
@@ -106,6 +111,7 @@ import {
   detectAnswerCrisis,
   detectCheckinCrisis,
   detectHabitMedicalEmergency,
+  detectTextCrisis,
 } from './safety';
 import {
   createTelegramLinkCode,
@@ -131,6 +137,7 @@ import { migrateCoreV2 } from './migrations/coreV2';
 import { migrateEcosystemV2 } from './migrations/ecosystemV2';
 import { migratePhase10 } from './migrations/phase10';
 import { migrateSessionHashing } from './migrations/sessionHashing';
+import { migrateAuthInvites } from './migrations/authInvites';
 import { governanceRouter } from './modules/governance';
 import { initSchemaV4 } from './modules/schemaV4';
 import { lifeRouter, mindRouter, skillsRouter, studioRouter, wearRouter } from './modules/mindLifeSkills';
@@ -159,6 +166,7 @@ migrateCoreV2(db);
 migrateEcosystemV2(db);
 migratePhase10(db);
 migrateSessionHashing(db);
+migrateAuthInvites(db);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {
@@ -273,7 +281,7 @@ app.get('/api/auth/status', (req, res) => {
 });
 
 app.post('/api/auth/register', authRateLimit, (req, res) => {
-  const { username, password, autoLockMinutes, displayName, accountRole, profileMode, careRole, bindProfileIds } = (req.body || {}) as {
+  const { username, password, autoLockMinutes, displayName, accountRole, profileMode, careRole, bindProfileIds, setupToken, inviteCode } = (req.body || {}) as {
     username?: string;
     password?: string;
     autoLockMinutes?: number;
@@ -282,9 +290,11 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     profileMode?: ProfileMode;
     careRole?: CareStaffRole;
     bindProfileIds?: string[];
+    setupToken?: string;
+    inviteCode?: string;
   };
-  if (!username?.trim() || !password || password.length < 6) {
-    res.status(400).json({ code: 'INVALID_CREDENTIALS', message: 'Укажите логин и пароль длиной не менее 6 символов.' });
+  if (!username?.trim() || !password || password.length < 8) {
+    res.status(400).json({ code: 'INVALID_CREDENTIALS', message: 'Укажите логин и пароль длиной не менее 8 символов.' });
     return;
   }
   try {
@@ -294,11 +304,58 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
       profileMode,
       careRole,
       bindProfileIds,
+      setupToken,
+      inviteCode,
       actorToken: getAuthToken(req),
     });
     res.json(out);
   } catch (err) {
     sendError(res, err, 'Ошибка регистрации аккаунта.');
+  }
+});
+
+app.get('/api/auth/invites', (req, res) => {
+  try {
+    res.json({ items: listAuthInvites(getAuthToken(req)) });
+  } catch (err) {
+    sendError(res, err, 'Не удалось получить список приглашений.');
+  }
+});
+
+app.post('/api/auth/invites', (req, res) => {
+  try {
+    const { label, ttlHours } = (req.body || {}) as { label?: string; ttlHours?: number };
+    const created = createAuthInvite(getAuthToken(req), { label, ttlHours });
+    res.status(201).json(created);
+  } catch (err) {
+    sendError(res, err, 'Не удалось создать приглашение.');
+  }
+});
+
+app.delete('/api/auth/invites/:id', (req, res) => {
+  try {
+    const removed = revokeAuthInvite(getAuthToken(req), String(req.params.id || ''));
+    if (!removed) {
+      res.status(404).json({ code: 'INVITE_NOT_FOUND', message: 'Приглашение не найдено или уже использовано.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать приглашение.');
+  }
+});
+
+app.post('/api/auth/bind-consents', (req, res) => {
+  try {
+    const { profileId, targetUsername, ttlHours } = (req.body || {}) as {
+      profileId?: string;
+      targetUsername?: string;
+      ttlHours?: number;
+    };
+    const consent = grantProfileBindConsent(getAuthToken(req), String(profileId || ''), String(targetUsername || ''), ttlHours);
+    res.status(201).json(consent);
+  } catch (err) {
+    sendError(res, err, 'Не удалось выдать согласие на привязку профиля.');
   }
 });
 
@@ -659,7 +716,11 @@ app.post('/api/habits/answers', (req, res) => {
     updatedAt: new Date().toISOString(),
   });
   const medicalWarning = detectHabitMedicalEmergency(saved);
-  res.json({ answer: saved, medicalWarning });
+  const crisisTriggered = Boolean(saved.textValue && detectTextCrisis(saved.textValue));
+  if (crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, 'CARE MODE · Привычки', 'Сигнал безопасности в свободном ответе о привычках.');
+  }
+  res.json({ answer: saved, medicalWarning, crisisTriggered });
 });
 
 app.get('/api/habits/cravings', (req, res) => {
@@ -683,7 +744,13 @@ app.post('/api/habits/cravings', (req, res) => {
     reflection: body.reflection || '',
     createdAt: body.createdAt || now,
   });
-  res.json(saved);
+  const crisisTriggered = detectTextCrisis(
+    [saved.trigger, saved.alternativeUsed, saved.reflection, saved.substanceOrBehavior].join(' ')
+  );
+  if (crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, 'CARE MODE · Дневник тяги', 'Сигнал безопасности в записи о тяге.');
+  }
+  res.json(crisisTriggered ? { ...saved, crisisTriggered: true } : saved);
 });
 
 app.delete('/api/habits/cravings/:id', (req, res) => {
@@ -855,19 +922,22 @@ app.post('/api/goals', (req, res) => {
     return;
   }
   const now = new Date().toISOString();
-  res.json(
-    upsertGoal({
-      id: body.id || `goal_${Date.now()}`,
-      profileId: profile.id,
-      category: body.category || 'Личная цель',
-      title: body.title.trim(),
-      description: body.description?.trim() || '',
-      status: body.status || 'active',
-      subtasks: Array.isArray(body.subtasks) ? body.subtasks : [],
-      createdAt: body.createdAt || now,
-      updatedAt: now,
-    })
-  );
+  const savedGoal = upsertGoal({
+    id: body.id || `goal_${Date.now()}`,
+    profileId: profile.id,
+    category: body.category || 'Личная цель',
+    title: body.title.trim(),
+    description: body.description?.trim() || '',
+    status: body.status || 'active',
+    subtasks: Array.isArray(body.subtasks) ? body.subtasks : [],
+    createdAt: body.createdAt || now,
+    updatedAt: now,
+  });
+  const crisisTriggered = detectTextCrisis([savedGoal.title, savedGoal.description].join(' '));
+  if (crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, 'CARE MODE · Цели', 'Сигнал безопасности в описании цели.');
+  }
+  res.json(crisisTriggered ? { ...savedGoal, crisisTriggered: true } : savedGoal);
 });
 
 app.post('/api/goals/:id/decompose', async (req, res) => {
@@ -1259,6 +1329,9 @@ startTelegramBotPolling();
 startBackgroundWorkers();
 
 const httpServer = app.listen(port, host, () => {
+  if (!hasAuthAccount() && !process.env.DEEP_PROFILE_SETUP_TOKEN && !isExplicitDevMode()) {
+    console.warn('[security] Empty DB without DEEP_PROFILE_SETUP_TOKEN: owner registration is BLOCKED until DEEP_PROFILE_SETUP_TOKEN (or DEEP_PROFILE_DEV_MODE=1) is set.');
+  }
   console.log(`DEEP PROFILE Ecosystem listening at http://${host}:${port}`);
 });
 

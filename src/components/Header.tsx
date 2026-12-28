@@ -48,6 +48,7 @@ interface HeaderProps {
   onOpenAiSettings: () => void;
   onLockSession: () => void;
   onOpenGuide?: () => void;
+  onOpenHelp?: () => void;
   onSignOutToWelcome?: () => void;
 }
 
@@ -84,6 +85,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAiSettings: _onOpenAiSettings,
   onLockSession,
   onOpenGuide: _onOpenGuide,
+  onOpenHelp,
   onSignOutToWelcome,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -199,6 +201,18 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <span>Напоминания</span>
           </button>
+
+          {onOpenHelp && (
+            <button
+              type="button"
+              className="icon-pill-btn header-help-btn"
+              onClick={onOpenHelp}
+              aria-label="Экстренная помощь и горячие линии"
+              title="Экстренная помощь и горячие линии"
+            >
+              <span>Помощь</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -739,6 +739,22 @@ apiV1Router.post('/threads/:id/messages', (req, res) => {
         return { status: 422, body: { code: 'EMPTY_MESSAGE', message: 'Пустой ответ не может быть отправлен.' } };
       }
       const msgText = (text || '').trim();
+      const combinedSafetyText = [
+        msgText,
+        ...cleanAnswers.map((a) => a.text),
+        ...(Array.isArray(questions) ? questions.map((q) => (q && typeof q.text === 'string' ? q.text : '')) : []),
+      ].join('\n');
+      if (detectAbuseOrImmediateThreat(combinedSafetyText) || detectTextCrisis(combinedSafetyText)) {
+        recordPrivateDuoSafetySignal(pair.id, profile.id, 'v1_thread_message');
+        return {
+          status: 200,
+          body: {
+            safety_block: true,
+            crisis_triggered: true,
+            message: 'Обычная переписка и посредничество приостановлены ради безопасности.',
+          },
+        };
+      }
       const now = new Date().toISOString();
       const msgId = `vtmsg_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
       const cleanQuestions = (Array.isArray(questions) ? questions : [])
@@ -972,6 +988,17 @@ apiV1Router.post('/pairs/:id/moments', (req, res) => {
     };
     if (!text?.trim() && !image_base64) {
       res.status(422).json({ code: 'EMPTY_MOMENT', message: 'Добавьте текст или фотографию.' });
+      return;
+    }
+
+    const momentSafetyText = `${text || ''}\n${caption || ''}`;
+    if (detectAbuseOrImmediateThreat(momentSafetyText) || detectTextCrisis(momentSafetyText)) {
+      recordPrivateDuoSafetySignal(pair.id, profile.id, 'v1_moment_create');
+      res.status(200).json({
+        safety_block: true,
+        crisis_triggered: true,
+        message: 'Публикация приостановлена ради безопасности.',
+      });
       return;
     }
 
