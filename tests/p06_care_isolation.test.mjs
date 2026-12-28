@@ -18,6 +18,7 @@ test('PROMPT 06: DEEP CARE 5-account RBAC matrix (Client A/B, Specialist A/B, Ca
       ...process.env,
       PORT: String(port),
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DISABLE_BG_WORKERS: '1',
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
       CARE_MINORS_ENABLED: 'false',

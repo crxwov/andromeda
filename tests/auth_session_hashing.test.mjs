@@ -134,6 +134,7 @@ test('DEF-HW-01 API & SQLite lifecycle: SHA-256 storage, zero plaintext fallback
         ...process.env,
         PORT: String(p),
         DEEP_PROFILE_DB_PATH: targetDb,
+      DEEP_PROFILE_DEV_MODE: '1',
         DISABLE_BG_WORKERS: '1',
         ...(disableRateLimit ? { DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' } : { DEEP_PROFILE_DISABLE_RATE_LIMIT: '0' }),
       },

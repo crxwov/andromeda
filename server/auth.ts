@@ -139,11 +139,7 @@ export function bindProfileToAccount(accountId: string, profileId: string): void
 
 export function isExplicitDevMode(): boolean {
   if (isProductionEnvironment()) return false;
-  return (
-    process.env.DEEP_PROFILE_DEV_MODE === '1' ||
-    process.env.NODE_ENV === 'development' ||
-    process.env.NODE_ENV === 'test'
-  );
+  return process.env.DEEP_PROFILE_DEV_MODE === '1';
 }
 
 export function isPublicRegistrationOpen(): boolean {

@@ -128,6 +128,7 @@ before(async () => {
       PORT: String(UNI_PORT),
       HOST: '127.0.0.1',
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DEEP_PROFILE_VOICE_DIR: voiceDir,
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
     },
@@ -194,6 +195,7 @@ test('Universe End-to-End: bootstrap, CRUD, edges, merge, 500+ culling, antinomi
 
   const bobReg = await api('/api/auth/register', {
     method: 'POST',
+    headers: aliceH,
     body: JSON.stringify({ username: 'uni_bob', password: 'Password_Bob_1234', displayName: 'Боб' }),
   });
   assert.equal(bobReg.status, 200);

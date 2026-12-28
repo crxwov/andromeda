@@ -110,6 +110,7 @@ before(async () => {
       PORT: String(V1_PORT),
       HOST: '127.0.0.1',
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DEEP_PROFILE_VOICE_DIR: voiceDir,
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
     },
@@ -174,12 +175,12 @@ test('Spec v1.0 Full Suite: Auth, 2-step Invites, Blocks, Threads/Q&A/Reconcilia
   const aProf = (await api('/api/profiles', { headers: { 'x-auth-token': regA.json.token } })).json.find((p) => p.mode === 'personal');
   const aH = { 'x-auth-token': regA.json.token, 'x-profile-id': aProf.id };
 
-  const regB = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username: 'v1_bob', password: 'Password_Bob_1234', displayName: 'Боб' }) });
+  const regB = await api('/api/auth/register', { method: 'POST', headers: { 'x-auth-token': regA.json.token }, body: JSON.stringify({ username: 'v1_bob', password: 'Password_Bob_1234', displayName: 'Боб' }) });
   assert.equal(regB.status, 200);
   const bPid = regB.json.status.allowedProfileIds[0];
   const bH = { 'x-auth-token': regB.json.token, 'x-profile-id': bPid };
 
-  const regC = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username: 'v1_charlie', password: 'Password_Char_123', displayName: 'Чарли' }) });
+  const regC = await api('/api/auth/register', { method: 'POST', headers: { 'x-auth-token': regA.json.token }, body: JSON.stringify({ username: 'v1_charlie', password: 'Password_Char_123', displayName: 'Чарли' }) });
   assert.equal(regC.status, 200);
   const cPid = regC.json.status.allowedProfileIds[0];
   const cH = { 'x-auth-token': regC.json.token, 'x-profile-id': cPid };
