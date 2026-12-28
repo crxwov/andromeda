@@ -146,11 +146,45 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   }
 
   const [duoV1Linked, setDuoV1Linked] = useState(false);
+  const [showDuoIntro, setShowDuoIntro] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dp:intro-seen:duo:v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const activeWs = workspaces[0];
   const isLinked = duoV1Linked;
 
   return (
     <main className="page-shell stage-enter animate-enter">
+      {showDuoIntro && (
+        <section
+          className="surface-card"
+          role="region"
+          aria-label="Как работает приватность в «Для двоих»"
+          style={{ borderColor: 'rgba(255,255,255,0.22)', marginBottom: '1rem' }}
+        >
+          <span className="card-kicker">Первый вход · Для двоих</span>
+          <p className="muted-text" style={{ color: 'var(--text-primary)', lineHeight: 1.55 }}>
+            Это пространство для двух живых людей по одноразовому приглашению. Партнёр видит только то, что ты явно подтвердил(а) и отправил(а) — твои черновики и личный дневник ему не видны. Согласие можно отозвать в любой момент.
+          </p>
+          <p className="muted-text" style={{ lineHeight: 1.5 }}>
+            Честно о приватности: технически доступ к базе и ключу шифрования есть у владельца сервера. Если включён ИИ-разбор, выбранный фрагмент передаётся настроенному AI-провайдеру.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ minHeight: 44 }}
+            onClick={() => {
+              try { localStorage.setItem('dp:intro-seen:duo:v1', '1'); } catch {}
+              setShowDuoIntro(false);
+            }}
+          >
+            Понятно
+          </button>
+        </section>
+      )}
       <div className="page-header-row">
         <div>
           <span className="card-kicker">Для пары · Личное ≠ Общее</span>

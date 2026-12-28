@@ -4,6 +4,7 @@ import { createAuthSessionForAccount, findAccountByUsername, hashPassword } from
 import { blindIndex } from '../crypto';
 import { createProfile, db, logAudit } from '../db';
 import { createRateLimiter, sendError } from '../middleware';
+import { isProductionEnvironment } from '../security/core';
 
 export const emailOtpRouter = express.Router();
 
@@ -100,6 +101,14 @@ export function issueEmailOtpChallenge(rawEmail: string): {
 
 emailOtpRouter.post('/request', otpRateLimit, async (req, res) => {
   try {
+    const adapter = resolveEmailAdapter();
+    if (isProductionEnvironment() && !adapter.configured && process.env.EMAIL_OTP_ENABLED !== 'true') {
+      res.status(503).json({
+        code: 'OTP_DISABLED',
+        message: 'Вход по email-коду отключён до настройки SMTP-сервера.',
+      });
+      return;
+    }
     const email = String((req.body || {}).email || '').trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       res.status(422).json({ code: 'INVALID_EMAIL', message: 'Укажите корректный адрес email.' });
@@ -107,7 +116,6 @@ emailOtpRouter.post('/request', otpRateLimit, async (req, res) => {
     }
 
     const issued = issueEmailOtpChallenge(email);
-    const adapter = resolveEmailAdapter();
     let deliveryStatus: 'sent' | 'adapter_unconfigured' | 'cooldown' | 'failed' = issued.cooldownActive
       ? 'cooldown'
       : 'adapter_unconfigured';
@@ -133,6 +141,14 @@ emailOtpRouter.post('/request', otpRateLimit, async (req, res) => {
 
 emailOtpRouter.post('/verify', otpRateLimit, (req, res) => {
   try {
+    const adapter = resolveEmailAdapter();
+    if (isProductionEnvironment() && !adapter.configured && process.env.EMAIL_OTP_ENABLED !== 'true') {
+      res.status(503).json({
+        code: 'OTP_DISABLED',
+        message: 'Вход по email-коду отключён до настройки SMTP-сервера.',
+      });
+      return;
+    }
     const email = String((req.body || {}).email || '').trim().toLowerCase();
     const code = String((req.body || {}).code || '').trim();
     if (!email || !/^\d{6}$/.test(code)) {

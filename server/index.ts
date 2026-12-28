@@ -1,6 +1,8 @@
 import './loadEnv';
 import './startupGuard';
 import express from 'express';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +62,7 @@ import {
   validateAndTouchSession,
   verifyAccountPasswordByToken,
 } from './auth';
+import { decryptSensitive, encryptSensitive } from './crypto';
 import {
   addCareHelpRequest,
   addClinicalAlert,
@@ -109,7 +112,7 @@ import {
 } from './db';
 import { buildCalendarIcs } from './ics';
 import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler } from './pushService';
-import { assertCareAccess, findActiveCareDelegation, runInSqliteTx, validateBridgeDirection } from './security/core';
+import { assertCareAccess, findActiveCareDelegation, isProductionEnvironment, runInSqliteTx, validateBridgeDirection } from './security/core';
 import {
   detectAbuseOrImmediateThreat,
   detectAnswerCrisis,
@@ -188,6 +191,8 @@ if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
 }
 
 const app = express();
+// SEC-08: hide Express fingerprint header
+app.disable('x-powered-by');
 // SEC-04: trust first reverse proxy hop (nginx) so req.ip reflects client IP instead of proxy IP
 const trustProxyRaw = process.env.DEEP_PROFILE_TRUST_PROXY;
 if (trustProxyRaw === '0' || trustProxyRaw === 'false') {
@@ -196,19 +201,46 @@ if (trustProxyRaw === '0' || trustProxyRaw === 'false') {
   const hops = Number(trustProxyRaw ?? 1);
   app.set('trust proxy', Number.isFinite(hops) && hops >= 0 ? hops : 1);
 }
+// PERF-01: lightweight built-in gzip compression for text/JSON/JS/CSS/SVG responses > 1 KB
+app.use((req, res, next) => {
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (!accept.includes('gzip') || req.method === 'HEAD') {
+    next();
+    return;
+  }
+  const origSend = res.send.bind(res);
+  res.send = ((body?: unknown) => {
+    if (res.headersSent || res.getHeader('Content-Encoding')) return origSend(body);
+    const ct = String(res.getHeader('Content-Type') || '');
+    const compressible = /json|text|javascript|svg/i.test(ct) || typeof body === 'string';
+    if (!compressible || body === undefined || body === null) return origSend(body);
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
+    if (buf.length < 1024) return origSend(body);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.removeHeader('Content-Length');
+    return origSend(zlib.gzipSync(buf));
+  }) as typeof res.send;
+  next();
+});
 app.use(express.json({ limit: '15mb' }));
 
 // Security Headers + CORS for Capacitor Android WebView & local development
 app.use((req, res, next) => {
+  const prod = isProductionEnvironment();
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  if (process.env.NODE_ENV === 'production' || process.env.DEEP_PROFILE_PRODUCTION === '1') {
+  if (prod) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
+  // SEC-08: omit localhost connect-src in production CSP
+  const connectSrc = prod
+    ? "connect-src 'self' capacitor://localhost"
+    : "connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost";
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; ${connectSrc}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`
   );
   if (req.path.startsWith('/api/') || req.path.startsWith('/v1/') || req.path.startsWith('/v2/')) {
     res.setHeader('Cache-Control', 'no-store');
@@ -784,7 +816,7 @@ app.post('/api/habits/cravings', (req, res) => {
   const body = (req.body || {}) as Partial<HabitCravingLog>;
   const now = new Date().toISOString();
   const saved = saveHabitCraving({
-    id: body.id || `crv_${Date.now()}`,
+    id: body.id || `crv_${crypto.randomUUID()}`,
     profileId: profile.id,
     category: (body.category || 'nicotine') as Exclude<HabitCategory, 'reasons'>,
     date: body.date || now.slice(0, 10),
@@ -889,7 +921,7 @@ app.post('/api/assistant/conversations', (req, res) => {
   const now = new Date().toISOString();
   res.status(201).json(
     createConversation({
-      id: `conv_${Date.now()}`,
+      id: `conv_${crypto.randomUUID()}`,
       profileId: profile.id,
       topic: topic || 'free_dialog',
       title: title?.trim() || 'Новый диалог',
@@ -921,9 +953,24 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
   }
 
   const convId = req.params.id;
+  const idemRaw = String(req.header('Idempotency-Key') || req.header('x-idempotency-key') || '').trim();
+  const idemRoute = `POST:/api/assistant/conversations/${convId}/messages`;
+  const reqHash = crypto.createHash('sha256').update(JSON.stringify({ text: text.trim(), topic, createActionPlan })).digest('hex');
+  if (idemRaw) {
+    const cached = db
+      .prepare('SELECT status_code, response_enc FROM idempotency_keys WHERE profile_id = ? AND route = ? AND key = ?')
+      .get(profile.id, idemRoute, idemRaw) as { status_code: number; response_enc: string } | undefined;
+    if (cached) {
+      const plain = decryptSensitive(cached.response_enc);
+      if (plain) {
+        res.status(cached.status_code).json(JSON.parse(plain));
+        return;
+      }
+    }
+  }
   const history = listMessages(profile.id, convId);
   const userMsg = appendMessage(profile.id, {
-    id: `msg_${Date.now()}_u`,
+    id: `msg_${crypto.randomUUID()}_u`,
     conversationId: convId,
     role: 'user',
     content: text.trim(),
@@ -944,7 +991,7 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
     }
 
     const assistantMsg = appendMessage(profile.id, {
-      id: `msg_${Date.now()}_a`,
+      id: `msg_${crypto.randomUUID()}_a`,
       conversationId: convId,
       role: aiOut.crisisTriggered ? 'system_crisis' : 'assistant',
       content: aiOut.replyText,
@@ -955,7 +1002,15 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
       createdAt: new Date().toISOString(),
     });
 
-    res.json({ userMsg, assistantMsg });
+    const payload = { userMsg, assistantMsg };
+    if (idemRaw) {
+      const nowIso = new Date().toISOString();
+      const expIso = new Date(Date.now() + 24 * 3600_000).toISOString();
+      db.prepare(
+        'INSERT OR IGNORE INTO idempotency_keys (key, profile_id, route, request_hash, status_code, response_enc, created_at, expires_at) VALUES (?, ?, ?, ?, 200, ?, ?, ?)'
+      ).run(idemRaw, profile.id, idemRoute, reqHash, encryptSensitive(JSON.stringify(payload)) || '', nowIso, expIso);
+    }
+    res.json(payload);
   } catch (err) {
     sendError(res, err, 'Ошибка при обращении к персональному помощнику.');
   }
@@ -974,8 +1029,23 @@ app.post('/api/goals', (req, res) => {
     return;
   }
   const now = new Date().toISOString();
+  const idemRaw = String(req.header('Idempotency-Key') || req.header('x-idempotency-key') || '').trim();
+  const goalRoute = 'POST:/api/goals';
+  const reqHash = crypto.createHash('sha256').update(JSON.stringify({ title: body.title.trim(), description: body.description?.trim() || '' })).digest('hex');
+  if (idemRaw) {
+    const cached = db
+      .prepare('SELECT status_code, response_enc FROM idempotency_keys WHERE profile_id = ? AND route = ? AND key = ?')
+      .get(profile.id, goalRoute, idemRaw) as { status_code: number; response_enc: string } | undefined;
+    if (cached) {
+      const plain = decryptSensitive(cached.response_enc);
+      if (plain) {
+        res.status(cached.status_code).json(JSON.parse(plain));
+        return;
+      }
+    }
+  }
   const savedGoal = upsertGoal({
-    id: body.id || `goal_${Date.now()}`,
+    id: body.id || `goal_${crypto.randomUUID()}`,
     profileId: profile.id,
     category: body.category || 'Личная цель',
     title: body.title.trim(),
@@ -989,7 +1059,14 @@ app.post('/api/goals', (req, res) => {
   if (crisisTriggered && profile.mode === 'care') {
     addClinicalAlert(profile.id, 'CARE MODE · Цели', 'Сигнал безопасности в описании цели.');
   }
-  res.json(crisisTriggered ? { ...savedGoal, crisisTriggered: true } : savedGoal);
+  const out = crisisTriggered ? { ...savedGoal, crisisTriggered: true } : savedGoal;
+  if (idemRaw) {
+    const expIso = new Date(Date.now() + 24 * 3600_000).toISOString();
+    db.prepare(
+      'INSERT OR IGNORE INTO idempotency_keys (key, profile_id, route, request_hash, status_code, response_enc, created_at, expires_at) VALUES (?, ?, ?, ?, 200, ?, ?, ?)'
+    ).run(idemRaw, profile.id, goalRoute, reqHash, encryptSensitive(JSON.stringify(out)) || '', now, expIso);
+  }
+  res.json(out);
 });
 
 app.post('/api/goals/:id/decompose', async (req, res) => {
@@ -1089,7 +1166,7 @@ app.post('/api/checkins', (req, res) => {
   const body = (req.body || {}) as Partial<StateCheckin>;
   const now = new Date().toISOString();
   const draft: StateCheckin = {
-    id: body.id || `chk_${Date.now()}`,
+    id: body.id || `chk_${crypto.randomUUID()}`,
     profileId: profile.id,
     cadence: body.cadence || 'daily',
     date: body.date || now.slice(0, 10),
@@ -1269,7 +1346,7 @@ app.post('/api/care/help-requests', (req, res) => {
       return;
     }
     const saved = addCareHelpRequest({
-      id: `care_req_${Date.now()}`,
+      id: `care_req_${crypto.randomUUID()}`,
       profileId: profile.id,
       summary: summary.trim(),
       excludePeopleNote: excludePeopleNote?.trim() || '',
@@ -1398,8 +1475,25 @@ app.all(['/api/*', '/v1/*', '/v2/*'], (req, res) => {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../dist');
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  // PERF-01: long-term immutable caching for Vite-hashed assets; index.html always revalidates
+  app.use(
+    '/assets',
+    express.static(path.join(distDir, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
   app.get('*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }

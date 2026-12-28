@@ -1046,7 +1046,7 @@
 
 @media (max-width: 1080px) {
   .obs-shell-hero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto auto;
     padding: 1.25rem 1rem 1.5rem;
   }
@@ -1075,7 +1075,7 @@
 
 @media (max-width: 640px) {
   .obs-rail {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .obs-command-dock {
     flex-direction: column;
@@ -1083,6 +1083,25 @@
   }
   .obs-mode-pills {
     justify-content: center;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .obs-widget {
+    padding: 0.9rem !important;
+  }
+  .obs-orb-pill {
+    font-size: 0.75rem !important;
+    padding: 0.48rem 0.78rem !important;
+    min-height: 40px !important;
+  }
+  .obs-widget-head,
+  .obs-footer-meta,
+  .obs-mono-label,
+  .obs-eyebrow,
+  .card-kicker,
+  .field-label,
+  .answer-review-meta {
+    font-size: 0.75rem !important;
   }
 }
 
@@ -3489,7 +3508,7 @@ body {
   }
 
   /* Keep workspace "ВИД" clear of floating chips; WelcomeSiteView hero keeps top-right */
-  .obs-landing .obs-hud-toggle {
+  .obs-landing > .obs-shell-hero .obs-hud-toggle {
     top: auto !important;
     bottom: 5.5rem !important;
     right: 0.75rem !important;
