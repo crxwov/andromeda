@@ -25,6 +25,8 @@ interface RelationshipsViewProps {
   consentGranted: boolean;
   onRequestConsent: () => void;
   onCrisisDetected: (source: string) => void;
+  guideHintDismissed?: boolean;
+  onDismissGuideHint?: () => void;
 }
 
 const PERSPECTIVE_TOPICS: Array<{ id: PerspectivesTopic; label: string }> = [
@@ -52,6 +54,8 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   consentGranted,
   onRequestConsent,
   onCrisisDetected,
+  guideHintDismissed,
+  onDismissGuideHint,
 }) => {
   const [workspaces, setWorkspaces] = useState<RelationshipWorkspace[]>([]);
   const [activeRelId, setActiveRelId] = useState('');
@@ -146,13 +150,14 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
   }
 
   const [duoV1Linked, setDuoV1Linked] = useState(false);
-  const [showDuoIntro, setShowDuoIntro] = useState<boolean>(() => {
+  const [localDuoIntroDismissed, setLocalDuoIntroDismissed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('dp:intro-seen:duo:v1') !== '1';
+      return localStorage.getItem('dp:intro-seen:duo:v1') === '1';
     } catch {
-      return true;
+      return false;
     }
   });
+  const showDuoIntro = onDismissGuideHint ? !guideHintDismissed : !localDuoIntroDismissed;
   const activeWs = workspaces[0];
   const isLinked = duoV1Linked;
 
@@ -177,8 +182,12 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
             className="btn-secondary"
             style={{ minHeight: 44 }}
             onClick={() => {
-              try { localStorage.setItem('dp:intro-seen:duo:v1', '1'); } catch {}
-              setShowDuoIntro(false);
+              if (onDismissGuideHint) {
+                onDismissGuideHint();
+              } else {
+                try { localStorage.setItem('dp:intro-seen:duo:v1', '1'); } catch {}
+                setLocalDuoIntroDismissed(true);
+              }
             }}
           >
             Понятно

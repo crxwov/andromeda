@@ -48,20 +48,36 @@ test('ANDROMEDA GUIDE: lifecycle states, adaptive milestones, hint dismissal & p
   assert.equal(adaptive.milestonesCompleted.customize_space, true);
   assert.equal(g.syncAdaptiveMilestones(adaptive, { spheresCount: 1, entriesCount: 2, conversationsCount: 1, visitedTabs: ['calendar'] }), adaptive);
 
-  // Hint dismissal & idempotency
+  // Hint dismissal & global hintsEnabled toggle
+  assert.equal(s0.hintsEnabled, true);
   const h1 = g.dismissGuideHint(s0, 'ai_intro');
   assert.equal(h1.hintsDismissed.ai_intro, true);
   assert.equal(g.dismissGuideHint(h1, 'ai_intro'), h1);
+
+  const disabled = g.setGuideHintsEnabled(h1, false);
+  assert.equal(disabled.hintsEnabled, false);
+  assert.equal(g.setGuideHintsEnabled(disabled, false), disabled);
+  const reenabled = g.setGuideHintsEnabled(disabled, true);
+  assert.equal(reenabled.hintsEnabled, true);
+
+  // Per-account/profile life rings storage key isolation (prevents cross-user milestone bleed)
+  assert.equal(g.resolveLifeRingsStorageKey('personal-default', null), 'dp:life-rings:v1:personal-default');
+  assert.equal(g.resolveLifeRingsStorageKey('local', null), 'dp:life-rings:v1');
+  const kAlice = g.resolveLifeRingsStorageKey('prof-1', 'acct_alice');
+  const kBob = g.resolveLifeRingsStorageKey('prof-1', 'acct_bob');
+  assert.notEqual(kAlice, kBob);
+  assert.notEqual(kAlice, 'dp:life-rings:v1');
 
   // Ensure state schema contains zero personal-text keys
   const serialized = JSON.stringify(adaptive);
   assert.ok(!/diary|noteText|message|password|secret/i.test(serialized));
 });
 
-test('ANDROMEDA GUIDE: help catalog covers all 9 required sections and search works', async () => {
+test('ANDROMEDA GUIDE: help catalog covers all 9 required sections, 10 hints and search works', async () => {
   const g = await import(guideUrl);
   assert.equal(g.HELP_TOPICS.length, 9);
   assert.equal(g.GUIDE_MILESTONES.length, 6);
+  assert.equal(Object.keys(g.GUIDE_HINTS).length, 10);
 
   const aiMatches = g.searchHelpTopics('AI');
   assert.ok(aiMatches.some((t) => t.id === 'ai'));

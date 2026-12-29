@@ -34,6 +34,7 @@ export interface GuideState {
   version: 1;
   status: GuideStatus;
   tourStep: number;
+  hintsEnabled: boolean;
   hintsDismissed: Partial<Record<GuideHintId, boolean>>;
   milestonesCompleted: Partial<Record<GuideMilestoneId, boolean>>;
   featuresVisited: Partial<Record<GuideTargetTab, boolean>>;
@@ -309,6 +310,7 @@ export function createDefaultGuideState(): GuideState {
     version: 1,
     status: 'NOT_STARTED',
     tourStep: 0,
+    hintsEnabled: true,
     hintsDismissed: {},
     milestonesCompleted: {},
     featuresVisited: {},
@@ -327,6 +329,7 @@ export function loadGuideState(userKey: string | null | undefined): GuideState {
       version: 1,
       status: validStatus.includes(parsed.status as GuideStatus) ? (parsed.status as GuideStatus) : 'NOT_STARTED',
       tourStep: typeof parsed.tourStep === 'number' && parsed.tourStep >= 0 ? Math.floor(parsed.tourStep) : 0,
+      hintsEnabled: parsed.hintsEnabled !== false,
       hintsDismissed: parsed.hintsDismissed && typeof parsed.hintsDismissed === 'object' ? { ...parsed.hintsDismissed } : {},
       milestonesCompleted:
         parsed.milestonesCompleted && typeof parsed.milestonesCompleted === 'object' ? { ...parsed.milestonesCompleted } : {},
@@ -410,6 +413,15 @@ export function markGuideFeatureVisited(prev: GuideState, tab: GuideTargetTab): 
   });
 }
 
+export function setGuideHintsEnabled(prev: GuideState, enabled: boolean): GuideState {
+  if (prev.hintsEnabled === enabled) return prev;
+  return {
+    ...prev,
+    hintsEnabled: enabled,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export function setGuideTourStatus(prev: GuideState, status: GuideStatus, step?: number): GuideState {
   return {
     ...prev,
@@ -417,6 +429,19 @@ export function setGuideTourStatus(prev: GuideState, status: GuideStatus, step?:
     tourStep: step !== undefined ? Math.max(0, Math.floor(step)) : prev.tourStep,
     updatedAt: new Date().toISOString(),
   };
+}
+
+export function resolveLifeRingsStorageKey(
+  profileId?: string | null,
+  accountId?: string | null
+): string {
+  const cleanAccount = (accountId || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 80);
+  const cleanProfile = (profileId || '').trim().replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 80);
+  if (!cleanAccount && (!cleanProfile || cleanProfile === 'local')) {
+    return 'dp:life-rings:v1';
+  }
+  const scope = cleanAccount ? `${cleanAccount}:${cleanProfile || 'default'}` : cleanProfile;
+  return `dp:life-rings:v1:${scope}`;
 }
 
 export function searchHelpTopics(query: string): HelpTopic[] {
@@ -428,10 +453,10 @@ export function searchHelpTopics(query: string): HelpTopic[] {
   });
 }
 
-export function countLocalLifeRings(): { spheres: number; entries: number } {
+export function countLocalLifeRings(storageKey = 'dp:life-rings:v1'): { spheres: number; entries: number } {
   if (typeof window === 'undefined') return { spheres: 0, entries: 0 };
   try {
-    const raw = window.localStorage.getItem('dp:life-rings:v1');
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return { spheres: 0, entries: 0 };
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return { spheres: 0, entries: 0 };

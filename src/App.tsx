@@ -45,11 +45,14 @@ import { WelcomeExperience } from './components/guide/WelcomeExperience';
 import { GuidedTour } from './components/guide/GuidedTour';
 import { HelpCenter } from './components/guide/HelpCenter';
 import {
+  buildGuideStorageKey,
   countLocalLifeRings,
   dismissGuideHint,
   loadGuideState,
   markGuideFeatureVisited,
+  resolveLifeRingsStorageKey,
   saveGuideState,
+  setGuideHintsEnabled,
   setGuideTourStatus,
   syncAdaptiveMilestones,
   type GuideHintId,
@@ -209,7 +212,24 @@ export const App: React.FC = () => {
   const [guideTourOpen, setGuideTourOpen] = useState(false);
   const [guideActivityTick, setGuideActivityTick] = useState(0);
   const guideUserKey = authStatus?.accountId || activeProfileId || 'local';
-  const [guideState, setGuideState] = useState<GuideState>(() => loadGuideState('local'));
+  const ringsStorageKey = resolveLifeRingsStorageKey(activeProfileId, authStatus?.accountId);
+  const [guideSlice, setGuideSlice] = useState<{ key: string; state: GuideState }>(() => ({
+    key: 'local',
+    state: loadGuideState('local'),
+  }));
+  const guideState = guideSlice.key === guideUserKey ? guideSlice.state : loadGuideState(guideUserKey);
+  const guideHintsEnabled = guideState.hintsEnabled !== false;
+  const updateGuideState = useCallback(
+    (updater: (prev: GuideState) => GuideState) => {
+      setGuideSlice((curr) => {
+        const base = curr.key === guideUserKey ? curr.state : loadGuideState(guideUserKey);
+        const next = updater(base);
+        if (next === base && curr.key === guideUserKey) return curr;
+        return { key: guideUserKey, state: next };
+      });
+    },
+    [guideUserKey]
+  );
   const [preHelpTab, setPreHelpTab] = useState<WorkspaceTab>('dashboard');
   const [authHelpOpen, setAuthHelpOpen] = useState(false);
   const [stages, setStages] = useState<Record<AnalysisStageId, StageStateMap>>(createInitialStages);
@@ -614,6 +634,8 @@ export const App: React.FC = () => {
   };
 
   const handleLockSession = async () => {
+    setGuideTourOpen(false);
+    setGuideHelpOpen(false);
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setApiAuthToken(null);
     try {
@@ -624,6 +646,8 @@ export const App: React.FC = () => {
   };
 
   const handleSignOutToWelcome = () => {
+    setGuideTourOpen(false);
+    setGuideHelpOpen(false);
     try {
       localStorage.removeItem('dp:entered:v1');
     } catch {}
@@ -642,44 +666,73 @@ export const App: React.FC = () => {
     setEntryStage('onboarding');
   };
 
-  // Load per-user guide state cleanly whenever account/profile changes
+  // Load per-user guide state cleanly whenever account/profile changes (no cross-user overwrite race)
   useEffect(() => {
-    setGuideState(loadGuideState(guideUserKey));
+    setGuideSlice((curr) => (curr.key === guideUserKey ? curr : { key: guideUserKey, state: loadGuideState(guideUserKey) }));
   }, [guideUserKey]);
 
-  // Persist per-user guide state (never stores personal diary text)
+  // Persist per-user guide state ONLY when loaded slice matches current guideUserKey
   useEffect(() => {
-    saveGuideState(guideUserKey, guideState);
-  }, [guideUserKey, guideState]);
+    if (guideSlice.key !== guideUserKey) return;
+    saveGuideState(guideUserKey, guideSlice.state);
+  }, [guideUserKey, guideSlice]);
 
-  // Listen to real sphere/entry creations inside LifeRingsOverlay
+  // Keep guide state synchronized across browser tabs for the same account
   useEffect(() => {
-    const onAct = () => setGuideActivityTick((n) => n + 1);
+    const targetStorageKey = buildGuideStorageKey(guideUserKey);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === targetStorageKey) {
+        setGuideSlice({ key: guideUserKey, state: loadGuideState(guideUserKey) });
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [guideUserKey]);
+
+  // Close guide overlays if user is locked out or leaves the workspace
+  useEffect(() => {
+    if (entryStage !== 'workspace') {
+      setGuideTourOpen(false);
+      setGuideHelpOpen(false);
+    }
+  }, [entryStage]);
+
+  // Listen to real sphere/entry creations inside LifeRingsOverlay (scoped to current user's storage key)
+  useEffect(() => {
+    const onAct = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ storageKey?: string }>).detail;
+      if (detail?.storageKey && detail.storageKey !== ringsStorageKey) return;
+      setGuideActivityTick((n) => n + 1);
+    };
     window.addEventListener('dp:guide-activity', onAct);
     return () => window.removeEventListener('dp:guide-activity', onAct);
-  }, []);
+  }, [ringsStorageKey]);
 
-  // Adaptive milestone sync from real user actions & visited modules
+  // Adaptive milestone sync from real user actions & visited modules (strictly scoped to active account/profile)
   useEffect(() => {
-    const { spheres, entries } = countLocalLifeRings();
+    if (entryStage !== 'workspace') return;
+    const { spheres, entries } = countLocalLifeRings(ringsStorageKey);
     const visitTab: GuideTargetTab[] = [];
     if (activeTab === 'universe' || activeTab === 'assistant' || activeTab === 'calendar' || activeTab === 'tracker' || activeTab === 'relationships' || activeTab === 'memory' || activeTab === 'care') {
       visitTab.push(activeTab);
     }
-    setGuideState((prev) => {
-      const next = syncAdaptiveMilestones(prev, {
+    updateGuideState((prev) =>
+      syncAdaptiveMilestones(prev, {
         spheresCount: spheres,
         entriesCount: entries + answers.length + checkins.length,
         conversationsCount: conversations.length,
         visitedTabs: visitTab,
-      });
-      return next;
-    });
-  }, [activeTab, answers.length, checkins.length, conversations.length, guideActivityTick]);
+      })
+    );
+  }, [activeTab, answers.length, checkins.length, conversations.length, entryStage, guideActivityTick, ringsStorageKey, updateGuideState]);
 
   const handleDismissGuideHint = useCallback((hintId: GuideHintId) => {
-    setGuideState((prev) => dismissGuideHint(prev, hintId));
-  }, []);
+    updateGuideState((prev) => dismissGuideHint(prev, hintId));
+  }, [updateGuideState]);
+
+  const handleToggleGuideHints = useCallback((enabled: boolean) => {
+    updateGuideState((prev) => setGuideHintsEnabled(prev, enabled));
+  }, [updateGuideState]);
 
   const handleOpenHelpTopic = useCallback((topicId?: string) => {
     setGuideHelpTopicId(topicId || null);
@@ -688,28 +741,36 @@ export const App: React.FC = () => {
 
   const handleStartGuidedTour = useCallback(() => {
     setGuideHelpOpen(false);
-    setGuideState((prev) => setGuideTourStatus(prev, 'IN_PROGRESS', 0));
+    updateGuideState((prev) => setGuideTourStatus(prev, 'IN_PROGRESS', 0));
+    try { localStorage.setItem('dp:entered:v1', '1'); } catch {}
     setEntryStage('workspace');
     switchTab('universe');
     setGuideTourOpen(true);
-  }, [switchTab]);
+  }, [switchTab, updateGuideState]);
+
+  const handleResumeGuidedTour = useCallback(() => {
+    setGuideHelpOpen(false);
+    try { localStorage.setItem('dp:entered:v1', '1'); } catch {}
+    setEntryStage('workspace');
+    setGuideTourOpen(true);
+  }, []);
 
   const handleSkipGuidedTour = useCallback(() => {
     setGuideTourOpen(false);
-    setGuideState((prev) => setGuideTourStatus(prev, 'SKIPPED'));
+    updateGuideState((prev) => setGuideTourStatus(prev, 'SKIPPED'));
     try { localStorage.setItem('dp:onboarded:v1', '1'); } catch {}
-  }, []);
+  }, [updateGuideState]);
 
   const handleCompleteGuidedTour = useCallback(() => {
     setGuideTourOpen(false);
-    setGuideState((prev) => setGuideTourStatus(prev, 'COMPLETED', 0));
+    updateGuideState((prev) => setGuideTourStatus(prev, 'COMPLETED', 0));
     try { localStorage.setItem('dp:onboarded:v1', '1'); localStorage.setItem('dp:entered:v1', '1'); } catch {}
-  }, []);
+  }, [updateGuideState]);
 
   const handleNavigateGuideTab = useCallback((tab: GuideTargetTab) => {
-    setGuideState((prev) => markGuideFeatureVisited(prev, tab));
+    updateGuideState((prev) => markGuideFeatureVisited(prev, tab));
     switchTab(tab);
-  }, [switchTab]);
+  }, [switchTab, updateGuideState]);
 
   const lockedOut = Boolean(authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode));
 
@@ -743,7 +804,9 @@ export const App: React.FC = () => {
             refreshProfiles();
             void loadAllProfileData(nextPid);
             try {
-              const userGuide = loadGuideState(st.accountId || activeProfileId || 'local');
+              const targetGuideKey = st.accountId || nextPid || 'local';
+              const userGuide = loadGuideState(targetGuideKey);
+              setGuideSlice({ key: targetGuideKey, state: userGuide });
               const isNewUser = st.accountId
                 ? userGuide.status === 'NOT_STARTED'
                 : userGuide.status === 'NOT_STARTED' && localStorage.getItem('dp:onboarded:v1') !== '1';
@@ -788,7 +851,7 @@ export const App: React.FC = () => {
       <WelcomeExperience
         onStartTour={handleStartGuidedTour}
         onSkipToWorkspace={() => {
-          setGuideState((prev) => setGuideTourStatus(prev, 'SKIPPED'));
+          updateGuideState((prev) => setGuideTourStatus(prev, 'SKIPPED'));
           try {
             localStorage.setItem('dp:onboarded:v1', '1');
             localStorage.setItem('dp:entered:v1', '1');
@@ -850,6 +913,20 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {guideState.status === 'IN_PROGRESS' && !guideTourOpen && activeTab !== 'crisis' && (
+        <div className="guide-resume-pill" role="status" aria-live="polite">
+          <span>Знакомство с ANDROMEDA приостановлено · шаг {Math.min(6, guideState.tourStep + 1)}/6</span>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="guide-btn-secondary" style={{ minHeight: 36, padding: '0.25rem 0.85rem', fontSize: '0.8rem' }} onClick={handleResumeGuidedTour}>
+              Продолжить знакомство
+            </button>
+            <button type="button" className="guide-link-btn" style={{ minHeight: 36 }} onClick={handleSkipGuidedTour}>
+              Пропустить
+            </button>
+          </div>
+        </div>
+      )}
+
       {activeTab === 'landing' && (
         <LandingView
           answeredCount={answers.length}
@@ -869,6 +946,8 @@ export const App: React.FC = () => {
           onOpenDuo={() => switchTab('relationships')}
           userName={userName}
           onOpenGuide={() => handleOpenHelpTopic()}
+          inspectorHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.inspector_intro)}
+          onDismissInspectorHint={() => handleDismissGuideHint('inspector_intro')}
         />
       )}
 
@@ -884,6 +963,7 @@ export const App: React.FC = () => {
           {activeTab === 'universe' && (
             <UniverseView
               profileId={activeProfile.id}
+              ringsStorageKey={ringsStorageKey}
               theme={theme}
               aiConfigured={health.configured}
               consentGranted={consent.granted}
@@ -891,6 +971,9 @@ export const App: React.FC = () => {
               onOpenAiSettings={() => setAiSettingsOpen(true)}
               onOpenInsightCenter={() => switchTab('insights')}
               initialFocusNodeId={universeFocusNodeId}
+              guideHintsEnabled={guideHintsEnabled}
+              guideHintsDismissed={guideState.hintsDismissed}
+              onDismissGuideHint={handleDismissGuideHint}
             />
           )}
 
@@ -977,6 +1060,8 @@ export const App: React.FC = () => {
               consentGranted={consent.granted}
               onRequestConsent={() => requestConsentWithCallback()}
               onCrisisDetected={handleCrisis}
+              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.duo_intro)}
+              onDismissGuideHint={() => handleDismissGuideHint('duo_intro')}
             />
           )}
 
@@ -1059,7 +1144,7 @@ export const App: React.FC = () => {
               onCrisisDetected={handleCrisis}
               initialPrompt={assistantSeedPrompt}
               onConsumeInitialPrompt={() => setAssistantSeedPrompt(null)}
-              guideHintDismissed={Boolean(guideState.hintsDismissed.ai_intro)}
+              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.ai_intro)}
               onDismissGuideHint={handleDismissGuideHint}
               onOpenHelpTopic={(id) => handleOpenHelpTopic(id)}
             />
@@ -1082,7 +1167,7 @@ export const App: React.FC = () => {
               consentGranted={consent.granted}
               onEventsChanged={() => void apiRequest<CalendarEventItem[]>('/api/calendar').then(setCalendarEvents)}
               onRequestConsent={() => requestConsentWithCallback()}
-              guideHintDismissed={Boolean(guideState.hintsDismissed.calendar_intro)}
+              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.calendar_intro)}
               onDismissGuideHint={handleDismissGuideHint}
             />
           )}
@@ -1101,7 +1186,7 @@ export const App: React.FC = () => {
               onCadenceChanged={(c) => void handleUpdateCadence(c)}
               onCrisisDetected={handleCrisis}
               onRequestConsent={() => requestConsentWithCallback()}
-              guideHintDismissed={Boolean(guideState.hintsDismissed.tracker_intro)}
+              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.tracker_intro)}
               onDismissGuideHint={handleDismissGuideHint}
             />
           )}
@@ -1115,6 +1200,7 @@ export const App: React.FC = () => {
               habitCravings={habitCravings}
               reports={reports}
               reviews={reviews}
+              onOpenTracker={() => switchTab('tracker')}
             />
           )}
 
@@ -1131,6 +1217,8 @@ export const App: React.FC = () => {
               profile={activeProfile}
               onProfileUpdated={refreshProfiles}
               onCrisisTriggered={handleCrisis}
+              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.care_intro)}
+              onDismissGuideHint={() => handleDismissGuideHint('care_intro')}
             />
           )}
 
@@ -1154,6 +1242,7 @@ export const App: React.FC = () => {
               onNavigateGuideTab={handleNavigateGuideTab}
               onOpenHelpCenter={() => handleOpenHelpTopic()}
               onReplayTour={handleStartGuidedTour}
+              onToggleHintsEnabled={handleToggleGuideHints}
             />
           )}
         </Suspense>
@@ -1164,7 +1253,7 @@ export const App: React.FC = () => {
         open={guideTourOpen}
         stepIndex={guideState.tourStep}
         guideState={guideState}
-        onChangeStep={(idx) => setGuideState((prev) => setGuideTourStatus(prev, 'IN_PROGRESS', idx))}
+        onChangeStep={(idx) => updateGuideState((prev) => setGuideTourStatus(prev, 'IN_PROGRESS', idx))}
         onNavigateTab={handleNavigateGuideTab}
         onSkip={handleSkipGuidedTour}
         onComplete={handleCompleteGuidedTour}
@@ -1178,6 +1267,7 @@ export const App: React.FC = () => {
         onNavigateTab={handleNavigateGuideTab}
         onStartTour={handleStartGuidedTour}
         onOpenCrisisHelp={handleOpenHelp}
+        onToggleHintsEnabled={handleToggleGuideHints}
       />
 
       {activeTab === 'crisis' && (

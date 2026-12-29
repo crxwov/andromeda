@@ -4,6 +4,8 @@ import { LifeRings3D } from '../webgl/LifeRings3D';
 import { apiRequest } from '../utils/api';
 import { getHudStrings } from '../utils/i18n';
 import { MONO_CHIP_PALETTE, normalizeLifeRingsList, normalizeRingColor } from '../utils/lifeRingsMono';
+import { ContextualHint } from './guide/ContextualHint';
+import type { GuideHintId } from '../utils/andromedaGuide';
 
 export type LifeRingBucketKey = 'good' | 'hard' | 'problems' | 'improve';
 
@@ -31,7 +33,7 @@ function formatBucketsAsNotes(buckets: Record<LifeRingBucketKey, LifeRingNote[]>
     .join('\n\n');
 }
 
-const STORAGE_KEY = 'dp:life-rings:v1';
+const DEFAULT_STORAGE_KEY = 'dp:life-rings:v1';
 
 const PRESET_SPHERES: Array<{ name: string; color: string }> = [
   { name: 'Отношения', color: MONO_CHIP_PALETTE[0] },
@@ -53,9 +55,9 @@ function createEmptyBuckets(): Record<LifeRingBucketKey, LifeRingNote[]> {
   return { good: [], hard: [], problems: [], improve: [] };
 }
 
-function loadLifeRings(): LifeRingItem[] {
+function loadLifeRings(storageKey: string): LifeRingItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return normalizeLifeRingsList<LifeRingItem>(parsed);
@@ -64,9 +66,9 @@ function loadLifeRings(): LifeRingItem[] {
   }
 }
 
-function saveLifeRings(rings: LifeRingItem[]): void {
+function saveLifeRings(storageKey: string, rings: LifeRingItem[]): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(rings));
+    localStorage.setItem(storageKey, JSON.stringify(rings));
   } catch {
     // Ignore storage quota issues
   }
@@ -74,20 +76,39 @@ function saveLifeRings(rings: LifeRingItem[]): void {
 
 interface LifeRingsOverlayProps {
   initialized: boolean;
+  storageKey?: string;
   onInitialize: () => void;
   onRingAdded?: () => void;
+  guideHintsEnabled?: boolean;
+  guideHintsDismissed?: Partial<Record<GuideHintId, boolean>>;
+  onDismissGuideHint?: (id: GuideHintId) => void;
 }
 
 export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
   initialized,
+  storageKey = DEFAULT_STORAGE_KEY,
   onInitialize,
   onRingAdded,
+  guideHintsEnabled = true,
+  guideHintsDismissed,
+  onDismissGuideHint,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const labelLayerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<LifeRings3D | null>(null);
 
-  const [rings, setRings] = useState<LifeRingItem[]>(() => loadLifeRings());
+  const [ringsSlice, setRingsSlice] = useState<{ key: string; items: LifeRingItem[] }>(() => ({
+    key: storageKey,
+    items: loadLifeRings(storageKey),
+  }));
+  const rings = ringsSlice.key === storageKey ? ringsSlice.items : loadLifeRings(storageKey);
+  const setRings = (updater: React.SetStateAction<LifeRingItem[]>) => {
+    setRingsSlice((curr) => {
+      const base = curr.key === storageKey ? curr.items : loadLifeRings(storageKey);
+      const next = typeof updater === 'function' ? (updater as (p: LifeRingItem[]) => LifeRingItem[])(base) : updater;
+      return { key: storageKey, items: next };
+    });
+  };
   const [showAdd, setShowAdd] = useState(false);
   const [customName, setCustomName] = useState('');
   const [activeRingId, setActiveRingId] = useState<string | null>(null);
@@ -109,8 +130,15 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
   }, []);
 
   useEffect(() => {
-    saveLifeRings(rings);
-  }, [rings]);
+    setRingsSlice((curr) => (curr.key === storageKey ? curr : { key: storageKey, items: loadLifeRings(storageKey) }));
+    setActiveRingId(null);
+    setShowAdd(false);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (ringsSlice.key !== storageKey) return;
+    saveLifeRings(storageKey, ringsSlice.items);
+  }, [storageKey, ringsSlice]);
 
   useEffect(() => {
     if (!mountRef.current || !labelLayerRef.current) return;
@@ -166,7 +194,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     setShowAdd(false);
     setActiveRingId(nextRing.id);
     onRingAdded?.();
-    try { window.dispatchEvent(new CustomEvent('dp:guide-activity', { detail: { kind: 'sphere' } })); } catch {}
+    try { window.dispatchEvent(new CustomEvent('dp:guide-activity', { detail: { kind: 'sphere', storageKey } })); } catch {}
 
     void apiRequest<{ id: string }>('/api/universe/nodes', {
       method: 'POST',
@@ -232,7 +260,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       })
     );
     setDrafts((prev) => ({ ...prev, [draftKey]: '' }));
-    try { window.dispatchEvent(new CustomEvent('dp:guide-activity', { detail: { kind: 'entry' } })); } catch {}
+    try { window.dispatchEvent(new CustomEvent('dp:guide-activity', { detail: { kind: 'entry', storageKey } })); } catch {}
   };
 
   const removeNote = (ringId: string, bucket: LifeRingBucketKey, noteId: string) => {
@@ -297,6 +325,21 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
         >
           Сохранено локально
         </span>
+      )}
+
+      {/* Subtle contextual hint once initialized but no spheres yet */}
+      {initialized && rings.length === 0 && !showAdd && guideHintsEnabled && onDismissGuideHint && !guideHintsDismissed?.empty_universe && (
+        <div style={{ position: 'absolute', top: '0.85rem', left: '50%', transform: 'translateX(-50%)', width: 'min(calc(100% - 1.5rem), 430px)', zIndex: 14 }}>
+          <ContextualHint
+            hintId="empty_universe"
+            dismissed={false}
+            onDismiss={onDismissGuideHint}
+            onAction={() => {
+              setShowAdd(true);
+              setActiveRingId(null);
+            }}
+          />
+        </div>
       )}
 
       {/* Initial seed button before first ring */}
@@ -382,6 +425,15 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
                 ×
               </button>
             </div>
+            {guideHintsEnabled && onDismissGuideHint && !guideHintsDismissed?.create_sphere && (
+              <div style={{ marginBottom: '0.6rem' }}>
+                <ContextualHint
+                  hintId="create_sphere"
+                  dismissed={false}
+                  onDismiss={onDismissGuideHint}
+                />
+              </div>
+            )}
             <div className="life-rings-presets">
               {PRESET_SPHERES.map((preset) => {
                 const exists = rings.some((r) => r.name.toLowerCase() === preset.name.toLowerCase());
@@ -452,6 +504,29 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
               </div>
             </div>
 
+            {guideHintsEnabled && onDismissGuideHint && (() => {
+              const totalNotes =
+                (activeRing.buckets.good?.length || 0) +
+                (activeRing.buckets.hard?.length || 0) +
+                (activeRing.buckets.problems?.length || 0) +
+                (activeRing.buckets.improve?.length || 0);
+              if (totalNotes > 0) return null;
+              if (!guideHintsDismissed?.open_sphere) {
+                return (
+                  <div style={{ marginBottom: '0.65rem' }}>
+                    <ContextualHint hintId="open_sphere" dismissed={false} onDismiss={onDismissGuideHint} />
+                  </div>
+                );
+              }
+              if (!guideHintsDismissed?.create_entry) {
+                return (
+                  <div style={{ marginBottom: '0.65rem' }}>
+                    <ContextualHint hintId="create_entry" dismissed={false} onDismiss={onDismissGuideHint} />
+                  </div>
+                );
+              }
+              return null;
+            })()}
             <div className="life-rings-buckets">
               {BUCKET_META.map((b) => {
                 const items = activeRing.buckets[b.key] || [];

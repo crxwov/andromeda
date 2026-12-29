@@ -27,6 +27,7 @@ import { triggerHudResetView, updateHudConfig } from '../webgl/hudStore';
 import type { HudThemeId } from '../webgl/types';
 import type { ProgressiveLoadStatus } from './Universe3DCanvas';
 import { buildAstrocortexIndex, extractLocalNeighborhood } from '../utils/astrocortexEngine';
+import type { GuideHintId } from '../utils/andromedaGuide';
 
 const Universe3DCanvas = React.lazy(() =>
   import('./Universe3DCanvas').then((m) => ({ default: m.Universe3DCanvas }))
@@ -42,6 +43,7 @@ interface UndoAction {
 
 interface UniverseViewProps {
   profileId: string;
+  ringsStorageKey?: string;
   theme: ResolvedTheme;
   aiConfigured: boolean;
   consentGranted: boolean;
@@ -49,6 +51,9 @@ interface UniverseViewProps {
   onOpenAiSettings: () => void;
   onOpenInsightCenter: () => void;
   initialFocusNodeId?: string | null;
+  guideHintsEnabled?: boolean;
+  guideHintsDismissed?: Partial<Record<GuideHintId, boolean>>;
+  onDismissGuideHint?: (id: GuideHintId) => void;
 }
 
 const DEFAULT_PREFS: UniversePreferences = {
@@ -77,6 +82,7 @@ const NODE_KIND_LABELS: Record<UniverseNodeKind, string> = {
 
 export const UniverseView: React.FC<UniverseViewProps> = ({
   profileId,
+  ringsStorageKey,
   theme,
   aiConfigured,
   consentGranted,
@@ -84,6 +90,9 @@ export const UniverseView: React.FC<UniverseViewProps> = ({
   onOpenAiSettings,
   onOpenInsightCenter: _onOpenInsightCenter,
   initialFocusNodeId,
+  guideHintsEnabled,
+  guideHintsDismissed,
+  onDismissGuideHint,
 }) => {
   const [subMode, setSubMode] = useState<UniverseSubMode>('space');
   const [nodes, setNodes] = useState<UniverseNode[]>([]);
@@ -141,20 +150,30 @@ export const UniverseView: React.FC<UniverseViewProps> = ({
   const [glowLevel, setGlowLevel] = useState(0.65);
   const [aiDraftPrompt, setAiDraftPrompt] = useState('');
   const [heroFocusedCode, setHeroFocusedCode] = useState<string | null>(null);
-  const [seedStage, setSeedStage] = useState<number>(() => {
+  const seedStageKey = profileId && profileId !== 'personal-default' ? `dp:universe-seed-stage:${profileId}` : 'dp:universe-seed-stage';
+  const loadSeedStage = useCallback((key: string) => {
     try {
-      const saved = Number(localStorage.getItem('dp:universe-seed-stage'));
+      const saved = Number(localStorage.getItem(key));
       if (Number.isFinite(saved) && saved >= 0 && saved <= 6) return saved;
     } catch {}
-    return 0; // Start from ONE luminous star / tiny sprout / nucleus
-  });
-  const bumpSeedStage = useCallback((nextVal?: number) => {
-    setSeedStage((prev) => {
-      const next = nextVal !== undefined ? Math.max(0, Math.min(6, nextVal)) : Math.min(6, prev + 1);
-      try { localStorage.setItem('dp:universe-seed-stage', String(next)); } catch {}
-      return next;
-    });
+    return 0;
   }, []);
+  const [seedStageSlice, setSeedStageSlice] = useState<{ key: string; value: number }>(() => ({
+    key: seedStageKey,
+    value: loadSeedStage(seedStageKey),
+  }));
+  const seedStage = seedStageSlice.key === seedStageKey ? seedStageSlice.value : loadSeedStage(seedStageKey);
+  useEffect(() => {
+    setSeedStageSlice((curr) => (curr.key === seedStageKey ? curr : { key: seedStageKey, value: loadSeedStage(seedStageKey) }));
+  }, [seedStageKey, loadSeedStage]);
+  const bumpSeedStage = useCallback((nextVal?: number) => {
+    setSeedStageSlice((curr) => {
+      const prev = curr.key === seedStageKey ? curr.value : loadSeedStage(seedStageKey);
+      const next = nextVal !== undefined ? Math.max(0, Math.min(6, nextVal)) : Math.min(6, prev + 1);
+      try { localStorage.setItem(seedStageKey, String(next)); } catch {}
+      return { key: seedStageKey, value: next };
+    });
+  }, [seedStageKey, loadSeedStage]);
   const growthCapValue = useMemo(() => {
     // 0 -> single core star/sprout, 1..3 -> first 3 rings/branches, 4..5 -> mid bloom, 6 -> full universe
     const table = [0.1, 0.28, 0.44, 0.58, 0.74, 0.92, 1.5];
@@ -841,10 +860,14 @@ return () => window.removeEventListener('click', onOutside);
                   {!showCreateForm && (
                     <LifeRingsOverlay
                       initialized={seedStage > 0}
+                      storageKey={ringsStorageKey}
                       onInitialize={() => bumpSeedStage(1)}
                       onRingAdded={() => {
                         if (seedStage < 6) bumpSeedStage();
                       }}
+                      guideHintsEnabled={guideHintsEnabled}
+                      guideHintsDismissed={guideHintsDismissed}
+                      onDismissGuideHint={onDismissGuideHint}
                     />
                   )}
                 </div>

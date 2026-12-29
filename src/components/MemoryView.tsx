@@ -38,6 +38,7 @@ interface MemoryViewProps {
   onNavigateGuideTab?: (tab: GuideTargetTab) => void;
   onOpenHelpCenter?: () => void;
   onReplayTour?: () => void;
+  onToggleHintsEnabled?: (enabled: boolean) => void;
 }
 
 export const MemoryView: React.FC<MemoryViewProps> = ({
@@ -59,6 +60,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   onNavigateGuideTab,
   onOpenHelpCenter,
   onReplayTour,
+  onToggleHintsEnabled,
 }) => {
   const [newName, setNewName] = useState('');
   const [newMode, setNewMode] = useState<ProfileMode>('personal');
@@ -642,6 +644,17 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             {onReplayTour && (
               <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={onReplayTour}>
                 Повторить знакомство
+              </button>
+            )}
+            {onToggleHintsEnabled && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 44 }}
+                aria-pressed={guideState.hintsEnabled !== false}
+                onClick={() => onToggleHintsEnabled(guideState.hintsEnabled === false)}
+              >
+                {guideState.hintsEnabled !== false ? 'Подсказки: включены' : 'Подсказки: выключены'}
               </button>
             )}
           </div>

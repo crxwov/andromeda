@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   searchHelpTopics,
@@ -15,7 +15,11 @@ interface HelpCenterProps {
   onNavigateTab: (tab: GuideTargetTab) => void;
   onStartTour: () => void;
   onOpenCrisisHelp: () => void;
+  onToggleHintsEnabled?: (enabled: boolean) => void;
 }
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export const HelpCenter: React.FC<HelpCenterProps> = ({
   open,
@@ -25,9 +29,13 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
   onNavigateTab,
   onStartTour,
   onOpenCrisisHelp,
+  onToggleHintsEnabled,
 }) => {
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(initialTopicId || 'overview');
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (open && initialTopicId) {
@@ -36,15 +44,57 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
   }, [open, initialTopicId]);
 
   useEffect(() => {
+    if (open) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      const t = window.setTimeout(() => {
+        closeBtnRef.current?.focus();
+      }, 0);
+      return () => window.clearTimeout(t);
+    }
+    const prev = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+      window.setTimeout(() => prev.focus(), 0);
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusables = Array.from(
+        panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onClose]);
 
   const topics = useMemo(() => searchHelpTopics(query), [query]);
+  const hintsEnabled = guideState.hintsEnabled !== false;
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -56,13 +106,24 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
       aria-label="Центр помощи ANDROMEDA"
       onClick={onClose}
     >
-      <div className="guide-help-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        className="guide-help-panel"
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="guide-help-head">
           <div>
             <span className="guide-kicker">ANDROMEDA GUIDE</span>
             <h2 className="guide-help-title">Центр помощи</h2>
           </div>
-          <button type="button" className="guide-icon-close" onClick={onClose} aria-label="Закрыть центр помощи">
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="guide-icon-close"
+            onClick={onClose}
+            aria-label="Закрыть центр помощи"
+          >
             ×
           </button>
         </div>
@@ -75,6 +136,24 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Поиск по справке"
         />
+
+        {onToggleHintsEnabled && (
+          <div className="guide-pref-row">
+            <div className="guide-pref-text">
+              <span className="guide-pref-title">Контекстные подсказки</span>
+              <span className="guide-pref-desc">Короткие пояснения при первом входе в разделы</span>
+            </div>
+            <button
+              type="button"
+              className="guide-btn-secondary"
+              style={{ minHeight: 40, padding: '0.35rem 0.9rem', fontSize: '0.8rem', flexShrink: 0 }}
+              aria-pressed={hintsEnabled}
+              onClick={() => onToggleHintsEnabled(!hintsEnabled)}
+            >
+              {hintsEnabled ? 'Включены' : 'Выключены'}
+            </button>
+          </div>
+        )}
 
         {!query.trim() && (
           <GuideProgressMap
