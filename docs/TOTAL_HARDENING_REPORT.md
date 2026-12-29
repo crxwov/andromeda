@@ -14,17 +14,21 @@
 
 ## 2. Verification Matrix (Honest Classification)
 - **Verified automatically (local standalone runs):**
-  - `npm run build` (`vite build && tsc --noEmit`): **PASS** (exit `0`, `2.04s`).
-  - `npm test` standalone: **87 tests — 85 passed, 0 failed, 2 skipped** (exit `0`, `39.5s`). Both skips (`phase10_acceptance.test.mjs:36`, `v20_ecosystem.test.mjs:31`) are missing local gitignored SQLite backup fixtures.
-  - `git diff --check`: **0 issues**. Secret scan & `git ls-files` audit: **0 tracked `.env`/keys/SQLite/`artifacts/`**.
-  - `origin/main` (`89aec7b`) ancestry: **ancestor = true**.
-- **Verified in real headless Chromium (`verify_hardening.mjs`, `15/15 PASS`, `0` console/JS errors):**
-  - Exact `dp:guide:v1:acct_...` key persisted & saved to server (`rev=1`, `SKIPPED`).
-  - Fresh-device restore after wiping `localStorage` `dp:guide:*` keys (`status=SKIPPED`).
-  - Offline toggle in Help Center («Гид») → reconnect sync (`srvHintsEnabled=false`, `rev=2`).
-  - Logout + re-login persistence (`status=SKIPPED`, `hintsEnabled=false`).
-  - 10-width responsive sweep (`320, 360, 375, 390, 430, 768, 1024, 1280, 1440, 1920 px`): `overflow=false` and `clippedBtns=0` on every width. Remaining `sub12px` counts (`6` mobile / `3` desktop) reflect compact bottom-nav labels and mono kickers.
-  - Visual screenshot inspection performed at `320`, `390`, and `1440 px`.
-- **Verified statically:** Android manifest, `network_security_config.xml`, `data_extraction_rules.xml`, `proguard-rules.pro`, `AndromedaSecurePlugin.java` (`AndroidKeyStore`, `AES/GCM/NoPadding`, synchronous `.commit()`).
+  - `npm run build` (`vite build && tsc --noEmit`): **PASS** (exit `0`, `2.29s`).
+  - `npm test` standalone: **87 tests — 87 passed, 0 failed, 0 skipped** (exit `0`, `52.6s`). `phase10_acceptance.test.mjs` and `v20_ecosystem.test.mjs` now verify full `apply -> idempotent re-run -> rollback -> canary intact -> integrity_check` on synthetic baselines when gitignored real backups are absent (still preserving real-backup checks when present).
+  - `git diff --check`: **0 issues**. Full PR #6–#9 stack audit (`origin/main..6948df5`, `6948df5..991fef2`, `991fef2..9bcc6e9`, `9bcc6e9..HEAD`): **0 tracked `.env`/keys/SQLite/`artifacts/`**, **0 secrets**, **`merge-tree` conflicts = 0** vs `origin/main` (`89aec7b`).
+  - Workflows upgraded off Node 20: `actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`, `actions/setup-java@v5` (all verified `using: node24` in `action.yml`).
+- **Verified in real headless Chromium:**
+  - `verify_hardening.mjs` (**`15/15 PASS`**, `0` console/JS errors): exact `dp:guide:v1:acct_...` key persistence, fresh-device hydrate after wipe, offline toggle in Help Center («Гид») → reconnect sync (`srvHintsEnabled=false`, `rev=2`), logout + re-login persistence, 10-width responsive sweep (`320`–`1920 px`, `overflow=false`, `clippedBtns=0`), visual screenshots inspected at `320`, `390`, and `1440 px`. Remaining `sub12px` counts (`6` mobile / `3` desktop) reflect compact bottom-nav labels and mono kickers.
+  - `verify_ecosystem_e2e.mjs` (**`13/13 PASS`**, `0` console/JS/native-dialog errors): 2-tab Life Rings creation, hydration, offline divergence (`hasA=true hasB=true resurrectedOld=false`), 2-step `ConfirmDeleteButton`, Deep Agent L4 approve→execute→delete→empty state, Knowledge empty state, Memory 2.0 CRUD + `ConfirmDeleteButton`, Extensions empty state, Offline Sync draft→sync→`ConfirmDeleteButton`→empty state, Adaptive UI high contrast + `390px` `overflow=false`, Bridge 2.0 contract `active→approved→executed→revoked`, and real V1 DUO pairing (`pair-invites`→`accept`→`confirm`) with `DuoV2InitiativesPanel` delete + `Завершить связь DUO` 2-step arm/cancel (zero `window.confirm`).
+  - **UI gap noted honestly:** `EcosystemHubView` (`AgentPlatformPanel`) is currently reachable via `?tab=ecosystem`, with no header/menu link yet.
+- **Verified statically:** Android manifest (`allowBackup="false"`, `usesCleartextTraffic="false"`, `dataExtractionRules`), `network_security_config.xml`, `proguard-rules.pro`, `AndromedaSecurePlugin.java` (`AndroidKeyStore`, `AES/GCM/NoPadding`, synchronous `.commit()`).
 - **Not verified:** physical Android 16/17 hardware & emulator runtime (`ANDROID_HOME`/JDK absent on Windows host), iOS Safari physical device, external FCM push (`google-services.json` absent), signed Release APK/AAB (external keystore required).
 - **Blocked by external conditions:** production deployment & SSH preflight on `yayca.duckdns.org` (no SSH access; manual owner/friend guide in `docs/FOR_FRIEND.md`).
+
+## 3. PR Stack Audit (#6 → #7 → #8 → #9)
+- PR #6 (`feat/andromeda-guide` → `main`, `6948df5`): `24` files, `build-and-test` pass (`52531141397`).
+- PR #7 (`feat/android-v1` → `feat/andromeda-guide`, `991fef2`): `32` files, `build-android-debug-apk` pass (`52533174572`, duplicate push run `52533164274`).
+- PR #8 (`feature/total-ecosystem-overhaul` → `feat/android-v1`, `9bcc6e9`): `10` files, green run `52599750983` was `workflow_dispatch` (not attached as a PR check because `feat/android-v1` was only added to `pull_request.branches` in PR #9).
+- PR #9 (`feature/total-hardening` → `feature/total-ecosystem-overhaul`): single clean PR check with all Node 24 actions.
+- All 4 PRs are `MERGEABLE` / `CLEAN`; merge strictly in order **#6 → #7 → #8 → #9**.

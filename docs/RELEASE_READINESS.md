@@ -6,7 +6,7 @@
 3. **PR #8:** `feature/total-ecosystem-overhaul` (`9bcc6e9`) → `feat/android-v1` (`MERGEABLE`, CI pass `#52599750983`).
 4. **PR #9:** `feature/total-hardening` → `feature/total-ecosystem-overhaul` (includes `guide_state_v1` additive migration, atomic `BEGIN IMMEDIATE` guide sync, account/profile wipe cleanup, tombstone-aware Life Rings merge, mobile Universe toolbar wrap fix, random port test-flake fix, ecosystem/DUO `ConfirmDeleteButton` & error banners, `setup-java@v5`).
 
-All 6 historical backup branches plus `backup/pre-total-hardening` (`9bcc6e9`) are preserved. Local verification before PR #9: `npm run build` PASS, `npm test` **85 passed / 0 failed / 2 skipped**, Chromium E2E **15/15 PASS** (10 widths `320–1920 px`, `0` console/JS errors).
+All 6 historical backup branches plus `backup/pre-total-hardening` (`9bcc6e9`) are preserved. Local verification before PR #9: `npm run build` PASS, `npm test` **87 passed / 0 failed / 0 skipped**, Chromium E2E `verify_hardening.mjs` **15/15 PASS** (10 widths `320–1920 px`) + `verify_ecosystem_e2e.mjs` **13/13 PASS** (2-tab Life Rings, Agent/Memory/Offline/Adaptive UI, Bridge 2.0, real V1+V2 DUO; `0` console/JS/native-dialog errors). All workflow actions upgraded to Node 24 (`checkout@v7`, `setup-node@v7`, `upload-artifact@v7`, `setup-java@v5`).
 
 ## 2. Release Signing & Identifiers
 - `applicationId`: `app.deepprofile.support` (recommend choosing final permanent reverse-domain ID before Play Store upload).
