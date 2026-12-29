@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { HealthResponse } from '../shared/types';
 import { hasAuthAccount } from './auth';
-import { deleteServerSetting, getServerSetting, setServerSetting } from './db';
+import { db, deleteServerSetting, getServerSetting, setServerSetting } from './db';
 import { isProductionEnvironment, sanitizeSensitiveText } from './security/core';
 import { getTelegramToken } from './telegramBot';
 
@@ -33,24 +33,94 @@ const KEYS = {
   model: 'ai_model',
 };
 
+const DEFAULT_ALLOWED_AI_HOSTS = new Set([
+  'generativelanguage.googleapis.com',
+  'api.openai.com',
+  'api.anthropic.com',
+  'openrouter.ai',
+  'api.deepseek.com',
+  'api.groq.com',
+  'api.mistral.ai',
+]);
+
+export function validateAiBaseUrl(rawUrl: string): { ok: true; normalized: string; host: string } | { ok: false; message: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return { ok: true, normalized: '', host: '' };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, message: 'Некорректный формат AI baseUrl.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  const allowLoopback = process.env.DEEP_PROFILE_DEV_MODE === '1';
+
+  const envExtra = (process.env.AI_ALLOWED_BASE_URLS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .map((s) => {
+      try {
+        return new URL(s).hostname.toLowerCase();
+      } catch {
+        return s;
+      }
+    });
+  const allowedHosts = new Set([...DEFAULT_ALLOWED_AI_HOSTS, ...envExtra]);
+
+  if (parsed.protocol === 'http:') {
+    if (!isLoopback || !allowLoopback) {
+      return { ok: false, message: 'Разрешён только HTTPS для внешнего AI-провайдера (http доступен только в dev-режиме на localhost).' };
+    }
+  } else if (parsed.protocol !== 'https:') {
+    return { ok: false, message: 'Неподдерживаемый протокол AI baseUrl. Разрешён только HTTPS.' };
+  }
+
+  if (!allowedHosts.has(host) && !(isLoopback && allowLoopback)) {
+    return {
+      ok: false,
+      message: `Хост "${host}" не входит в список разрешённых AI-провайдеров (добавьте его в AI_ALLOWED_BASE_URLS при необходимости).`,
+    };
+  }
+  return { ok: true, normalized: trimmed, host };
+}
+
 export function saveServerAiSettings(input: {
   provider: 'gemini' | 'openai_compatible';
   apiKey?: string;
   baseUrl?: string;
   model?: string;
-}): void {
+}): { keyReset: boolean; baseUrlChanged: boolean; previousHost: string | null; nextHost: string | null } {
+  const prevBaseUrl = (getServerSetting(KEYS.baseUrl) || '').trim();
+  const nextBaseUrl = input.baseUrl !== undefined ? input.baseUrl.trim() : prevBaseUrl;
+  const baseUrlChanged = input.baseUrl !== undefined && nextBaseUrl !== prevBaseUrl;
+  const getHost = (u: string) => {
+    try {
+      return u ? new URL(u).hostname.toLowerCase() : null;
+    } catch {
+      return null;
+    }
+  };
+
   setServerSetting(KEYS.provider, input.provider);
-  if (input.apiKey !== undefined) {
-    const trimmed = input.apiKey.trim();
-    if (trimmed) {
-      setServerSetting(KEYS.apiKey, trimmed);
+  let keyReset = false;
+
+  const providedNewKey = input.apiKey !== undefined ? input.apiKey.trim() : '';
+  if (baseUrlChanged && !providedNewKey) {
+    // SEC-03: never send a previously stored API key to a different baseUrl
+    deleteServerSetting(KEYS.apiKey);
+    keyReset = true;
+  } else if (input.apiKey !== undefined) {
+    if (providedNewKey) {
+      setServerSetting(KEYS.apiKey, providedNewKey);
     } else if (input.provider === 'gemini') {
       deleteServerSetting(KEYS.apiKey);
+      keyReset = true;
     }
   }
   if (input.baseUrl !== undefined) {
-    const trimmedUrl = input.baseUrl.trim();
-    if (trimmedUrl) setServerSetting(KEYS.baseUrl, trimmedUrl);
+    if (nextBaseUrl) setServerSetting(KEYS.baseUrl, nextBaseUrl);
     else deleteServerSetting(KEYS.baseUrl);
   }
   if (input.model !== undefined) {
@@ -58,6 +128,12 @@ export function saveServerAiSettings(input: {
     if (trimmedModel) setServerSetting(KEYS.model, trimmedModel);
     else deleteServerSetting(KEYS.model);
   }
+  return {
+    keyReset,
+    baseUrlChanged,
+    previousHost: getHost(prevBaseUrl),
+    nextHost: getHost(nextBaseUrl),
+  };
 }
 
 export function clearServerAiSettings(): void {
@@ -119,6 +195,15 @@ export function resolveAiConfig(): ResolvedAiConfig | null {
 
 export function getHealthStatus(): HealthResponse {
   const resolved = resolveAiConfig();
+  let schemaVersion = 'phaseA_v5';
+  try {
+    const row = db
+      .prepare('SELECT id FROM migration_history ORDER BY applied_at DESC LIMIT 1')
+      .get() as { id: string } | undefined;
+    if (row?.id) schemaVersion = row.id;
+  } catch {
+    // Fallback if migration_history not created yet
+  }
   return {
     configured: Boolean(resolved),
     provider: resolved ? resolved.provider : 'none',
@@ -129,8 +214,46 @@ export function getHealthStatus(): HealthResponse {
     telegramConfigured: Boolean(getTelegramToken()),
     minorsCareEnabled: process.env.CARE_MINORS_ENABLED === 'true',
     singleUserDemoMode: !hasAuthAccount() && !isProductionEnvironment(),
-    schemaVersion: 'phaseA_v5',
+    schemaVersion,
+    operationalState: resolved ? ('CONFIGURED' as const) : ('NOT_CONFIGURED' as const),
   };
+}
+
+export const AI_OPERATIONAL_STATES = [
+  'NOT_CONFIGURED',
+  'CONFIGURED',
+  'CONNECTION_VERIFIED',
+  'FUNCTIONAL',
+  'DEGRADED',
+  'RATE_LIMITED',
+  'DISABLED',
+] as const;
+
+export function getAiProviderRegistry() {
+  const resolved = resolveAiConfig();
+  return [
+    {
+      id: 'gemini',
+      label: 'Google Gemini (@google/genai)',
+      configured: resolved?.provider === 'gemini',
+      operationalState: resolved?.provider === 'gemini' ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      capabilities: { dialogue: true, structuredJson: true, reasoning: true, embeddings: false, multimodal: false },
+    },
+    {
+      id: 'openai_compatible',
+      label: 'OpenAI-compatible Endpoint',
+      configured: resolved?.provider === 'openai_compatible',
+      operationalState: resolved?.provider === 'openai_compatible' ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      capabilities: { dialogue: true, structuredJson: true, reasoning: true, embeddings: false, multimodal: false },
+    },
+    {
+      id: 'none',
+      label: 'Local Manual Mode (no external LLM)',
+      configured: !resolved,
+      operationalState: !resolved ? 'FUNCTIONAL' : 'DISABLED',
+      capabilities: { dialogue: false, structuredJson: false, reasoning: false, embeddings: false, multimodal: false },
+    },
+  ];
 }
 
 function stripJsonFences(raw: string): string {

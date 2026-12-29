@@ -157,7 +157,7 @@ const PRIMARY_STARS: Array<{
     tab: 'memory',
     axis: 'приватность',
     title: 'приватность',
-    meaning: 'шифрование aes-256-gcm, семь раздельных согласий и удаление в один клик',
+    meaning: 'надёжное шифрование, семь раздельных согласий и удаление в один клик',
     x: -0.06,
     y: -0.24,
     z: 3.1,
@@ -200,7 +200,7 @@ const MEANING_BANK: StarMeaning[] = [
   { tab: 'assessment', axis: 'исследование', title: 'сильные стороны', meaning: 'исследование это не только про трудности, но и про твои опоры' },
   { tab: 'dashboard', axis: 'центр', title: 'картина дня', meaning: 'всё важное на одном спокойном экране без навязчивых бейджей' },
   { tab: 'dashboard', axis: 'центр', title: 'живая траектория', meaning: 'заметить плавный тренд, даже когда отдельные дни скачут' },
-  { tab: 'memory', axis: 'приватность', title: 'ключ у тебя', meaning: 'личные записи шифруются локальным ключом aes-256-gcm' },
+  { tab: 'memory', axis: 'приватность', title: 'ключ у тебя', meaning: 'личные записи надёжно зашифрованы твоим локальным ключом' },
   { tab: 'memory', axis: 'приватность', title: 'семь согласий', meaning: 'отдельное разрешение на каждый вид данных без скрытой телеметрии' },
   { tab: 'memory', axis: 'приватность', title: 'solo ≠ duo', meaning: 'личный дневник никогда не открывается партнёру автоматически' },
 ];
@@ -480,7 +480,7 @@ export const ConstellationMap: React.FC<ConstellationMapProps> = ({
     if (star.tab === 'dashboard') return `${star.id} · ось ${star.axis} · ${activeGoalsCount} целей`;
     if (star.tab === 'tracker') return `${star.id} · ось ${star.axis} · ${checkinsCount} записей`;
     if (star.tab === 'assessment') return `${star.id} · ось ${star.axis} · ${answeredCount}/${totalQuestions}`;
-    if (star.tab === 'memory') return `${star.id} · ${tabName} · aes-256-gcm`;
+    if (star.tab === 'memory') return `${star.id} · ${tabName} · приватность`;
     return `${star.id} · ось ${star.axis} · ${tabName}`;
   };
 

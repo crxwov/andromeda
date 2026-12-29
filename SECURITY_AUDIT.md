@@ -1,0 +1,23 @@
+# SECURITY_AUDIT — DEEP PROFILE (`deep-profile-2.0.0-rc1`)
+
+## 1. Контрольный список 20 областей безопасности
+1. **Authentication**: `scrypt` + `timingSafeEqual`, сессии привязаны к аккаунтам, `401 AUTH_REQUIRED` на `/api/*` и `/v1/*`, запрет `singleUserDemoMode` в production. Добавлен Email OTP (`/v1/auth/otp/*`): CSPRNG 6 цифр, salted SHA-256 `code_hash` (без plaintext), TTL `10m`, cooldown `60s`, lockout `5` попыток (`429`), anti-enumeration `200`, честный `adapter_unconfigured` без SMTP.
+2. **Authorization**: серверная проверка `isProfileAccessPermitted`, `CareDelegation`, `assertRelationshipMembership`; на `/v1/*` чужие недоступные объекты возвращают **`404 NOT_FOUND`** без раскрытия существования.
+3. **CARE Isolation**: `care_admin` заблокирован от клинических профилей (`403 CARE_CLINICAL_FORBIDDEN`), `InternalClinicalNote` изолированы, `<18` заблокирован флагом `CARE_MINORS_ENABLED=false`.
+4. **Token Storage**: `req.query.authToken` запрещён (`401 TOKEN_IN_QUERY_FORBIDDEN`), заголовок `x-auth-token`.
+5. **Invitation Security**: `/v1/pair-invites` — 128-бит CSPRNG (`DP1-...`), хранится только SHA-256 `token_hash`, TTL по умолчанию `15m` (настраивается `V1_INVITE_TTL_MINUTES`), одноразовое использование, отзыв, 2-шаговое подтверждение создателем, `1` активная пара, проверка `account_blocks`. Legacy `/api/relationships` — 128-бит SHA-256 `48h` TTL + rate limit.
+6. **Consent Validation**: серверная проверка `resolveConsentGranted`, `consentEpoch` (отмена mid-flight), плюс per-request `v1_consent_grants` с точным совпадением `content_ids`, `purpose`, `request_id` и `expiry`.
+7. **Data Isolation**: `SOLO`, `DUO`, `CARE` разделены; `DUO Insight Center` не читает `privateDraftContext` и `SOLO`; `Universe` блокирует `mode === 'care'` (`403 CARE_MODE_ISOLATED`).
+8. **API Security**: `CSP` (`script-src 'self'`), `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` для `/api/*` и `/v1/*`, `Idempotency-Key` + `409`, `version` optimistic concurrency + `409`.
+9. **Database & Key Security**: AES-256-GCM шифрование колонок и медиа (`enc:v1:...`), поддержка ручной ротации без простоя через `DEEP_PROFILE_PREVIOUS_KEYS`, `getEncryptionKeyStatus()`, `0` уязвимостей `npm audit` (all & prod), `PRAGMA integrity_check = ok`, `foreign_key_check = 0`, `XSS` scan `0` совпадений.
+10. **Media Access & Metadata**: magic bytes + MIME match + лимит `10 МБ` + очистка EXIF/XMP/tEXt/IPTC для JPEG/PNG/WebP; PDF/TXT/MP3/WAV/WebM хранятся зашифрованными и выдаются с `Content-Disposition: attachment` и `X-Content-Type-Options: nosniff` (без авто-OCR/ASR). Выдача только владельцу/активной паре (`404` для чужих/удалённых).
+11. **AI Context Security**: `POST /v1/ai/assist` отклоняет `photo/image/video/audio/thumbnail` (`422`), `>10` фрагментов (`422`), `>12 000` симв. (`422`), чужой `owner: "partner"` вне `duo_shared` (`403`).
+12. **Prompt Injection**: `<UNTRUSTED_DATA>` санитизация, валидация схемы ответа, `auto_executed: false`.
+13. **Logging**: содержимое сообщений не записывается в `audit_logs` (только метаданные `request_id`, `task`, `mode`, `fragments`, `status`).
+14. **Push Notifications**: нейтральный payload `"Андромеда"` / `"В Андромеде новое событие"`, `UNIQUE dedup_key` (не более 1 напоминания на тему и получателя), фоновый `NotificationOutboxWorker` с атомарным claim, экспоненциальным backoff и отменой при `terminated`/`blocked`/`reconciled`/`revoked`.
+15. **Backup Security**: `BackupRotationService` (`VACUUM INTO`, SHA-256, изолированная проверка `integrity_check`, ротация **только** `dp-auto-*.sqlite` без удаления ручных `deep-profile-pre-*.sqlite`) + `POST /v1/solo/export` с SHA-256 манифестом и `POST /v1/solo/restore` (`422 CHECKSUM_MISMATCH`, `403 ACCOUNT_MISMATCH`).
+16. **Account Deletion / Wipe**: `wipeProfileData` очищает таблицы SOLO, `universe_*`, `astrocortex_node_meta`, `astrocortex_edge_meta`, `idempotency_keys`, `v1_hypotheses`, `v1_consent_grants`, `notification_outbox`, `account_blocks`.
+17. **Pair Termination**: мгновенное прекращение доступа (`terminated`), отзыв инвайтов/согласий/медиа, отмена `notification_outbox`, `pair_deletion_jobs` (`+24h`) и `PairDeletionWorker`, физически удаляющий сообщения/треды/встречи/моменты/outbox разорванной пары при сохранении SOLO.
+18. **Blocking**: `account_blocks` отменяет активные инвайты и пару; разблокировка не восстанавливает старую пару.
+19. **Rate Limiting**: `authRateLimit`, `aiRateLimit`, `inviteJoinRateLimit`.
+20. **Unresolved Production Gates**: внешний KMS/Vault, HTTPS/TLS/HSTS, SMTP-провайдер для Email OTP, off-host шифрованное хранилище бэкапов, реальный Web Push/FCM транспорт, независимый аудит, внешний пентест и `<18` сертификация.

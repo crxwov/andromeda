@@ -27,7 +27,7 @@ const { computeScreenerResults } = await import('../src/data/screenings.ts');
 
 test.after(() => {
   try {
-    fs.rmSync(unitTmp, { recursive: true, force: true });
+    fs.rmSync(unitTmp, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   } catch {
     // Ignore file lock cleanup on Windows
   }

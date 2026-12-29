@@ -30,6 +30,8 @@ export interface AuthStatus {
   accountRole?: AccountRole | null;
   allowedProfileIds?: string[];
   singleUserDemoMode?: boolean;
+  setupTokenRequired?: boolean;
+  setupTokenConfigured?: boolean;
   securityWarning?: string | null;
   autoLockMinutes: number;
   expiresAt: string | null;
@@ -432,6 +434,14 @@ export interface HealthResponse {
   minorsCareEnabled?: boolean;
   singleUserDemoMode?: boolean;
   schemaVersion?: string;
+  operationalState?:
+    | 'NOT_CONFIGURED'
+    | 'CONFIGURED'
+    | 'CONNECTION_VERIFIED'
+    | 'FUNCTIONAL'
+    | 'DEGRADED'
+    | 'RATE_LIMITED'
+    | 'DISABLED';
 }
 
 export type ConsentScope =
@@ -984,4 +994,381 @@ export interface InternalClinicalNote {
   content: string;
   createdAt: string;
   updatedAt: string;
+}
+
+// ===========================
+// DEEP UNIVERSE, PERSONALITY CONSTELLATIONS, ANTINOMIES & INSIGHT CENTER
+// ===========================
+export type SoloDomain18Id =
+  | 'deep_identity'
+  | 'deep_mind'
+  | 'deep_emotions'
+  | 'deep_behavior'
+  | 'deep_values'
+  | 'deep_self'
+  | 'deep_history'
+  | 'deep_experiences'
+  | 'deep_transitions'
+  | 'deep_future'
+  | 'deep_motivation'
+  | 'deep_goals'
+  | 'deep_relation_to_world'
+  | 'deep_stress_coping'
+  | 'deep_wellbeing'
+  | 'deep_interests'
+  | 'deep_skills_potential'
+  | 'deep_personality_dynamics';
+
+export interface SoloDomainMeta {
+  id: SoloDomain18Id;
+  label: string;
+  galaxyKey: string;
+  description: string;
+  color: string;
+}
+
+export const SOLO_DOMAINS_18: SoloDomainMeta[] = [
+  { id: 'deep_identity', label: 'DEEP IDENTITY', galaxyKey: 'gal_identity', description: 'Кто я, роли, идентичность и самоопределение', color: '#8ab4f8' },
+  { id: 'deep_self', label: 'DEEP SELF', galaxyKey: 'gal_identity', description: 'Отношение к себе, самоощущение, внутренние границы', color: '#a0c4ff' },
+  { id: 'deep_values', label: 'DEEP VALUES', galaxyKey: 'gal_identity', description: 'Ценности, убеждения и внутренние ориентиры', color: '#cbd5e1' },
+  { id: 'deep_mind', label: 'DEEP MIND', galaxyKey: 'gal_psyche', description: 'Мышление, восприятие, интерпретации и модели внимания', color: '#7dd3fc' },
+  { id: 'deep_emotions', label: 'DEEP EMOTIONS', galaxyKey: 'gal_psyche', description: 'Эмоциональные состояния, тонкие переживания и регуляция', color: '#93c5fd' },
+  { id: 'deep_behavior', label: 'DEEP BEHAVIOR', galaxyKey: 'gal_psyche', description: 'Поведенческие стратегии, привычки и реакции', color: '#60a5fa' },
+  { id: 'deep_history', label: 'DEEP HISTORY', galaxyKey: 'gal_time', description: 'Жизненная история, этапы и корни опыта', color: '#c4b5fd' },
+  { id: 'deep_experiences', label: 'DEEP EXPERIENCES', galaxyKey: 'gal_time', description: 'Значимые переживания, события и воспоминания', color: '#a5b4fc' },
+  { id: 'deep_transitions', label: 'DEEP TRANSITIONS', galaxyKey: 'gal_time', description: 'Переходы, перемены и переосмысление периодов', color: '#818cf8' },
+  { id: 'deep_future', label: 'DEEP FUTURE', galaxyKey: 'gal_direction', description: 'Образы будущего, ожидания и альтернативные сценарии', color: '#67e8f9' },
+  { id: 'deep_motivation', label: 'DEEP MOTIVATION', galaxyKey: 'gal_direction', description: 'Источники побуждения, интереса и смысла', color: '#38bdf8' },
+  { id: 'deep_goals', label: 'DEEP GOALS', galaxyKey: 'gal_direction', description: 'Намерения, приоритеты и шаги изменений', color: '#5eead4' },
+  { id: 'deep_relation_to_world', label: 'DEEP RELATION TO WORLD', galaxyKey: 'gal_world', description: 'Взаимодействие с людьми, средой и обществом', color: '#94a3b8' },
+  { id: 'deep_stress_coping', label: 'DEEP STRESS & COPING', galaxyKey: 'gal_world', description: 'Нагрузка, триггеры и способы совладания', color: '#fbbf24' },
+  { id: 'deep_wellbeing', label: 'DEEP WELLBEING', galaxyKey: 'gal_world', description: 'Сон, энергия, телесный ресурс и восстановление', color: '#6ee7b7' },
+  { id: 'deep_interests', label: 'DEEP INTERESTS', galaxyKey: 'gal_dynamics', description: 'Увлечения, любопытство и живые занятия', color: '#bae6fd' },
+  { id: 'deep_skills_potential', label: 'DEEP SKILLS & POTENTIAL', galaxyKey: 'gal_dynamics', description: 'Навыки, сильные стороны и зоны роста', color: '#99f6e4' },
+  { id: 'deep_personality_dynamics', label: 'DEEP PERSONALITY DYNAMICS', galaxyKey: 'gal_dynamics', description: 'Продольная динамика личности во времени и контекстах', color: '#e2e8f0' },
+];
+
+export type PersonalityLayerId =
+  | 'core_identity'
+  | 'contextual_self'
+  | 'emotional_states'
+  | 'hidden_public_self'
+  | 'inner_conflicts'
+  | 'compensation_patterns'
+  | 'growth_potential'
+  | 'stuckness_repetition'
+  | 'personal_trajectory';
+
+export interface PersonalityLayerMeta {
+  id: PersonalityLayerId;
+  order: number;
+  label: string;
+  ruLabel: string;
+  description: string;
+  color: string;
+}
+
+export const PERSONALITY_LAYERS_9: PersonalityLayerMeta[] = [
+  { id: 'core_identity', order: 1, label: 'CORE IDENTITY', ruLabel: 'Ядро идентичности', description: 'Устойчивые опоры самоопределения, которые сохраняются в разных периодах.', color: '#b8d4ff' },
+  { id: 'contextual_self', order: 2, label: 'CONTEXTUAL SELF', ruLabel: 'Контекстное Я', description: 'Как человек по-разному проявляется дома, в работе, в близости и в одиночестве.', color: '#7dd3fc' },
+  { id: 'emotional_states', order: 3, label: 'EMOTIONAL STATES', ruLabel: 'Эмоциональные состояния', description: 'Подвижные фоновые состояния, триггеры и способы восстановления.', color: '#60a5fa' },
+  { id: 'hidden_public_self', order: 4, label: 'HIDDEN & PUBLIC SELF', ruLabel: 'Скрытое и проявленное Я', description: 'Разница между внутренними переживаниями и тем, что видно окружающим.', color: '#a5b4fc' },
+  { id: 'inner_conflicts', order: 5, label: 'INNER CONFLICTS', ruLabel: 'Внутренние конфликты', description: 'Зоны естественного напряжения между разными потребностями и ценностями.', color: '#c4b5fd' },
+  { id: 'compensation_patterns', order: 6, label: 'COMPENSATION PATTERNS', ruLabel: 'Стратегии компенсации', description: 'Способы справляться с тревогой, усталостью, неопределённостью и давлением.', color: '#fbbf24' },
+  { id: 'growth_potential', order: 7, label: 'GROWTH & POTENTIAL', ruLabel: 'Рост и потенциал', description: 'Развивающиеся стороны, новые интересы и зоны эксперимента.', color: '#6ee7b7' },
+  { id: 'stuckness_repetition', order: 8, label: 'STUCKNESS & REPETITION', ruLabel: 'Повторения и застревания', description: 'Повторяющиеся циклы, в которых человек снова оказывается в похожих обстоятельствах.', color: '#fca5a5' },
+  { id: 'personal_trajectory', order: 9, label: 'PERSONAL TRAJECTORY', ruLabel: 'Личная траектория', description: 'Направление изменений, переходов и переосмысления во времени.', color: '#e2e8f0' },
+];
+
+export type UniverseNodeKind =
+  | 'galaxy'
+  | 'system'
+  | 'constellation'
+  | 'star'
+  | 'branch'
+  | 'folder'
+  | 'subfolder'
+  | 'object'
+  | 'event'
+  | 'experience';
+
+export type UniverseStarType =
+  | 'identity'
+  | 'emotion'
+  | 'experience'
+  | 'memory'
+  | 'event'
+  | 'value'
+  | 'behavior'
+  | 'goal'
+  | 'hypothesis'
+  | 'observation'
+  | 'antinomy'
+  | 'relationship'
+  | 'development'
+  | 'resource'
+  | 'personal_note';
+
+export const UNIVERSE_STAR_TYPES_15: Array<{ id: UniverseStarType; label: string; color: string; glow: number }> = [
+  { id: 'identity', label: 'Identity Star', color: '#cfe0ff', glow: 0.9 },
+  { id: 'emotion', label: 'Emotion Star', color: '#60a5fa', glow: 0.85 },
+  { id: 'experience', label: 'Experience Star', color: '#a5b4fc', glow: 0.78 },
+  { id: 'memory', label: 'Memory Star', color: '#c4b5fd', glow: 0.72 },
+  { id: 'event', label: 'Event Star', color: '#7dd3fc', glow: 0.75 },
+  { id: 'value', label: 'Value Star', color: '#f1f5f9', glow: 0.92 },
+  { id: 'behavior', label: 'Behavior Star', color: '#38bdf8', glow: 0.68 },
+  { id: 'goal', label: 'Goal Star', color: '#5eead4', glow: 0.88 },
+  { id: 'hypothesis', label: 'Hypothesis Star', color: '#cbd5e1', glow: 0.62 },
+  { id: 'observation', label: 'Observation Star', color: '#94a3b8', glow: 0.6 },
+  { id: 'antinomy', label: 'Antinomy Star', color: '#d8b4fe', glow: 0.95 },
+  { id: 'relationship', label: 'Relationship Star', color: '#fda4af', glow: 0.8 },
+  { id: 'development', label: 'Development Star', color: '#6ee7b7', glow: 0.84 },
+  { id: 'resource', label: 'Resource Star', color: '#fcd34d', glow: 0.86 },
+  { id: 'personal_note', label: 'Personal Note Star', color: '#e2e8f0', glow: 0.58 },
+];
+
+export type UniverseRelationKind =
+  | 'belongs_to'
+  | 'resonates'
+  | 'influences'
+  | 'supports'
+  | 'contrasts'
+  | 'antinomy_pair'
+  | 'temporal_next'
+  | 'evidence_for'
+  | 'branch_of'
+  | 'cross_context';
+
+export type UniverseVerificationStatus =
+  | 'reported'
+  | 'confirmed'
+  | 'inferred'
+  | 'hypothesized'
+  | 'unknown'
+  | 'disputed';
+
+export type UniversePrivacyScope = 'private' | 'bridge_candidate' | 'duo_shared_ref';
+
+export type UniverseSourceKind =
+  | 'manual'
+  | 'dialogue'
+  | 'life_event'
+  | 'goal'
+  | 'fear'
+  | 'habit'
+  | 'checkin'
+  | 'report'
+  | 'ai_proposed'
+  | 'mind_node'
+  | 'memory_capsule';
+
+export interface UniverseNodeHistoryEntry {
+  at: string;
+  action: string;
+  note?: string;
+}
+
+export interface UniverseNode {
+  id: string;
+  profileId: string;
+  nodeKind: UniverseNodeKind;
+  starType?: UniverseStarType | null;
+  domainId?: SoloDomain18Id | null;
+  personalityLayer?: PersonalityLayerId | null;
+  parentId?: string | null;
+  posX: number;
+  posY: number;
+  posZ: number;
+  visualSize: number;
+  visualBrightness: number;
+  visualColor: string;
+  visualGlow: number;
+  orbitSpeed: number;
+  privacyScope: UniversePrivacyScope;
+  sourceKind: UniverseSourceKind;
+  sourceRefId?: string | null;
+  verificationStatus: UniverseVerificationStatus;
+  archived: boolean;
+  version: number;
+  title: string;
+  description: string;
+  notes: string;
+  tags: string[];
+  evidenceBasis: string;
+  confidence: 'low' | 'moderate' | 'user_confirmed' | 'unspecified';
+  validUntil?: string | null;
+  isPrivateFolder?: boolean;
+  history: UniverseNodeHistoryEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UniverseEdge {
+  id: string;
+  profileId: string;
+  sourceId: string;
+  targetId: string;
+  relationKind: UniverseRelationKind;
+  weight: number;
+  label: string;
+  verificationStatus: UniverseVerificationStatus;
+  sourceKind: UniverseSourceKind;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AntinomyType = 'internal' | 'contextual' | 'temporal' | 'value' | 'behavioral';
+export type AntinomyStatus = 'exploring' | 'accepted_tension' | 'shifting' | 'archived';
+
+export interface AntinomyTimelinePoint {
+  at: string;
+  state: string;
+  note: string;
+}
+
+export interface UniverseAntinomy {
+  id: string;
+  profileId: string;
+  antinomyType: AntinomyType;
+  poleANodeId?: string | null;
+  poleBNodeId?: string | null;
+  status: AntinomyStatus;
+  archived: boolean;
+  title: string;
+  poleALabel: string;
+  poleBLabel: string;
+  summary: string;
+  contexts: string[];
+  evidence: string[];
+  counterevidence: string[];
+  alternativeExplanations: string[];
+  timeline: AntinomyTimelinePoint[];
+  verificationStatus: UniverseVerificationStatus;
+  confidence: 'low' | 'moderate' | 'user_confirmed' | 'unspecified';
+  validUntil?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type UniverseProposalKind = 'star' | 'edge' | 'antinomy' | 'hypothesis' | 'personality_observation';
+
+export interface UniverseProposal {
+  id: string;
+  profileId: string;
+  proposalKind: UniverseProposalKind;
+  status: 'pending' | 'accepted' | 'rejected' | 'disputed';
+  consentEpoch: number;
+  title: string;
+  description: string;
+  supportingEvidence: string[];
+  counterevidence: string[];
+  alternativeExplanations: string[];
+  confidence: 'low' | 'moderate' | 'unspecified';
+  provenance: string;
+  validUntil?: string | null;
+  starType?: UniverseStarType;
+  domainId?: SoloDomain18Id;
+  personalityLayer?: PersonalityLayerId;
+  antinomyType?: AntinomyType;
+  poleALabel?: string;
+  poleBLabel?: string;
+  sourceNodeId?: string;
+  targetNodeId?: string;
+  relationKind?: UniverseRelationKind;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type VisualQualityMode = 'cinematic' | 'balanced' | 'low_power';
+
+export interface UniversePreferences {
+  profileId: string;
+  visualQuality: VisualQualityMode;
+  immersiveMode: boolean;
+  motionPaused: boolean;
+  starDensity: number;
+  nebulaIntensity: number;
+  accessibleListMode: boolean;
+  updatedAt: string;
+}
+
+export interface InsightMetricMeta {
+  key: string;
+  label: string;
+  value: string | number;
+  definition: string;
+  source: string;
+  period: string;
+  limitations: string;
+  verificationMethod: string;
+  disputable: true;
+}
+
+export interface SoloInsightCenterData {
+  periodDays: number;
+  generatedAt: string;
+  consentEpoch: number;
+  overview: {
+    metrics: InsightMetricMeta[];
+    summary: string;
+  };
+  emotionalDynamics: {
+    series: Array<{ date: string; moodLevel: number; stressLevel: number; sleepQuality: number; energyLevel: number; anxietyPresent: boolean }>;
+    metrics: InsightMetricMeta[];
+  };
+  personalityEvolution: {
+    layers: Array<{ layerId: PersonalityLayerId; label: string; ruLabel: string; nodeCount: number; confirmedCount: number; hypothesizedCount: number }>;
+    recentChanges: Array<{ id: string; title: string; layer?: string | null; updatedAt: string; status: UniverseVerificationStatus }>;
+  };
+  patterns: Array<{ id: string; title: string; evidence: string; note: string; confidence: string }>;
+  antinomies: {
+    total: number;
+    byType: Record<AntinomyType, number>;
+    items: UniverseAntinomy[];
+  };
+  lifeTimeline: Array<{ id: string; date: string; title: string; category: string; source: string }>;
+  goalsAndChanges: {
+    activeCount: number;
+    completedCount: number;
+    items: Array<{ id: string; title: string; status: string; completedSteps: number; totalSteps: number }>;
+  };
+  resourcesAndRecovery: {
+    resourceStars: Array<{ id: string; title: string; domainId?: string | null }>;
+    helpfulActions: string[];
+  };
+  evidenceAndHypotheses: {
+    confirmedCount: number;
+    reportedCount: number;
+    hypothesizedCount: number;
+    disputedCount: number;
+    pendingProposals: number;
+    recentHypotheses: Array<{ id: string; title: string; status: string; evidenceBasis: string; validUntil?: string | null }>;
+  };
+  universeActivity: {
+    totalNodes: number;
+    totalEdges: number;
+    byKind: Record<string, number>;
+    archivedCount: number;
+  };
+  historyOfChanges: Array<{ at: string; action: string; detail: string }>;
+}
+
+export interface DuoInsightCenterData {
+  relationshipId: string;
+  periodDays: number;
+  generatedAt: string;
+  restrictedForSafety: boolean;
+  overview: { metrics: InsightMetricMeta[]; notice: string };
+  emotionalCloseness: { sharedEntriesCount: number; notes: string[] };
+  communication: { messageCount: number; bridgeSentCount: number; activeTopicHints: string[] };
+  trust: { sharedNotice: string; consentedPerspectiveCount: number };
+  boundaries: { sharedAssessmentsCount: number; note: string };
+  reciprocity: { note: string };
+  care: { sharedSpaceItemsCount: number; upcomingSharedTitles: string[] };
+  conflictDynamics: { visibleCasesCount: number; closedCount: number; discussionCount: number; note: string };
+  agreements: { items: Array<{ id: string; title: string; completed: boolean }> };
+  sharedFuture: { unlockedByMutualConsent: boolean; note: string };
+  timeline: Array<{ id: string; date: string; title: string; kind: string }>;
+  development: { storiesCount: number; note: string };
 }

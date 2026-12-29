@@ -78,9 +78,9 @@ export const ConsentDialog: React.FC<ConsentDialogProps> = ({ open, onAccept, on
       {...({ closedby: 'closerequest' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+        <h2 id={titleId} className="dialog-title">
           Согласие на ИИ-анализ данных
-        </h1>
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть">
           <CloseIcon />
         </button>
@@ -200,9 +200,9 @@ export const ServerAiSettingsDialog: React.FC<ServerAiSettingsDialogProps> = ({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
-          Серверное подключение ИИ
-        </h1>
+        <h2 id={titleId} className="dialog-title">
+          Подключить свою нейросеть
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть">
           <CloseIcon />
         </button>
@@ -210,10 +210,22 @@ export const ServerAiSettingsDialog: React.FC<ServerAiSettingsDialogProps> = ({
 
       <form className="dialog-body" onSubmit={handleSave}>
         <p className="field-help">
-          {configured
-            ? `Сейчас подключено на сервере: ${provider}${model ? ` · ${model}` : ''}.`
-            : 'API-ключ ещё не задан. Ключ сохраняется исключительно на серверной стороне (SQLite / .env) и никогда не передаётся в браузерный код.'}
+          Необязательная настройка для продвинутых пользователей.
+          {configured ? ` Сейчас подключена сторонняя модель: ${provider}${model ? ` · ${model}` : ''}.` : ''}
         </p>
+        <div
+          style={{
+            padding: '0.65rem 0.85rem',
+            borderRadius: '10px',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            background: 'rgba(255, 255, 255, 0.03)',
+            fontSize: '0.78rem',
+            lineHeight: 1.5,
+            color: 'rgba(255, 255, 255, 0.72)',
+          }}
+        >
+          Важно: поведение, стиль ответов и обработка запросов у вашей собственной нейросети могут заметно отличаться от встроенного ядра Andromeda. Ключ хранится только на сервере и не попадает в браузер.
+        </div>
 
         <div className="field-group">
           <label htmlFor="srv-provider" className="field-label">Провайдер</label>
@@ -300,17 +312,21 @@ export const ServerAiSettingsDialog: React.FC<ServerAiSettingsDialogProps> = ({
 
 interface DeleteConfirmDialogProps {
   open: boolean;
+  requiresPassword?: boolean;
   onClose: () => void;
-  onConfirmDelete: () => void;
+  onConfirmDelete: (opts: { currentPassword?: string; deleteAccount?: boolean }) => void;
 }
 
 export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
   open,
+  requiresPassword = false,
   onClose,
   onConfirmDelete,
 }) => {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [deleteAccount, setDeleteAccount] = useState(false);
   useDialogController(ref, open, onClose);
 
   return (
@@ -321,9 +337,9 @@ export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
       {...({ closedby: 'closerequest' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+        <h2 id={titleId} className="dialog-title">
           Полностью удалить данные профиля?
-        </h1>
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть">
           <CloseIcon />
         </button>
@@ -331,21 +347,59 @@ export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
 
       <div className="dialog-body">
         <p className="field-help" style={{ fontSize: '0.9375rem', color: 'var(--text-primary)' }}>
-          Все ответы исследования, страхи, отчёты, переписка с ИИ-помощником, цели, задачи календаря и чекины текущего профиля будут удалены из базы данных и браузера без возможности восстановления.
+          Ваши личные записи, ответы, отчёты, переписка с ИИ, цели, чекины и написанные вами элементы будут удалены из рабочей базы данных и файлов без возможности восстановления. То, что написал партнёр в общих разделах, сохранится у него.
         </p>
+        <p className="field-help">
+          Ранее снятые резервные копии хранятся до истечения срока ротации. При восстановлении из старой копии применяется журнал удалений, чтобы удалённые данные не вернулись.
+        </p>
+
+        {requiresPassword && (
+          <div className="field-group">
+            <label htmlFor="wipe-password" className="field-label">Подтвердите паролем</label>
+            <input
+              id="wipe-password"
+              type="password"
+              className="field-input"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: '0.875rem' }}>
+              <input
+                type="checkbox"
+                checked={deleteAccount}
+                onChange={(e) => setDeleteAccount(e.target.checked)}
+              />
+              <span>Также удалить мою учётную запись и завершить все сессии</span>
+            </label>
+          </div>
+        )}
 
         <form
           method="dialog"
           className="dialog-footer"
           onSubmit={(e) => {
             const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-            if (submitter?.value === 'delete') onConfirmDelete();
+            if (submitter?.value === 'delete') {
+              onConfirmDelete({
+                currentPassword: currentPassword || undefined,
+                deleteAccount,
+              });
+              setCurrentPassword('');
+              setDeleteAccount(false);
+            }
           }}
         >
           <button type="submit" value="cancel" className="btn-secondary" autoFocus>
             Отмена
           </button>
-          <button type="submit" value="delete" className="btn-danger-solid">
+          <button
+            type="submit"
+            value="delete"
+            className="btn-danger-solid"
+            disabled={requiresPassword && !currentPassword}
+          >
             Удалить навсегда
           </button>
         </form>
@@ -373,9 +427,9 @@ export const AllAnswersDialog: React.FC<AllAnswersDialogProps> = ({ open, answer
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       <div className="dialog-header">
-        <h1 id={titleId} className="dialog-title">
+        <h2 id={titleId} className="dialog-title">
           Ответы исследования ({answers.length})
-        </h1>
+        </h2>
         <button type="button" className="dialog-close-btn" onClick={() => ref.current?.close()} aria-label="Закрыть" autoFocus>
           <CloseIcon />
         </button>

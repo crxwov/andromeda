@@ -14,6 +14,8 @@ import type {
 } from '../../shared/types';
 import { apiDownloadBlob, apiRequest, getApiBaseUrl, setApiAuthToken, setApiBaseUrl } from '../utils/api';
 import { DownloadIcon, PlusIcon, TrashIcon } from './Icons';
+import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
+import { OwnerAccessPanel } from './OwnerAccessPanel';
 
 interface MemoryViewProps {
   profiles: UserProfile[];
@@ -61,6 +63,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   // Auth setup state
   const [regUser, setRegUser] = useState('');
   const [regPass, setRegPass] = useState('');
+  const [regSetupToken, setRegSetupToken] = useState('');
   const [lockMins, setLockMins] = useState<number>(authStatus?.autoLockMinutes || 30);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [backendUrlDraft, setBackendUrlDraft] = useState<string>(() => getApiBaseUrl());
@@ -156,7 +159,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           <span className="card-kicker">Память, шифрование и настройки</span>
           <h1 className="page-title">Настройки, безопасность и данные</h1>
           <p className="page-subtitle">
-            PERSONAL MODE и CARE MODE строго разделены. Чувствительные записи шифруются AES-256-GCM на сервере. Вы можете включить вход по паролю, изменить стиль ИИ, просмотреть аудит и полностью удалить данные.
+            Личное пространство и работа со специалистом строго разделены. Чувствительные записи надёжно шифруются на сервере. Вы можете включить вход по паролю, изменить стиль ИИ, просмотреть аудит и полностью удалить данные.
           </p>
         </div>
 
@@ -217,8 +220,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
 
           <div className="grid-3" style={{ marginBottom: '0.85rem', alignItems: 'end' }}>
             <div className="field-group">
-              <label className="field-label">Стиль ИИ-помощника</label>
+              <label htmlFor="pref-style" className="field-label">Стиль ИИ-помощника</label>
               <select
+                id="pref-style"
                 className="field-select"
                 value={activeProfile.preferredStyle || 'calm_concise'}
                 onChange={(e) => void handleUpdatePrefs({ preferredStyle: e.target.value as UserProfile['preferredStyle'] })}
@@ -230,8 +234,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             </div>
 
             <div className="field-group">
-              <label className="field-label">Доступное время (мин/день)</label>
+              <label htmlFor="pref-minutes" className="field-label">Доступное время (мин/день)</label>
               <select
+                id="pref-minutes"
                 className="field-select"
                 value={activeProfile.dailyAvailableMinutes || 20}
                 onChange={(e) => void handleUpdatePrefs({ dailyAvailableMinutes: Number(e.target.value) })}
@@ -245,8 +250,9 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             </div>
 
             <div className="field-group">
-              <label className="field-label">Страна (для контактов помощи)</label>
+              <label htmlFor="pref-country" className="field-label">Страна (для контактов помощи)</label>
               <select
+                id="pref-country"
                 className="field-select"
                 value={activeProfile.countryCode || 'RU'}
                 onChange={(e) => void handleUpdatePrefs({ countryCode: e.target.value as CountryCode })}
@@ -273,6 +279,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             />
             <div className="grid-2">
               <select
+                aria-label="Режим нового профиля"
                 className="field-select"
                 value={newMode}
                 onChange={(e) => {
@@ -284,23 +291,23 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 <option value="personal">PERSONAL MODE</option>
                 <option value="care">CARE MODE (взрослые и специалисты)</option>
               </select>
-              <select className="field-select" value={newAgeGroup} onChange={(e) => setNewAgeGroup(e.target.value as UserProfile['ageGroup'])}>
+              <select aria-label="Возрастная группа нового профиля" className="field-select" value={newAgeGroup} onChange={(e) => setNewAgeGroup(e.target.value as UserProfile['ageGroup'])}>
                 <option value="adult">Взрослый (PHQ-9)</option>
                 <option value="teen" disabled={!minorsCareEnabled}>
-                  Подросток (PHQ-A){!minorsCareEnabled ? ' — отключён CARE_MINORS_ENABLED' : ''}
+                  Подросток{!minorsCareEnabled ? ' — пока недоступно' : ''}
                 </option>
                 <option value="child" disabled={!minorsCareEnabled}>
-                  Ребёнок{!minorsCareEnabled ? ' — отключён CARE_MINORS_ENABLED' : ''}
+                  Ребёнок{!minorsCareEnabled ? ' — пока недоступно' : ''}
                 </option>
               </select>
             </div>
             {!minorsCareEnabled && (
               <p className="question-hint">
-                Детский/подростковый CARE-режим изолирован за флагом CARE_MINORS_ENABLED=false до юридической и клинической проверки.
+                Детский и подростковый режим работы со специалистом временно выключен до завершения проверки безопасности.
               </p>
             )}
             {newMode === 'care' && (
-              <select className="field-select" value={newCareRole} onChange={(e) => setNewCareRole(e.target.value as CareStaffRole)}>
+              <select aria-label="Роль в CARE MODE" className="field-select" value={newCareRole} onChange={(e) => setNewCareRole(e.target.value as CareStaffRole)}>
                 <option value="ward">Роль: Подопечный</option>
                 <option value="specialist">Роль: Специалист</option>
                 <option value="coordinator">Роль: Координатор</option>
@@ -332,7 +339,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
               {consent.granted ? 'Отозвать согласие на ИИ' : 'Предоставить согласие на ИИ'}
             </button>
             <button type="button" className="btn-secondary" onClick={onOpenAiSettings}>
-              Серверные настройки ИИ-модели
+              Подключить свою нейросеть (опционально)
             </button>
           </div>
 
@@ -372,6 +379,25 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             <span className="card-kicker">Пароль и автоблокировка доступа</span>
             {!authStatus?.hasAccount ? (
               <div style={{ display: 'grid', gap: '0.55rem', marginTop: '0.4rem' }}>
+                {authStatus?.setupTokenRequired !== false && (
+                  <div style={{ display: 'grid', gap: '0.35rem' }}>
+                    <label className="field-label" htmlFor="memory-setup-token">Setup-токен сервера (DEEP_PROFILE_SETUP_TOKEN)</label>
+                    <input
+                      id="memory-setup-token"
+                      type="password"
+                      className="field-input"
+                      autoComplete="off"
+                      value={regSetupToken}
+                      onChange={(e) => setRegSetupToken(e.target.value)}
+                      placeholder="Одноразовый setup-токен..."
+                    />
+                    {authStatus?.setupTokenConfigured === false && (
+                      <p className="question-hint" style={{ margin: 0 }}>
+                        На сервере не задан DEEP_PROFILE_SETUP_TOKEN — задайте его и перезапустите сервер (или используйте DEEP_PROFILE_DEV_MODE=1 локально).
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="grid-2">
                   <input
                     type="text"
@@ -385,21 +411,31 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     className="field-input"
                     value={regPass}
                     onChange={(e) => setRegPass(e.target.value)}
-                    placeholder="Пароль (мин. 6 знаков)..."
+                    placeholder="Пароль (мин. 8 знаков)..."
                   />
                 </div>
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={!regUser.trim() || regPass.length < 6}
+                  disabled={
+                    !regUser.trim() ||
+                    regPass.length < 8 ||
+                    (authStatus?.setupTokenRequired !== false && !regSetupToken.trim())
+                  }
                   onClick={async () => {
                     try {
                       const out = await apiRequest<{ token: string; status: AuthStatus }>('/api/auth/register', {
                         method: 'POST',
-                        body: JSON.stringify({ username: regUser.trim(), password: regPass, autoLockMinutes: lockMins }),
+                        body: JSON.stringify({
+                          username: regUser.trim(),
+                          password: regPass,
+                          autoLockMinutes: lockMins,
+                          setupToken: regSetupToken.trim() || undefined,
+                        }),
                       });
                       setApiAuthToken(out.token);
                       setRegPass('');
+                      setRegSetupToken('');
                       setAuthMsg('Защита паролем включена.');
                       onAuthChanged(out.status);
                     } catch (err) {
@@ -423,11 +459,16 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     onChange={async (e) => {
                       const mins = Number(e.target.value);
                       setLockMins(mins);
-                      const st = await apiRequest<AuthStatus>('/api/auth/auto-lock', {
-                        method: 'PATCH',
-                        body: JSON.stringify({ minutes: mins }),
-                      });
-                      onAuthChanged(st);
+                      try {
+                        const st = await apiRequest<AuthStatus>('/api/auth/auto-lock', {
+                          method: 'PATCH',
+                          body: JSON.stringify({ minutes: mins }),
+                        });
+                        onAuthChanged(st);
+                        setAuthMsg(`Автоблокировка: ${mins} мин.`);
+                      } catch (err) {
+                        setAuthMsg(err instanceof Error ? err.message : 'Не удалось изменить автоблокировку.');
+                      }
                     }}
                   >
                     <option value={5}>Блокировка: 5 мин</option>
@@ -439,11 +480,15 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     type="button"
                     className="btn-danger-ghost"
                     onClick={async () => {
-                      await apiRequest('/api/auth/disable', { method: 'POST' });
-                      setApiAuthToken(null);
-                      const st = await apiRequest<AuthStatus>('/api/auth/status');
-                      setAuthMsg('Вход по паролю отключён.');
-                      onAuthChanged(st);
+                      try {
+                        await apiRequest('/api/auth/disable', { method: 'POST' });
+                        setApiAuthToken(null);
+                        const st = await apiRequest<AuthStatus>('/api/auth/status');
+                        setAuthMsg('Вход по паролю отключён.');
+                        onAuthChanged(st);
+                      } catch (err) {
+                        setAuthMsg(err instanceof Error ? err.message : 'Не удалось отключить пароль.');
+                      }
                     }}
                   >
                     Отключить пароль
@@ -452,6 +497,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
               </div>
             )}
             {authMsg && <p className="muted-text" style={{ color: 'var(--accent)', marginTop: '0.4rem' }}>{authMsg}</p>}
+            {authStatus?.hasAccount && authStatus?.authenticated && (
+              <OwnerAccessPanel
+                authStatus={authStatus}
+                activeProfile={activeProfile}
+                profiles={profiles}
+              />
+            )}
           </div>
 
           <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: '0.85rem', marginTop: '0.65rem' }}>
@@ -505,6 +557,102 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           )}
         </section>
       )}
+
+      <section className="surface-card">
+        <span className="card-kicker">Резервная копия личных данных</span>
+        <h2 className="card-heading">Личный архив с проверкой целостности</h2>
+        <p className="muted-text">
+          Локальная база может быть потеряна при поломке устройства. Скачайте проверенный личный архив и восстанавливайте только собственные записи без раскрытия партнёру.
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '0.6rem', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={async () => {
+              try {
+                const payload = await apiRequest<{ manifest: { sha256: string }; archive: unknown }>('/v1/solo/export', {
+                  method: 'POST',
+                  headers: { 'x-profile-id': activeProfile.id },
+                });
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `deep-profile-solo-${activeProfile.id}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                setUrlSavedMsg('Личный архив создан и проверен.');
+              } catch {
+                setUrlSavedMsg('Ошибка формирования SOLO-архива.');
+              }
+            }}
+          >
+            <DownloadIcon />
+            <span>Скачать личный архив</span>
+          </button>
+
+          <label className="icon-pill-btn" style={{ cursor: 'pointer' }}>
+            <span>Восстановить из архива JSON</span>
+            <input
+              type="file"
+              accept="application/json"
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const text = await file.text();
+                  const parsed = JSON.parse(text) as unknown;
+                  const res = await apiRequest<{ restored_universe_nodes: number; checksum_verified: boolean }>('/v1/solo/restore', {
+                    method: 'POST',
+                    headers: { 'x-profile-id': activeProfile.id },
+                    body: JSON.stringify(parsed),
+                  });
+                  setUrlSavedMsg(`Целостность архива подтверждена. Восстановлено записей: ${res.restored_universe_nodes}.`);
+                } catch (err) {
+                  setUrlSavedMsg(err instanceof Error ? err.message : 'Ошибка проверки архива.');
+                }
+              }}
+            />
+          </label>
+        </div>
+      </section>
+
+      <BridgeV2Panel />
+
+      <section className="surface-card">
+        <span className="card-kicker">Архив старых записей</span>
+        <h2 className="card-heading">Экспорт голосовых заметок</h2>
+        <p className="muted-text">
+          Голосовой раздел убран из основного меню. Все прежние записи сохранены в базе и доступны для скачивания в один клик.
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', marginTop: '0.6rem' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={async () => {
+              try {
+                const entries = await apiRequest<unknown[]>('/api/voice', {
+                  headers: { 'x-profile-id': activeProfile.id },
+                });
+                const blob = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `deep-voice-legacy-${activeProfile.id}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                setUrlSavedMsg(`Экспортировано архивных записей DEEP VOICE: ${entries.length}.`);
+              } catch {
+                setUrlSavedMsg('Не удалось загрузить архив DEEP VOICE.');
+              }
+            }}
+          >
+            <DownloadIcon />
+            <span>Экспортировать архив DEEP VOICE (JSON)</span>
+          </button>
+        </div>
+      </section>
 
       <section className="surface-card">
         <h2 className="card-heading">Журнал синхронизации и доступа (последние {auditLogs.length})</h2>

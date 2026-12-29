@@ -27,6 +27,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { decryptSensitive, encryptSensitive } from './crypto';
+import { exportPersonalAndOwnDuoFromRegistry, wipeProfileDataInTx } from './dataRegistry';
 
 const dataDir = path.resolve(process.cwd(), 'server', 'data');
 if (!fs.existsSync(dataDir)) {
@@ -102,6 +103,8 @@ export const db = dbConn;
 
 db.exec(`
   PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA busy_timeout = 5000;
   PRAGMA foreign_keys = ON;
 
   CREATE TABLE IF NOT EXISTS profiles (
@@ -125,11 +128,16 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS auth_sessions (
-    token TEXT PRIMARY KEY,
+    token_hash TEXT PRIMARY KEY,
     username TEXT NOT NULL,
+    account_id TEXT,
+    bound_role TEXT DEFAULT 'owner',
     last_activity_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
   );
+
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_account ON auth_sessions(account_id);
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);
 
   CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY,
@@ -370,7 +378,7 @@ export function logAudit(
   db.prepare(
     'INSERT INTO audit_logs (id, profile_id, channel, action, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(
-    `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    `aud_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
     profileId,
     channel,
     action,
@@ -1125,77 +1133,24 @@ export function listClinicalAlerts(profileId: string): ClinicalAlertRecord[] {
 }
 
 export function wipeProfileData(profileId: string): void {
-  const tables = [
-    'assessment_answers',
-    'fear_entries',
-    'habits_answers',
-    'habit_cravings',
-    'habit_plans',
-    'reports',
-    'ai_messages',
-    'ai_conversations',
-    'goals',
-    'calendar_events',
-    'state_checkins',
-    'period_reviews',
-    'reminder_settings',
-    'push_subscriptions',
-    'telegram_links',
-    'telegram_link_codes',
-    'care_help_requests',
-    'clinical_alerts',
-    'mind_nodes',
-    'personal_dna',
-    'decision_lab',
-    'assessment_studio_sessions',
-    'voice_entries',
-    'life_chapters',
-    'life_events',
-    'memory_capsules',
-    'skill_progress',
-    'wear_consents',
-    'wear_metrics',
-    'relationship_members',
-    'care_timeline',
-    'care_support_plans',
-    'granular_consents',
-    'data_provenance',
-    'consents',
-    'audit_logs',
-  ];
-  for (const tbl of tables) {
-    try {
-      db.prepare(`DELETE FROM ${tbl} WHERE profile_id = ?`).run(profileId);
-    } catch {
-      // Ignore if table not yet initialized
-    }
-  }
+  db.exec('BEGIN IMMEDIATE;');
   try {
-    db.prepare('DELETE FROM bridge_shares WHERE author_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM disclosure_grants WHERE owner_profile_id = ?').run(profileId);
-    db.prepare('DELETE FROM server_settings WHERE key = ? OR key = ?').run(
-      `sec_consent_epoch:${profileId}`,
-      `sec_care_internal_notes_v1:${profileId}`
-    );
-    const delRow = getServerSetting('sec_care_delegations_v1');
-    if (delRow) {
-      try {
-        const list = JSON.parse(delRow) as Array<{ wardProfileId?: string }>;
-        if (Array.isArray(list)) {
-          setServerSetting('sec_care_delegations_v1', JSON.stringify(list.filter((d) => d.wardProfileId !== profileId)));
-        }
-      } catch {
-        // Ignore parse error
-      }
+    wipeProfileDataInTx(db, profileId);
+    db.exec('COMMIT;');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK;');
+    } catch {
+      // Ignore secondary rollback failure
     }
-  } catch {
-    // Ignore
+    throw err;
   }
 }
 
 export function exportProfileData(profileId: string): Record<string, unknown> {
   logAudit(profileId, 'web', 'DATA_EXPORTED', 'Экспорт полного JSON-архива профиля');
-  // InternalClinicalNote and non-consented partner data are NEVER stored in these tables and remain excluded
+  const reg = exportPersonalAndOwnDuoFromRegistry(db, profileId);
+  // InternalClinicalNote and non-consented partner data/drafts are strictly excluded by dataRegistry
   return {
     exportedAt: new Date().toISOString(),
     profile: getProfile(profileId),
@@ -1214,7 +1169,15 @@ export function exportProfileData(profileId: string): Record<string, unknown> {
       ...c,
       messages: listMessages(profileId, c.id),
     })),
+    universe: {
+      nodes: reg.tables.universe_nodes || [],
+      edges: reg.tables.universe_edges || [],
+      antinomies: reg.tables.universe_antinomies || [],
+    },
     reminderSettings: getReminderSettings(profileId),
     auditLogs: listAuditLogs(profileId),
+    registryTables: reg.tables,
+    duoSharedOwnOnly: reg.duoSharedOwnOnly,
+    duoRules: reg.duoRules,
   };
 }

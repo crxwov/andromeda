@@ -1,0 +1,241 @@
+name: Deploy Production
+
+# OPS-02: Branch policy — production auto-deploy is bound strictly to `main`.
+# Do NOT merge `integrate/master-upgrade` or `fix/audit-remediation` into `main`
+# without explicit approval, because pushing to `main` triggers this workflow.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_ref:
+        description: 'Optional Git commit or tag to roll back to (leave empty to deploy latest main)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CARE_MINORS_ENABLED: 'false'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check required deploy secrets
+        id: check_secrets
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
+          DEPLOY_STOP_CMD: ${{ secrets.DEPLOY_STOP_CMD }}
+          DEPLOY_START_CMD: ${{ secrets.DEPLOY_START_CMD }}
+        run: |
+          MISSING=""
+          [ -z "$DEPLOY_HOST" ] && MISSING="$MISSING DEPLOY_HOST"
+          [ -z "$DEPLOY_USER" ] && MISSING="$MISSING DEPLOY_USER"
+          [ -z "$DEPLOY_SSH_KEY" ] && MISSING="$MISSING DEPLOY_SSH_KEY"
+          [ -z "$DEPLOY_APP_DIR" ] && MISSING="$MISSING DEPLOY_APP_DIR"
+          [ -z "$DEPLOY_STOP_CMD" ] && MISSING="$MISSING DEPLOY_STOP_CMD"
+          [ -z "$DEPLOY_START_CMD" ] && MISSING="$MISSING DEPLOY_START_CMD"
+          if [ -n "$MISSING" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Production deploy aborted: required secrets missing (DEPLOY_STOP_CMD and DEPLOY_START_CMD are mandatory to quiesce writes before backup):$MISSING"
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify tests before deploy
+        if: steps.check_secrets.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install, build, and test
+        if: steps.check_secrets.outputs.configured == 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm test
+
+      - name: Save rollback tag on GitHub (previous commit)
+        if: steps.check_secrets.outputs.configured == 'true' && inputs.rollback_ref == ''
+        run: |
+          if git rev-parse HEAD~1 >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f rollback-prev HEAD~1
+            git push origin rollback-prev --force
+          fi
+
+      - name: Deploy over SSH with guaranteed restart, quiesced backup & DB rollback
+        if: steps.check_secrets.outputs.configured == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}
+          DEPLOY_STOP_CMD: ${{ secrets.DEPLOY_STOP_CMD }}
+          DEPLOY_START_CMD: ${{ secrets.DEPLOY_START_CMD }}
+          DEPLOY_BACKUP_DIR: ${{ secrets.DEPLOY_BACKUP_DIR }}
+          TARGET_REF: ${{ inputs.rollback_ref || github.sha }}
+        run: |
+          set -euo pipefail
+          PORT="${DEPLOY_PORT:-22}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -i ~/.ssh/deploy_key -p "$PORT" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            APP_DIR="$DEPLOY_APP_DIR" \
+            STOP_CMD="$DEPLOY_STOP_CMD" \
+            START_CMD="$DEPLOY_START_CMD" \
+            BACKUP_ROOT="${DEPLOY_BACKUP_DIR:-}" \
+            TARGET_REF="$TARGET_REF" \
+            'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          if [ -z "$STOP_CMD" ] || [ -z "$START_CMD" ]; then
+            echo "ERROR: DEPLOY_STOP_CMD and DEPLOY_START_CMD must both be non-empty. Aborting before touching service or DB."
+            exit 1
+          fi
+
+          PREV_COMMIT="$(git rev-parse HEAD)"
+          echo "$PREV_COMMIT" > .last_good_commit
+
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          # OPS-01 / SEC-05: store DB backups outside git checkout; NEVER copy .encryption.key beside DB backups.
+          BK_BASE="${BACKUP_ROOT:-$(dirname "$APP_DIR")/andromeda-backups}"
+          BK_DIR="$BK_BASE/deploy-$TS"
+          mkdir -p "$BK_DIR"
+          chmod 700 "$BK_BASE" "$BK_DIR"
+
+          # Read .env paths safely via Node (matches server/loadEnv.ts without executing shell code or printing secrets)
+          read_env_var() {
+            node --input-type=module -e "
+              import fs from 'node:fs';
+              if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+              const v = process.env[process.argv[1]];
+              if (v) process.stdout.write(v.trim());
+            " "$1"
+          }
+          ENV_DB_PATH="$(read_env_var DEEP_PROFILE_DB_PATH)"
+          ENV_JOURNAL_PATH="$(read_env_var DEEP_PROFILE_DELETION_JOURNAL_PATH)"
+          ENV_KEY_SET="$(node --input-type=module -e "
+            import fs from 'node:fs';
+            if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+            process.stdout.write(process.env.DEEP_PROFILE_ENCRYPTION_KEY?.trim() ? '1' : '0');
+          ")"
+          DB_FILE="${ENV_DB_PATH:-$APP_DIR/server/data/deep-profile.sqlite}"
+          JOURNAL_FILE="${ENV_JOURNAL_PATH:-$APP_DIR/server/data/deletion-journal.jsonl}"
+          BK_DB="$BK_DIR/deep-profile.sqlite"
+
+          SERVICE_STOPPED=0
+          CODE_CHANGED=0
+          DB_MAY_BE_MIGRATED=0
+          BACKUP_VERIFIED=0
+          DEPLOY_OK=0
+
+          cleanup_on_exit() {
+            local rc=$?
+            if [ "$DEPLOY_OK" -eq 1 ]; then
+              return 0
+            fi
+            echo "Deploy failed (exit=$rc). Running guaranteed recovery so service is not left stopped..."
+            set +e
+            if [ "$DB_MAY_BE_MIGRATED" -eq 1 ] && [ "$BACKUP_VERIFIED" -eq 1 ] && [ -f "$BK_DB" ]; then
+              eval "$STOP_CMD" >/dev/null 2>&1 || true
+              [ -f "$DB_FILE" ] && mv "$DB_FILE" "${DB_FILE}.failed-$TS"
+              rm -f "${DB_FILE}-wal" "${DB_FILE}-shm"
+              cp -p "$BK_DB" "$DB_FILE"
+              chmod 600 "$DB_FILE"
+              if [ -f "$JOURNAL_FILE" ]; then
+                node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs --replay-only "$DB_FILE" "$JOURNAL_FILE"
+              fi
+            fi
+            if [ "$CODE_CHANGED" -eq 1 ]; then
+              git checkout --detach "$PREV_COMMIT"
+              npm ci --no-audit --no-fund
+              npm run build
+            fi
+            if [ "$SERVICE_STOPPED" -eq 1 ]; then
+              echo "Restarting service via DEPLOY_START_CMD..."
+              eval "$START_CMD"
+              sleep 2
+              curl -sf --max-time 10 https://yayca.duckdns.org/api/health >/dev/null && echo "Recovery health OK" || echo "WARNING: Recovery health check failed; inspect server logs!"
+            fi
+            exit "$rc"
+          }
+          trap cleanup_on_exit EXIT
+
+          # Verify encryption key is present (without printing, moving, regenerating, or copying it next to DB backup)
+          if [ "$ENV_KEY_SET" != "1" ] && [ ! -f "$APP_DIR/server/data/.encryption.key" ]; then
+            echo "ERROR: encryption key not found in env/.env (DEEP_PROFILE_ENCRYPTION_KEY) or $APP_DIR/server/data/.encryption.key"
+            exit 1
+          fi
+
+          # Stop service BEFORE backup so writes are quiesced and rollback cannot erase post-backup writes
+          echo "Stopping service before backup..."
+          eval "$STOP_CMD"
+          SERVICE_STOPPED=1
+
+          # Deploy MUST NOT continue without a verified backup when a DB file exists
+          if [ -f "$DB_FILE" ]; then
+            node --input-type=module -e "
+              import { DatabaseSync } from 'node:sqlite';
+              const db = new DatabaseSync(process.argv[1]);
+              db.exec(\"VACUUM INTO '\" + process.argv[2].replace(/'/g, \"''\") + \"'\");
+              db.close();
+              const check = new DatabaseSync(process.argv[2], { readOnly: true });
+              const res = check.prepare('PRAGMA integrity_check;').get();
+              check.close();
+              if (!res || res.integrity_check !== 'ok') {
+                console.error('Integrity check failed:', res);
+                process.exit(1);
+              }
+              console.log('Backup OK & integrity verified:', process.argv[2]);
+            " "$DB_FILE" "$BK_DB"
+            [ -s "$BK_DB" ] || { echo "ERROR: backup file missing or empty: $BK_DB"; exit 1; }
+            chmod 600 "$BK_DB"
+            BACKUP_VERIFIED=1
+          fi
+
+          git fetch --all --tags
+          git checkout --detach "$TARGET_REF"
+          CODE_CHANGED=1
+          npm ci --no-audit --no-fund
+          npm run build
+
+          DB_MAY_BE_MIGRATED=1
+          eval "$START_CMD"
+          SERVICE_STOPPED=0
+
+          sleep 3
+          if ! curl -sf --max-time 10 https://yayca.duckdns.org/api/health >/dev/null; then
+            SERVICE_STOPPED=1
+            echo "Health check failed after start! Triggering rollback..."
+            exit 1
+          fi
+
+          DEPLOY_OK=1
+          # Retain only the 10 most recent deploy backups
+          ls -1dt "$BK_BASE"/deploy-* 2>/dev/null | tail -n +11 | xargs -r rm -rf
+          echo "Deploy OK: $(git rev-parse --short HEAD)"
+          REMOTE

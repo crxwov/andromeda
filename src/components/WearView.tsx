@@ -3,7 +3,7 @@ import type { StateCheckin, WearConsents, WearMetricEntry } from '../../shared/t
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
 import { isNativeMobile } from '../utils/nativeMobile';
-import { TrashIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 interface WearViewProps {
   profileId: string;
@@ -130,7 +130,7 @@ export const WearView: React.FC<WearViewProps> = ({ profileId, checkins }) => {
             <div className="grid-2">
               <div className="field-group">
                 <label className="field-label">Дата</label>
-                <input type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
+                <input aria-label="Дата измерения" type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
               </div>
               <div className="field-group">
                 <label className="field-label">Сон (часы) {consents.sleep ? '' : '· выключено'}</label>
@@ -177,9 +177,13 @@ export const WearView: React.FC<WearViewProps> = ({ profileId, checkins }) => {
                   {m.restingHeartRate !== undefined ? `Пульс: ${m.restingHeartRate} · ` : ''}
                   {m.recoveryNote || ''}
                 </span>
-                <button type="button" className="icon-pill-btn" onClick={async () => { await apiRequest(`/api/wear/metrics/${m.id}`, { method: 'DELETE' }); await loadWear(); }} aria-label="Удалить метрику">
-                  <TrashIcon />
-                </button>
+                <ConfirmDeleteButton
+                  ariaLabel="Удалить метрику"
+                  onConfirm={async () => {
+                    await apiRequest(`/api/wear/metrics/${m.id}`, { method: 'DELETE' });
+                    await loadWear();
+                  }}
+                />
               </div>
             ))}
           </div>

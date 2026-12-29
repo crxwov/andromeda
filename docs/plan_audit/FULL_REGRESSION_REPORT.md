@@ -1,0 +1,23 @@
+# FULL_REGRESSION_REPORT & RELEASE_TEST_MATRIX — DEEP PROFILE 2.0 (PROMPT 16 / RC2)
+
+- **Version**: `DEEP PROFILE 2.0 RC2` (local verified snapshot)
+- **Backup Checkpoint**: `server/backups/deep-profile-pre-rc2.sqlite` (`1122304` B, SHA-256 `5280f34662b753d0ee7f20312a20fe04b88fb0c374e7d757c73b1844c4db0bad`, isolated restore `integrity_check = ok`, `fkErrors = 0`, `5` profiles preserved).
+- **Requirement -> Implementation -> Test Matrix**:
+  - `PROMPT 01` Audit -> `docs/plan_audit/AUDIT_*.md` -> `p01_db_and_routes.mjs` (PASSED)
+  - `PROMPT 02` Defects -> `server/index.ts`, `server/db.ts`, `timeAndFutures.ts`, `developmentLab.ts`, `creativeResearchSocial.ts` -> `tests/p02_defects.test.mjs` (PASSED)
+  - `PROMPT 03` DEEP SOLO (18 domains + non-promotion) -> `digitalTwin.ts`, `apiV1.ts`, `knowledgeMemoryCore.ts` -> `tests/p03_solo_lifecycle.test.mjs` (PASSED)
+  - `PROMPT 04` ASTROCORTEX (15 star types + merge dedup + CDP) -> `universe.ts`, `astrocortex.ts`, `Universe3DCanvas.tsx` -> `tests/p04_astrocortex.test.mjs` + `artifacts/plan_audit/p04_universe_cdp.mjs` (PASSED: 4 viewports, WebGL context loss/restore, 2D/List, reduced motion)
+  - `PROMPT 05` DEEP DUO (3-user lifecycle + agreement termination) -> `apiV1.ts`, `duoCareBridgeV2.ts` -> `tests/p05_duo_lifecycle.test.mjs` (PASSED)
+  - `PROMPT 06` DEEP CARE (5-account RBAC + minors locked) -> `careEnhanced.ts`, `duoCareBridgeV2.ts`, `security/core.ts` -> `tests/p06_care_isolation.test.mjs` (PASSED)
+  - `PROMPT 07` DEEP BRIDGE (6 directions + epoch revoke on approve/execute) -> `duoCareBridgeV2.ts` -> `tests/p07_bridge_governance.test.mjs` (PASSED)
+  - `PROMPT 08/09` AI Core & Deep Agent (approval/replay/cancel) -> `aiOrchestrator.ts`, `agentAndPlatform.ts` -> `tests/p08_p09_core_agent.test.mjs` (PASSED)
+  - `PROMPT 10` Full Integration (Flows 1–10) -> cross-module -> `tests/p10_integration_suite.test.mjs`
+  - `PROMPT 11` Security & Privacy (IDOR, MIME spoof, AES tamper, minors) -> `docs/plan_audit/{SECURITY_AUDIT,PRIVACY_AUDIT,THREAT_MODEL,REMEDIATION_PLAN}.md` -> `tests/p11_adversarial_security.test.mjs`
+  - `PROMPT 12` UX & 8-viewport Responsive + A11y -> `artifacts/plan_audit/p12_ux_cdp.mjs` (PASSED: `320..1920`, `overflowX: false`, `0` unlabeled buttons, `0` console/net errors)
+  - `PROMPT 13` Performance Baseline -> `docs/plan_audit/{PERFORMANCE_BASELINE,BOTTLENECK_REPORT,SCALABILITY_REPORT,CAPACITY_PLAN}.md` (PASSED local measurements; real GPU 50k/100k open)
+  - `PROMPT 14` Live AI Provider -> `BLOCKED` (no live API key / paid model access configured; local `AI_NOT_CONFIGURED` refusal & safety guards verified)
+  - `PROMPT 15` Production Infrastructure -> `BLOCKED` (external hosting, TLS/DNS, KMS/Vault, off-site backup, SMTP/OTP, FCM push require owner approval/accounts)
+  - `PROMPT 17` Closed Beta Preparation -> Local runbook & privacy-safe checklist documented below (`KNOWN_ISSUES.md` + `USER_GUIDE.md`); staging/beta host provisioning `BLOCKED`
+  - `PROMPT 18` Closed Beta Testing with Real Users -> `BLOCKED` (no real beta participants available; synthetic tests only, never fabricated)
+  - `PROMPT 19` RC2 Build & Backup Checkpoint -> DONE (local RC2 build, test run, fresh SHA-256 backup + isolated restore verified)
+  - `PROMPT 20` Production Release -> **`RELEASE BLOCKED`** pending external blockers (`PROMPT 14`, `15`, `18`, legal review, independent pentest, and explicit owner authorization)

@@ -1,0 +1,302 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #030508;
+  color: #edf2f8;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.stellar-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.stellar-canvas-host {
+  position: absolute;
+  inset: 0;
+}
+
+/* Ultra-minimal scientific observatory chrome — never clutters space */
+.stellar-hud-top {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.stellar-brand,
+.stellar-controls,
+.stellar-scale-bar,
+.stellar-inspector,
+.stellar-telemetry,
+.stellar-back-link {
+  pointer-events: auto;
+}
+
+.stellar-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: rgba(8, 12, 20, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(12px);
+}
+
+.stellar-brand-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #f3f6fc;
+}
+
+.stellar-brand-sub {
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: rgba(196, 211, 232, 0.72);
+}
+
+.stellar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.stellar-pill,
+.stellar-select {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(8, 12, 20, 0.58);
+  color: rgba(232, 240, 250, 0.9);
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.stellar-pill:hover,
+.stellar-select:hover {
+  background: rgba(20, 29, 44, 0.78);
+  border-color: rgba(170, 206, 255, 0.34);
+}
+
+.stellar-pill[data-active="true"] {
+  background: rgba(112, 165, 235, 0.24);
+  border-color: rgba(142, 192, 255, 0.55);
+  color: #f6faff;
+}
+
+.stellar-select option {
+  background: #0c111b;
+  color: #edf2f8;
+}
+
+.stellar-scale-bar {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 12px;
+  background: rgba(8, 12, 20, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(14px);
+  z-index: 10;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+
+.stellar-telemetry {
+  position: fixed;
+  bottom: 18px;
+  left: 16px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(8, 12, 20, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  font-size: 10.5px;
+  color: rgba(196, 211, 232, 0.78);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  z-index: 10;
+}
+
+.stellar-legend {
+  position: fixed;
+  bottom: 18px;
+  right: 16px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(8, 12, 20, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  font-size: 10.5px;
+  color: rgba(196, 211, 232, 0.74);
+  line-height: 1.55;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.stellar-inspector {
+  position: fixed;
+  top: 74px;
+  right: 16px;
+  width: min(300px, calc(100vw - 32px));
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: rgba(8, 12, 20, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 11;
+}
+
+.stellar-origin-badge {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.stellar-origin-badge[data-origin="real_catalog"] {
+  background: rgba(140, 178, 224, 0.18);
+  color: #cfe4ff;
+  border: 1px solid rgba(140, 178, 224, 0.35);
+}
+
+.stellar-origin-badge[data-origin="demo_psychological_node"] {
+  background: rgba(88, 185, 214, 0.18);
+  color: #9de8ff;
+  border: 1px solid rgba(88, 185, 214, 0.35);
+}
+
+.stellar-inspector-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #f4f8ff;
+}
+
+.stellar-inspector-meta {
+  font-size: 11px;
+  color: rgba(196, 211, 232, 0.75);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+}
+
+.stellar-inspector-desc {
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: rgba(218, 228, 244, 0.85);
+}
+
+.stellar-hover-tip {
+  position: fixed;
+  pointer-events: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(8, 12, 20, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+  color: #eef4fc;
+  z-index: 12;
+  white-space: nowrap;
+}
+
+.stellar-search-dropdown {
+  position: fixed;
+  top: 58px;
+  left: 16px;
+  width: min(290px, calc(100vw - 32px));
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: rgba(8, 12, 20, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  z-index: 13;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+
+.stellar-search-item {
+  border: none;
+  background: transparent;
+  color: #e6eef9;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stellar-search-item:hover {
+  background: rgba(126, 174, 240, 0.18);
+}
+
+.stellar-error {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #06090f;
+  color: #dbe6f5;
+  text-align: center;
+}
+
+@media (max-width: 780px) {
+  .stellar-telemetry,
+  .stellar-legend {
+    display: none;
+  }
+  .stellar-scale-bar {
+    bottom: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stellar-pill,
+  .stellar-select {
+    transition: none;
+  }
+}

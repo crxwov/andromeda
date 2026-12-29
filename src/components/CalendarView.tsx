@@ -221,7 +221,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Например: выйти на прогулку на 15 минут"
             />
-            <select className="field-select" value={kind} onChange={(e) => setKind(e.target.value as CalendarItemKind)}>
+            <select aria-label="Тип события календаря" className="field-select" value={kind} onChange={(e) => setKind(e.target.value as CalendarItemKind)}>
               <option value="task">Задача</option>
               <option value="exercise">Упражнение ИИ</option>
               <option value="goal_step">Шаг к цели</option>
@@ -229,7 +229,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <option value="event">Важное событие</option>
               <option value="checkin_marker">Контрольный опрос</option>
             </select>
-            <select className="field-select" value={recurrence} onChange={(e) => setRecurrence(e.target.value as RecurrenceRule)}>
+            <select aria-label="Повторение события" className="field-select" value={recurrence} onChange={(e) => setRecurrence(e.target.value as RecurrenceRule)}>
               <option value="none">Без повторения</option>
               <option value="daily">Ежедневно</option>
               <option value="weekdays">По будням</option>
@@ -238,14 +238,23 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </div>
 
           <div className="grid-3">
-            <input type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
-            <input type="time" className="field-input" value={time} onChange={(e) => setTime(e.target.value)} />
-            <select className="field-select" value={goalId} onChange={(e) => setGoalId(e.target.value)}>
-              <option value="">Без привязки к цели</option>
-              {goals.map((g) => (
-                <option key={g.id} value={g.id}>{g.title}</option>
-              ))}
-            </select>
+            <label className="field-group" style={{ gap: '0.25rem' }}>
+              <span className="field-label" style={{ fontSize: '0.72rem' }}>Дата</span>
+              <input aria-label="Дата события календаря" type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <label className="field-group" style={{ gap: '0.25rem' }}>
+              <span className="field-label" style={{ fontSize: '0.72rem' }}>Время уведомления (во сколько напомнить)</span>
+              <input aria-label="Время уведомления" type="time" className="field-input" value={time} onChange={(e) => setTime(e.target.value)} />
+            </label>
+            <label className="field-group" style={{ gap: '0.25rem' }}>
+              <span className="field-label" style={{ fontSize: '0.72rem' }}>Цель (если нужно)</span>
+              <select aria-label="Связанная цель" className="field-select" value={goalId} onChange={(e) => setGoalId(e.target.value)}>
+                <option value="">Без привязки к цели</option>
+                {goals.map((g) => (
+                  <option key={g.id} value={g.id}>{g.title}</option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>

@@ -36,6 +36,7 @@ before(async () => {
       PORT: String(TEST_PORT),
       HOST: '127.0.0.1',
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DEEP_PROFILE_VOICE_DIR: voiceDir,
     },
     stdio: 'pipe',
@@ -55,7 +56,7 @@ before(async () => {
 after(() => {
   if (serverProc && !serverProc.killed) serverProc.kill('SIGTERM');
   try {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   } catch {
     // Windows file handles cleanup best effort
   }
@@ -462,16 +463,17 @@ test('Phase A Security: Multi-user Auth Session Binding, Role Escalation Block, 
   assert.equal(aliceReg.json.status.singleUserDemoMode, false);
   const aliceH = { 'x-auth-token': aliceReg.json.token };
 
-  // Public signup by second user (Bob) -> strictly 'member' with isolated personal profile
+  // Unauthenticated signup by second user is now closed by default (SEC-02)
   const hackerSignup = await api('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify({ username: 'hacker_admin', password: 'password_1234', accountRole: 'care_admin' }),
   });
   assert.equal(hackerSignup.status, 403);
-  assert.equal(hackerSignup.json.code, 'ROLE_PROVISION_FORBIDDEN');
+  assert.equal(hackerSignup.json.code, 'REGISTRATION_CLOSED');
 
   const bobReg = await api('/api/auth/register', {
     method: 'POST',
+    headers: aliceH,
     body: JSON.stringify({ username: 'bob_duo', password: 'bob_strong_password', displayName: 'Боб' }),
   });
   assert.equal(bobReg.status, 200);

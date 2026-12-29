@@ -1,4 +1,8 @@
+import './loadEnv';
+import './startupGuard';
 import express from 'express';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +28,7 @@ import {
   getHealthStatus,
   resolveAiConfig,
   saveServerAiSettings,
+  validateAiBaseUrl,
 } from './aiClient';
 import {
   decomposeGoalWithAi,
@@ -37,15 +42,29 @@ import {
 import {
   AuthError,
   bindProfileToAccount,
+  changeAccountPassword,
+  createAuthInvite,
+  deleteAccountInTx,
   disableAuthAccount,
+  grantProfileBindConsent,
   hasAuthAccount,
+  isExplicitDevMode,
+  listActiveSessions,
   listAuthAccounts,
+  listAuthInvites,
+  listProfileBindConsents,
   loginAccount,
   logoutSession,
   registerAccount,
+  revokeAllSessionsForAccount,
+  revokeAuthInvite,
+  revokeProfileBindConsent,
+  revokeSessionByPublicId,
   setAutoLockMinutes,
   validateAndTouchSession,
+  verifyAccountPasswordByToken,
 } from './auth';
+import { decryptSensitive, encryptSensitive } from './crypto';
 import {
   addCareHelpRequest,
   addClinicalAlert,
@@ -92,16 +111,16 @@ import {
   upsertCalendarEvent,
   upsertGoal,
   upsertHabitAnswer,
-  wipeProfileData,
 } from './db';
 import { buildCalendarIcs } from './ics';
 import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler } from './pushService';
-import { assertCareAccess, findActiveCareDelegation, validateBridgeDirection } from './security/core';
+import { assertCareAccess, findActiveCareDelegation, isProductionEnvironment, runInSqliteTx, validateBridgeDirection } from './security/core';
 import {
   detectAbuseOrImmediateThreat,
   detectAnswerCrisis,
   detectCheckinCrisis,
   detectHabitMedicalEmergency,
+  detectTextCrisis,
 } from './safety';
 import {
   createTelegramLinkCode,
@@ -121,15 +140,49 @@ import {
   sendError,
 } from './middleware';
 import { migrateUpPhaseA } from './migrations/phaseA';
+import { migrateUniverseV1 } from './migrations/universeV1';
+import { migrateCoreV1 } from './migrations/coreV1';
+import { migrateCoreV2 } from './migrations/coreV2';
+import { migrateEcosystemV2 } from './migrations/ecosystemV2';
+import { migratePhase10 } from './migrations/phase10';
+import { migrateSessionHashing } from './migrations/sessionHashing';
+import { migrateAuthInvites } from './migrations/authInvites';
+import { migrateDataHygiene } from './migrations/dataHygiene';
+import {
+  flushPendingFileDeletions,
+  persistDeletionTombstones,
+  wipeProfileDataInTx,
+} from './dataRegistry';
 import { governanceRouter } from './modules/governance';
 import { initSchemaV4 } from './modules/schemaV4';
 import { lifeRouter, mindRouter, skillsRouter, studioRouter, wearRouter } from './modules/mindLifeSkills';
-import { deleteProfileVoiceFiles, voiceRouter } from './modules/voice';
+import { getProfileVoiceDirPath, voiceRouter } from './modules/voice';
 import { bridgeRouter, relationshipsRouter } from './modules/relationshipsBridge';
 import { careExtendedRouter } from './modules/careEnhanced';
+import { universeRouter } from './modules/universe';
+import { insightsRouter } from './modules/insights';
+import { apiV1Router } from './modules/apiV1';
+import { emailOtpRouter } from './modules/emailOtp';
+import { astrocortexRouter } from './modules/astrocortex';
+import { digitalTwinRouter } from './modules/digitalTwin';
+import { intelligenceCoreRouter, knowledgeRouter, memoryV2Router } from './modules/knowledgeMemoryCore';
+import { anticipationsRouter, scenariosRouter, timeMachineRouter } from './modules/timeAndFutures';
+import { dreamsRouter, lifeSimulatorRouter, narrativesRouter, selfLabRouter } from './modules/developmentLab';
+import { creativeStudioRouter, researchLabRouter, socialIntelRouter } from './modules/creativeResearchSocial';
+import { adaptiveUiRouter, agentRouter, extensionsRouter, offlineSyncRouter, recoverInterruptedAgentTasks } from './modules/agentAndPlatform';
+import { bridgeV2Router, careV2Router, duoV2Router } from './modules/duoCareBridgeV2';
+import { createVerifiedRotatedBackup, getWorkerStats, startBackgroundWorkers, stopBackgroundWorkers } from './workers/backgroundWorkers';
 
 initSchemaV4();
 migrateUpPhaseA(db);
+migrateUniverseV1(db);
+migrateCoreV1(db);
+migrateCoreV2(db);
+migrateEcosystemV2(db);
+migratePhase10(db);
+migrateSessionHashing(db);
+migrateAuthInvites(db);
+migrateDataHygiene(db);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {
@@ -140,24 +193,80 @@ if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
 }
 
 const app = express();
-app.use(express.json({ limit: '12mb' }));
+// SEC-08: hide Express fingerprint header
+app.disable('x-powered-by');
+// SEC-04: trust first reverse proxy hop (nginx) so req.ip reflects client IP instead of proxy IP
+const trustProxyRaw = process.env.DEEP_PROFILE_TRUST_PROXY;
+if (trustProxyRaw === '0' || trustProxyRaw === 'false') {
+  app.set('trust proxy', false);
+} else {
+  const hops = Number(trustProxyRaw ?? 1);
+  app.set('trust proxy', Number.isFinite(hops) && hops >= 0 ? hops : 1);
+}
+// PERF-01: lightweight built-in gzip compression for compressible non-streaming, non-download, non-Range responses > 1 KB
+app.use((req, res, next) => {
+  const accept = String(req.headers['accept-encoding'] || '');
+  if (!accept.includes('gzip') || req.method === 'HEAD' || req.headers.range) {
+    next();
+    return;
+  }
+  const origSend = res.send.bind(res);
+  res.send = ((body?: unknown) => {
+    if (
+      res.headersSent ||
+      res.statusCode === 206 ||
+      res.getHeader('Content-Encoding') ||
+      res.getHeader('Content-Range')
+    ) {
+      return origSend(body);
+    }
+    const cd = String(res.getHeader('Content-Disposition') || '');
+    if (/attachment/i.test(cd)) return origSend(body);
+    const ct = String(res.getHeader('Content-Type') || '');
+    if (/text\/event-stream/i.test(ct)) return origSend(body);
+    // Express sets Content-Type to application/json or text/html only inside origSend for raw objects/strings.
+    const isCompressibleType =
+      /^(application\/(json|javascript)|text\/(plain|html|css|javascript|csv)|image\/svg\+xml)/i.test(ct) ||
+      (!ct && body !== null && (typeof body === 'string' || (typeof body === 'object' && !Buffer.isBuffer(body))));
+    if (!isCompressibleType || body === undefined || body === null) return origSend(body);
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
+    if (buf.length < 1024) return origSend(body);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.removeHeader('Content-Length');
+    if (!ct) {
+      res.setHeader('Content-Type', typeof body === 'string' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8');
+    }
+    return origSend(zlib.gzipSync(buf));
+  }) as typeof res.send;
+  next();
+});
+app.use(express.json({ limit: '15mb' }));
 
 // Security Headers + CORS for Capacitor Android WebView & local development
 app.use((req, res, next) => {
+  const prod = isProductionEnvironment();
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  if (prod) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  // SEC-08: omit localhost connect-src in production CSP
+  const connectSrc = prod
+    ? "connect-src 'self' capacitor://localhost"
+    : "connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost";
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; ${connectSrc}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`
   );
-  if (req.path.startsWith('/api/')) {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/v1/') || req.path.startsWith('/v2/')) {
     res.setHeader('Cache-Control', 'no-store');
   }
   const origin = req.headers.origin;
   if (origin && (origin.startsWith('http://127.0.0.1') || origin.startsWith('http://localhost') || origin.startsWith('capacitor://'))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-profile-id, x-auth-token');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-profile-id, x-auth-token, Idempotency-Key, x-idempotency-key');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   }
   if (req.method === 'OPTIONS') {
@@ -183,6 +292,53 @@ app.use('/api/voice', voiceRouter);
 app.use('/api/relationships', relationshipsRouter);
 app.use('/api/bridge', bridgeRouter);
 app.use('/api/care', careExtendedRouter);
+app.use('/api/universe', universeRouter);
+app.use('/api/insights', insightsRouter);
+app.use('/v1/auth/otp', emailOtpRouter);
+app.use('/v1/graph', astrocortexRouter);
+app.get('/v1/ops/workers-status', (_req, res) => {
+  const auth = res.locals.authStatus;
+  if (auth?.hasAccount && auth.accountRole !== 'owner') {
+    res.status(403).json({ code: 'OWNER_ONLY', message: 'Мониторинг фоновых воркеров доступен только владельцу.' });
+    return;
+  }
+  res.json(getWorkerStats());
+});
+app.post('/v1/ops/backup', (_req, res) => {
+  const auth = res.locals.authStatus;
+  if (auth?.hasAccount && auth.accountRole !== 'owner') {
+    res.status(403).json({ code: 'OWNER_ONLY', message: 'Запуск резервного копирования доступен только владельцу.' });
+    return;
+  }
+  try {
+    res.json(createVerifiedRotatedBackup());
+  } catch (err) {
+    sendError(res, err, 'Ошибка создания резервной копии.');
+  }
+});
+app.use('/v1', apiV1Router);
+// DEEP PROFILE 2.0 Ecosystem Routers (protected by requireAuthIfEnabled + authorizeAndResolveProfile + Cache-Control: no-store)
+app.use('/v2/twin', digitalTwinRouter);
+app.use('/v2/knowledge', knowledgeRouter);
+app.use('/v2/memory', memoryV2Router);
+app.use('/v2/core', intelligenceCoreRouter);
+app.use('/v2/time', timeMachineRouter);
+app.use('/v2/scenarios', scenariosRouter);
+app.use('/v2/anticipations', anticipationsRouter);
+app.use('/v2/dreams', dreamsRouter);
+app.use('/v2/experiments', selfLabRouter);
+app.use('/v2/simulations', lifeSimulatorRouter);
+app.use('/v2/narratives', narrativesRouter);
+app.use('/v2/creative', creativeStudioRouter);
+app.use('/v2/research', researchLabRouter);
+app.use('/v2/social', socialIntelRouter);
+app.use('/v2/agent', agentRouter);
+app.use('/v2/extensions', extensionsRouter);
+app.use('/v2/offline', offlineSyncRouter);
+app.use('/v2/ui-prefs', adaptiveUiRouter);
+app.use('/v2/duo', duoV2Router);
+app.use('/v2/care', careV2Router);
+app.use('/v2/bridge', bridgeV2Router);
 
 // Health & Auth
 app.get('/api/health', (_req, res) => {
@@ -194,7 +350,7 @@ app.get('/api/auth/status', (req, res) => {
 });
 
 app.post('/api/auth/register', authRateLimit, (req, res) => {
-  const { username, password, autoLockMinutes, displayName, accountRole, profileMode, careRole, bindProfileIds } = (req.body || {}) as {
+  const { username, password, autoLockMinutes, displayName, accountRole, profileMode, careRole, bindProfileIds, setupToken, inviteCode } = (req.body || {}) as {
     username?: string;
     password?: string;
     autoLockMinutes?: number;
@@ -203,9 +359,11 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
     profileMode?: ProfileMode;
     careRole?: CareStaffRole;
     bindProfileIds?: string[];
+    setupToken?: string;
+    inviteCode?: string;
   };
-  if (!username?.trim() || !password || password.length < 6) {
-    res.status(400).json({ code: 'INVALID_CREDENTIALS', message: 'Укажите логин и пароль длиной не менее 6 символов.' });
+  if (!username?.trim() || !password || password.length < 8) {
+    res.status(400).json({ code: 'INVALID_CREDENTIALS', message: 'Укажите логин и пароль длиной не менее 8 символов.' });
     return;
   }
   try {
@@ -215,11 +373,79 @@ app.post('/api/auth/register', authRateLimit, (req, res) => {
       profileMode,
       careRole,
       bindProfileIds,
+      setupToken,
+      inviteCode,
       actorToken: getAuthToken(req),
     });
     res.json(out);
   } catch (err) {
     sendError(res, err, 'Ошибка регистрации аккаунта.');
+  }
+});
+
+app.get('/api/auth/invites', (req, res) => {
+  try {
+    res.json({ items: listAuthInvites(getAuthToken(req)) });
+  } catch (err) {
+    sendError(res, err, 'Не удалось получить список приглашений.');
+  }
+});
+
+app.post('/api/auth/invites', (req, res) => {
+  try {
+    const { label, ttlHours } = (req.body || {}) as { label?: string; ttlHours?: number };
+    const created = createAuthInvite(getAuthToken(req), { label, ttlHours });
+    res.status(201).json(created);
+  } catch (err) {
+    sendError(res, err, 'Не удалось создать приглашение.');
+  }
+});
+
+app.delete('/api/auth/invites/:id', (req, res) => {
+  try {
+    const removed = revokeAuthInvite(getAuthToken(req), String(req.params.id || ''));
+    if (!removed) {
+      res.status(404).json({ code: 'INVITE_NOT_FOUND', message: 'Приглашение не найдено или уже использовано.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать приглашение.');
+  }
+});
+
+app.get('/api/auth/bind-consents', (req, res) => {
+  try {
+    res.json({ items: listProfileBindConsents(getAuthToken(req)) });
+  } catch (err) {
+    sendError(res, err, 'Не удалось получить список согласий на привязку.');
+  }
+});
+
+app.post('/api/auth/bind-consents', (req, res) => {
+  try {
+    const { profileId, targetUsername, ttlHours } = (req.body || {}) as {
+      profileId?: string;
+      targetUsername?: string;
+      ttlHours?: number;
+    };
+    const consent = grantProfileBindConsent(getAuthToken(req), String(profileId || ''), String(targetUsername || ''), ttlHours);
+    res.status(201).json(consent);
+  } catch (err) {
+    sendError(res, err, 'Не удалось выдать согласие на привязку профиля.');
+  }
+});
+
+app.delete('/api/auth/bind-consents/:id', (req, res) => {
+  try {
+    const removed = revokeProfileBindConsent(getAuthToken(req), String(req.params.id || ''));
+    if (!removed) {
+      res.status(404).json({ code: 'CONSENT_NOT_FOUND', message: 'Согласие не найдено или уже использовано.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать согласие на привязку.');
   }
 });
 
@@ -232,23 +458,92 @@ app.get('/api/auth/accounts', (req, res) => {
   res.json(listAuthAccounts());
 });
 
+const loginFailuresByUser = new Map<string, { count: number; resetAt: number }>();
+
 app.post('/api/auth/login', authRateLimit, (req, res) => {
   const { username, password } = (req.body || {}) as { username?: string; password?: string };
   if (!username || !password) {
     res.status(400).json({ code: 'MISSING_FIELDS', message: 'Введите имя пользователя и пароль.' });
     return;
   }
+  const userKey = username.trim().toLowerCase();
+  // SEC-04: rate-limit per (client IP + username) so one attacker IP cannot lock out the legitimate user
+  const clientIp = req.ip || req.socket.remoteAddress || 'local';
+  const attemptKey = `${clientIp}:${userKey}`;
+  const limitEnabled = process.env.DEEP_PROFILE_DISABLE_RATE_LIMIT !== '1';
+  if (limitEnabled) {
+    const rec = loginFailuresByUser.get(attemptKey);
+    if (rec && rec.resetAt > Date.now() && rec.count >= 12) {
+      res.setHeader('Retry-After', String(Math.ceil((rec.resetAt - Date.now()) / 1000)));
+      res.status(429).json({
+        code: 'ACCOUNT_LOGIN_RATE_LIMITED',
+        message: 'Слишком много неудачных попыток входа. Повторите позже.',
+      });
+      return;
+    }
+  }
   const out = loginAccount(username, password);
   if (!out) {
+    if (limitEnabled) {
+      const now = Date.now();
+      const rec = loginFailuresByUser.get(attemptKey);
+      if (!rec || rec.resetAt <= now) {
+        loginFailuresByUser.set(attemptKey, { count: 1, resetAt: now + 10 * 60_000 });
+      } else {
+        rec.count += 1;
+      }
+    }
     res.status(401).json({ code: 'BAD_CREDENTIALS', message: 'Неверное имя пользователя или пароль.' });
     return;
   }
+  loginFailuresByUser.delete(attemptKey);
   res.json(out);
 });
 
 app.post('/api/auth/logout', (req, res) => {
   logoutSession(getAuthToken(req));
   res.json({ ok: true });
+});
+
+app.get('/api/auth/sessions', (req, res) => {
+  try {
+    res.json({ items: listActiveSessions(getAuthToken(req)) });
+  } catch (err) {
+    sendError(res, err, 'Не удалось получить список сессий.');
+  }
+});
+
+app.delete('/api/auth/sessions/:sessionId', (req, res) => {
+  try {
+    const removed = revokeSessionByPublicId(getAuthToken(req), String(req.params.sessionId || ''));
+    if (!removed) {
+      res.status(404).json({ code: 'SESSION_NOT_FOUND', message: 'Сессия не найдена.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать сессию.');
+  }
+});
+
+app.post('/api/auth/sessions/revoke-all', (req, res) => {
+  try {
+    const keepCurrent = (req.body as { keepCurrent?: boolean } | undefined)?.keepCurrent !== false;
+    const revoked = revokeAllSessionsForAccount(getAuthToken(req), keepCurrent);
+    res.json({ ok: true, revoked });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать сессии.');
+  }
+});
+
+app.post('/api/auth/change-password', authRateLimit, (req, res) => {
+  try {
+    const { currentPassword, newPassword } = (req.body || {}) as { currentPassword?: string; newPassword?: string };
+    const out = changeAccountPassword(getAuthToken(req), String(currentPassword || ''), String(newPassword || ''));
+    res.json(out);
+  } catch (err) {
+    sendError(res, err, 'Не удалось изменить пароль.');
+  }
 });
 
 app.post('/api/auth/disable', (req, res) => {
@@ -273,31 +568,61 @@ app.patch('/api/auth/auto-lock', (req, res) => {
   res.json(validateAndTouchSession(getAuthToken(req)));
 });
 
-// Server-side AI settings
+// Server-side AI settings (SEC-03: owner-only, password re-auth, URL allowlist, key reset on host change)
 app.post('/api/settings/server-ai', (req, res) => {
-  const st = validateAndTouchSession(getAuthToken(req));
-  if (hasAuthAccount() && st.accountRole !== 'owner' && st.accountRole !== 'care_admin') {
-    res.status(403).json({ code: 'OWNER_OR_ADMIN_REQUIRED', message: 'Изменение серверных ключей ИИ доступно только владельцу или администратору.' });
-    return;
+  try {
+    const token = getAuthToken(req);
+    const st = validateAndTouchSession(token);
+    if (hasAuthAccount() && (!st.authenticated || st.accountRole !== 'owner')) {
+      res.status(403).json({
+        code: 'OWNER_ONLY',
+        message: 'Изменение серверных настроек ИИ доступно только владельцу (owner).',
+      });
+      return;
+    }
+    const { provider, apiKey, baseUrl, model, clear, currentPassword } = (req.body || {}) as {
+      provider?: 'gemini' | 'openai_compatible';
+      apiKey?: string;
+      baseUrl?: string;
+      model?: string;
+      clear?: boolean;
+      currentPassword?: string;
+    };
+    if (hasAuthAccount()) {
+      verifyAccountPasswordByToken(token, String(currentPassword || ''));
+    }
+    if (clear) {
+      clearServerAiSettings();
+      logAudit(st.allowedProfileIds?.[0] || 'personal-default', 'web', 'AI_PROVIDER_CLEARED', 'Настройки AI-провайдера очищены владельцем.');
+      res.json(getHealthStatus());
+      return;
+    }
+    if (provider !== 'gemini' && provider !== 'openai_compatible') {
+      res.status(400).json({ code: 'INVALID_PROVIDER', message: 'Неизвестный тип провайдера.' });
+      return;
+    }
+    let normalizedBaseUrl = baseUrl;
+    if (baseUrl !== undefined) {
+      const urlCheck = validateAiBaseUrl(baseUrl);
+      if (!urlCheck.ok) {
+        res.status(400).json({ code: 'AI_BASE_URL_NOT_ALLOWED', message: urlCheck.message });
+        return;
+      }
+      normalizedBaseUrl = urlCheck.normalized;
+    }
+    const change = saveServerAiSettings({ provider, apiKey, baseUrl: normalizedBaseUrl, model });
+    if (change.baseUrlChanged) {
+      logAudit(
+        st.allowedProfileIds?.[0] || 'personal-default',
+        'web',
+        'AI_PROVIDER_CHANGED',
+        `AI baseUrl changed: ${change.previousHost || 'default'} -> ${change.nextHost || 'default'} (keyReset=${change.keyReset})`
+      );
+    }
+    res.json({ ...getHealthStatus(), keyReset: change.keyReset, baseUrlChanged: change.baseUrlChanged });
+  } catch (err) {
+    sendError(res, err, 'Ошибка сохранения настроек AI-провайдера.');
   }
-  const { provider, apiKey, baseUrl, model, clear } = (req.body || {}) as {
-    provider?: 'gemini' | 'openai_compatible';
-    apiKey?: string;
-    baseUrl?: string;
-    model?: string;
-    clear?: boolean;
-  };
-  if (clear) {
-    clearServerAiSettings();
-    res.json(getHealthStatus());
-    return;
-  }
-  if (provider !== 'gemini' && provider !== 'openai_compatible') {
-    res.status(400).json({ code: 'INVALID_PROVIDER', message: 'Неизвестный тип провайдера.' });
-    return;
-  }
-  saveServerAiSettings({ provider, apiKey, baseUrl, model });
-  res.json(getHealthStatus());
 });
 
 app.post('/api/ai/test', aiRateLimit, async (_req, res) => {
@@ -514,7 +839,11 @@ app.post('/api/habits/answers', (req, res) => {
     updatedAt: new Date().toISOString(),
   });
   const medicalWarning = detectHabitMedicalEmergency(saved);
-  res.json({ answer: saved, medicalWarning });
+  const crisisTriggered = Boolean(saved.textValue && detectTextCrisis(saved.textValue));
+  if (crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, 'CARE MODE · Привычки', 'Сигнал безопасности в свободном ответе о привычках.');
+  }
+  res.json({ answer: saved, medicalWarning, crisisTriggered });
 });
 
 app.get('/api/habits/cravings', (req, res) => {
@@ -526,7 +855,7 @@ app.post('/api/habits/cravings', (req, res) => {
   const body = (req.body || {}) as Partial<HabitCravingLog>;
   const now = new Date().toISOString();
   const saved = saveHabitCraving({
-    id: body.id || `crv_${Date.now()}`,
+    id: body.id || `crv_${crypto.randomUUID()}`,
     profileId: profile.id,
     category: (body.category || 'nicotine') as Exclude<HabitCategory, 'reasons'>,
     date: body.date || now.slice(0, 10),
@@ -538,7 +867,13 @@ app.post('/api/habits/cravings', (req, res) => {
     reflection: body.reflection || '',
     createdAt: body.createdAt || now,
   });
-  res.json(saved);
+  const crisisTriggered = detectTextCrisis(
+    [saved.trigger, saved.alternativeUsed, saved.reflection, saved.substanceOrBehavior].join(' ')
+  );
+  if (crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, 'CARE MODE · Дневник тяги', 'Сигнал безопасности в записи о тяге.');
+  }
+  res.json(crisisTriggered ? { ...saved, crisisTriggered: true } : saved);
 });
 
 app.delete('/api/habits/cravings/:id', (req, res) => {
@@ -625,7 +960,7 @@ app.post('/api/assistant/conversations', (req, res) => {
   const now = new Date().toISOString();
   res.status(201).json(
     createConversation({
-      id: `conv_${Date.now()}`,
+      id: `conv_${crypto.randomUUID()}`,
       profileId: profile.id,
       topic: topic || 'free_dialog',
       title: title?.trim() || 'Новый диалог',
@@ -657,9 +992,24 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
   }
 
   const convId = req.params.id;
+  const idemRaw = String(req.header('Idempotency-Key') || req.header('x-idempotency-key') || '').trim();
+  const idemRoute = `POST:/api/assistant/conversations/${convId}/messages`;
+  const reqHash = crypto.createHash('sha256').update(JSON.stringify({ text: text.trim(), topic, createActionPlan })).digest('hex');
+  if (idemRaw) {
+    const cached = db
+      .prepare('SELECT status_code, response_enc FROM idempotency_keys WHERE profile_id = ? AND route = ? AND key = ?')
+      .get(profile.id, idemRoute, idemRaw) as { status_code: number; response_enc: string } | undefined;
+    if (cached) {
+      const plain = decryptSensitive(cached.response_enc);
+      if (plain) {
+        res.status(cached.status_code).json(JSON.parse(plain));
+        return;
+      }
+    }
+  }
   const history = listMessages(profile.id, convId);
   const userMsg = appendMessage(profile.id, {
-    id: `msg_${Date.now()}_u`,
+    id: `msg_${crypto.randomUUID()}_u`,
     conversationId: convId,
     role: 'user',
     content: text.trim(),
@@ -680,7 +1030,7 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
     }
 
     const assistantMsg = appendMessage(profile.id, {
-      id: `msg_${Date.now()}_a`,
+      id: `msg_${crypto.randomUUID()}_a`,
       conversationId: convId,
       role: aiOut.crisisTriggered ? 'system_crisis' : 'assistant',
       content: aiOut.replyText,
@@ -691,7 +1041,15 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
       createdAt: new Date().toISOString(),
     });
 
-    res.json({ userMsg, assistantMsg });
+    const payload = { userMsg, assistantMsg };
+    if (idemRaw) {
+      const nowIso = new Date().toISOString();
+      const expIso = new Date(Date.now() + 24 * 3600_000).toISOString();
+      db.prepare(
+        'INSERT OR IGNORE INTO idempotency_keys (key, profile_id, route, request_hash, status_code, response_enc, created_at, expires_at) VALUES (?, ?, ?, ?, 200, ?, ?, ?)'
+      ).run(idemRaw, profile.id, idemRoute, reqHash, encryptSensitive(JSON.stringify(payload)) || '', nowIso, expIso);
+    }
+    res.json(payload);
   } catch (err) {
     sendError(res, err, 'Ошибка при обращении к персональному помощнику.');
   }
@@ -710,19 +1068,44 @@ app.post('/api/goals', (req, res) => {
     return;
   }
   const now = new Date().toISOString();
-  res.json(
-    upsertGoal({
-      id: body.id || `goal_${Date.now()}`,
-      profileId: profile.id,
-      category: body.category || 'Личная цель',
-      title: body.title.trim(),
-      description: body.description?.trim() || '',
-      status: body.status || 'active',
-      subtasks: Array.isArray(body.subtasks) ? body.subtasks : [],
-      createdAt: body.createdAt || now,
-      updatedAt: now,
-    })
-  );
+  const idemRaw = String(req.header('Idempotency-Key') || req.header('x-idempotency-key') || '').trim();
+  const goalRoute = 'POST:/api/goals';
+  const reqHash = crypto.createHash('sha256').update(JSON.stringify({ title: body.title.trim(), description: body.description?.trim() || '' })).digest('hex');
+  if (idemRaw) {
+    const cached = db
+      .prepare('SELECT status_code, response_enc FROM idempotency_keys WHERE profile_id = ? AND route = ? AND key = ?')
+      .get(profile.id, goalRoute, idemRaw) as { status_code: number; response_enc: string } | undefined;
+    if (cached) {
+      const plain = decryptSensitive(cached.response_enc);
+      if (plain) {
+        res.status(cached.status_code).json(JSON.parse(plain));
+        return;
+      }
+    }
+  }
+  const savedGoal = upsertGoal({
+    id: body.id || `goal_${crypto.randomUUID()}`,
+    profileId: profile.id,
+    category: body.category || 'Личная цель',
+    title: body.title.trim(),
+    description: body.description?.trim() || '',
+    status: body.status || 'active',
+    subtasks: Array.isArray(body.subtasks) ? body.subtasks : [],
+    createdAt: body.createdAt || now,
+    updatedAt: now,
+  });
+  const crisisTriggered = detectTextCrisis([savedGoal.title, savedGoal.description].join(' '));
+  if (crisisTriggered && profile.mode === 'care') {
+    addClinicalAlert(profile.id, 'CARE MODE · Цели', 'Сигнал безопасности в описании цели.');
+  }
+  const out = crisisTriggered ? { ...savedGoal, crisisTriggered: true } : savedGoal;
+  if (idemRaw) {
+    const expIso = new Date(Date.now() + 24 * 3600_000).toISOString();
+    db.prepare(
+      'INSERT OR IGNORE INTO idempotency_keys (key, profile_id, route, request_hash, status_code, response_enc, created_at, expires_at) VALUES (?, ?, ?, ?, 200, ?, ?, ?)'
+    ).run(idemRaw, profile.id, goalRoute, reqHash, encryptSensitive(JSON.stringify(out)) || '', now, expIso);
+  }
+  res.json(out);
 });
 
 app.post('/api/goals/:id/decompose', async (req, res) => {
@@ -822,7 +1205,7 @@ app.post('/api/checkins', (req, res) => {
   const body = (req.body || {}) as Partial<StateCheckin>;
   const now = new Date().toISOString();
   const draft: StateCheckin = {
-    id: body.id || `chk_${Date.now()}`,
+    id: body.id || `chk_${crypto.randomUUID()}`,
     profileId: profile.id,
     cadence: body.cadence || 'daily',
     date: body.date || now.slice(0, 10),
@@ -1002,7 +1385,7 @@ app.post('/api/care/help-requests', (req, res) => {
       return;
     }
     const saved = addCareHelpRequest({
-      id: `care_req_${Date.now()}`,
+      id: `care_req_${crypto.randomUUID()}`,
       profileId: profile.id,
       summary: summary.trim(),
       excludePeopleNote: excludePeopleNote?.trim() || '',
@@ -1064,11 +1447,54 @@ app.get('/api/data/export', (req, res) => {
 });
 
 app.delete('/api/data/wipe', (req, res) => {
-  const pid = resolveProfile(req).id;
-  wipeProfileData(pid);
-  deleteProfileVoiceFiles(pid);
-  res.setHeader('Clear-Site-Data', '"cache", "storage"');
-  res.json({ ok: true });
+  try {
+    const token = getAuthToken(req);
+    const pid = resolveProfile(req).id;
+    const { currentPassword, deleteAccount } = (req.body || {}) as {
+      currentPassword?: string;
+      deleteAccount?: boolean;
+    };
+    let auth: ReturnType<typeof validateAndTouchSession> | null = null;
+    if (hasAuthAccount()) {
+      auth = verifyAccountPasswordByToken(token, String(currentPassword || ''));
+      // Security: delegated specialist access NEVER grants permission to wipe a ward profile
+      if (!(auth.allowedProfileIds || []).includes(pid)) {
+        throw new AuthError(
+          403,
+          'PROFILE_OWNER_REQUIRED',
+          'Удалить данные профиля может только его владелец.'
+        );
+      }
+    }
+
+    const voiceDirPath = getProfileVoiceDirPath(pid) || undefined;
+    const result = runInSqliteTx(() => {
+      const wiped = wipeProfileDataInTx(db, pid, {
+        voiceDirPath,
+        reason: deleteAccount ? 'account_delete' : 'profile_wipe',
+      });
+      if (deleteAccount && auth?.accountId) {
+        deleteAccountInTx(auth.accountId);
+      }
+      return wiped;
+    });
+
+    // Amendment #3 & #5: execute side effects strictly AFTER SQLite COMMIT succeeds
+    persistDeletionTombstones(result.tombstones);
+    const fileCleanup = flushPendingFileDeletions(db);
+
+    res.setHeader('Clear-Site-Data', '"cache", "storage"');
+    res.json({
+      ok: true,
+      deletedRows: result.deletedRows,
+      accountDeleted: Boolean(deleteAccount && auth?.accountId),
+      fileCleanup,
+      backupNotice:
+        'Рабочая база данных и файлы очищены. Ранее созданные резервные копии хранятся до истечения срока ротации; при восстановлении применяется журнал удалений.',
+    });
+  } catch (err) {
+    sendError(res, err, 'Ошибка полного удаления данных профиля.');
+  }
 });
 
 // Structured Route Error Handler (AuthError / HttpRouteError / AiServiceError)
@@ -1084,12 +1510,37 @@ app.use((err: unknown, _req: express.Request, res: express.Response, next: expre
   next(err);
 });
 
+// Explicit JSON 404 for unknown API routes (never fall through to SPA index.html)
+app.all(['/api/*', '/v1/*', '/v2/*'], (req, res) => {
+  res.status(404).json({
+    code: 'ROUTE_NOT_FOUND',
+    message: `Маршрут ${req.method} ${req.path} не найден.`,
+  });
+});
+
 // Production Static Hosting
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../dist');
 if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  // PERF-01: long-term immutable caching for Vite-hashed assets; index.html always revalidates
+  app.use(
+    '/assets',
+    express.static(path.join(distDir, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
   app.get('*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
@@ -1097,9 +1548,24 @@ if (fs.existsSync(distDir)) {
 const port = Number(process.env.PORT || 3001);
 const host = process.env.HOST || '127.0.0.1';
 
+const recoveredAgentTasks = recoverInterruptedAgentTasks();
+if (recoveredAgentTasks > 0) {
+  console.log(`[startup] Recovered ${recoveredAgentTasks} interrupted agent task(s) -> failed_needs_review`);
+}
 startReminderScheduler();
 startTelegramBotPolling();
+startBackgroundWorkers();
 
-app.listen(port, host, () => {
+const httpServer = app.listen(port, host, () => {
+  if (!hasAuthAccount() && !process.env.DEEP_PROFILE_SETUP_TOKEN && !isExplicitDevMode()) {
+    console.warn('[security] Empty DB without DEEP_PROFILE_SETUP_TOKEN: owner registration is BLOCKED until DEEP_PROFILE_SETUP_TOKEN (or DEEP_PROFILE_DEV_MODE=1) is set.');
+  }
   console.log(`DEEP PROFILE Ecosystem listening at http://${host}:${port}`);
 });
+
+const shutdown = () => {
+  stopBackgroundWorkers();
+  httpServer.close(() => process.exit(0));
+};
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);

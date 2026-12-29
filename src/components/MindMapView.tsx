@@ -8,7 +8,8 @@ import type {
   StateCheckin,
 } from '../../shared/types';
 import { apiRequest } from '../utils/api';
-import { PlusIcon, TrashIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { PlusIcon } from './Icons';
 
 interface MindMapViewProps {
   profileId: string;
@@ -226,7 +227,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
             <span className="card-kicker">Личная база знаний и подтверждённые заметки</span>
             <form onSubmit={(e) => void handleAddNode(e)} style={{ display: 'grid', gap: '0.75rem', marginTop: '0.5rem' }}>
               <div className="grid-3">
-                <select className="field-select" value={newCat} onChange={(e) => setNewCat(e.target.value as MindCategory)}>
+                <select aria-label="Категория узла мышления" className="field-select" value={newCat} onChange={(e) => setNewCat(e.target.value as MindCategory)}>
                   {MIND_CATEGORIES.map((c) => (
                     <option key={c.id} value={c.id}>{c.label}</option>
                   ))}
@@ -238,7 +239,7 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="Ключевой фактор, ценность или наблюдение..."
                 />
-                <select className="field-select" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'user_confirmed' | 'knowledge_note')}>
+                <select aria-label="Тип источника узла" className="field-select" value={sourceType} onChange={(e) => setSourceType(e.target.value as 'user_confirmed' | 'knowledge_note')}>
                   <option value="user_confirmed">Подтверждённый узел карты</option>
                   <option value="knowledge_note">Заметка базы знаний о себе</option>
                 </select>
@@ -292,17 +293,13 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
                         {MIND_CATEGORIES.find((c) => c.id === n.category)?.label || n.category} · {n.evidenceRef}
                       </span>
                       {!n.id.startsWith('derived_') && (
-                        <button
-                          type="button"
-                          className="icon-pill-btn"
-                          onClick={async () => {
+                        <ConfirmDeleteButton
+                          ariaLabel="Удалить узел"
+                          onConfirm={async () => {
                             await apiRequest(`/api/mind/nodes/${n.id}`, { method: 'DELETE' });
                             await loadAll();
                           }}
-                          aria-label="Удалить узел"
-                        >
-                          <TrashIcon />
-                        </button>
+                        />
                       )}
                     </div>
                     <div className="answer-review-q">{n.title}</div>

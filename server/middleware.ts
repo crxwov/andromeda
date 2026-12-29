@@ -75,7 +75,7 @@ export function requireAuthIfEnabled(req: express.Request, res: express.Response
     return;
   }
 
-  if (req.path === '/api/health' || req.path.startsWith('/api/auth/') || !req.path.startsWith('/api/')) {
+  if (req.path === '/api/health' || req.path.startsWith('/api/auth/') || req.path.startsWith('/v1/auth/otp/') || (!req.path.startsWith('/api/') && !req.path.startsWith('/v1/') && !req.path.startsWith('/v2/'))) {
     next();
     return;
   }
@@ -120,8 +120,8 @@ export function isProfileAccessPermitted(auth: AuthStatus, profile: UserProfile)
 }
 
 function shouldSkipAutoProfileMiddleware(req: express.Request): boolean {
-  if (!req.path.startsWith('/api/')) return true;
-  if (req.path === '/api/health' || req.path.startsWith('/api/auth/')) return true;
+  if (!req.path.startsWith('/api/') && !req.path.startsWith('/v1/') && !req.path.startsWith('/v2/')) return true;
+  if (req.path === '/api/health' || req.path.startsWith('/api/auth/') || req.path.startsWith('/v1/auth/otp/')) return true;
   if (req.path === '/api/push/vapid-public-key') return true;
   if (req.path === '/api/settings/server-ai' || req.path === '/api/settings/telegram' || req.path === '/api/ai/test') return true;
   if (req.path === '/api/profiles' && (req.method === 'GET' || req.method === 'POST')) return true;
@@ -163,7 +163,7 @@ export function authorizeAndResolveProfile(req: express.Request, res: express.Re
   }
 
   if (auth.hasAccount && auth.accountRole === 'care_admin' && !req.path.startsWith('/api/care/delegations')) {
-    if (profile.mode === 'care' || req.path.startsWith('/api/care/') || req.path === '/api/data/export') {
+    if (profile.mode === 'care' || req.path.startsWith('/api/care/') || req.path.startsWith('/v2/care/') || req.path === '/api/data/export') {
       res.status(403).json({
         code: 'CARE_CLINICAL_FORBIDDEN',
         message: 'Административная роль не имеет доступа к клиническим записям и данным подопечных.',
@@ -190,6 +190,7 @@ export function authorizeAndResolveProfile(req: express.Request, res: express.Re
     profile.mode === 'care' &&
     !(auth.allowedProfileIds || []).includes(profile.id) &&
     !req.path.startsWith('/api/care/') &&
+    !req.path.startsWith('/v2/care/') &&
     req.path !== '/api/bridge/transfer'
   ) {
     const requiredDataType =

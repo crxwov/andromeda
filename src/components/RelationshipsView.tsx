@@ -15,7 +15,10 @@ import type {
 } from '../../shared/types';
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
-import { PlusIcon, ShieldAlertIcon } from './Icons';
+import { ShieldAlertIcon } from './Icons';
+import { InsightCenterView } from './InsightCenterView';
+import { DuoV1WorkspacePanel } from './DuoV1WorkspacePanel';
+import { SpaceShowcaseCanvas } from './SpaceShowcaseCanvas';
 
 interface RelationshipsViewProps {
   profile: UserProfile;
@@ -52,9 +55,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
 }) => {
   const [workspaces, setWorkspaces] = useState<RelationshipWorkspace[]>([]);
   const [activeRelId, setActiveRelId] = useState('');
-  const [subTab, setSubTab] = useState<'bridge' | 'cases' | 'messenger' | 'perspectives' | 'shared'>('bridge');
-  const [newTitle, setNewTitle] = useState('Наше пространство пары');
-  const [joinCode, setJoinCode] = useState('');
+  const [subTab, setSubTab] = useState<'bridge' | 'cases' | 'messenger' | 'perspectives' | 'shared' | 'insights'>('bridge');
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   // Bridge state
@@ -144,31 +145,82 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
     );
   }
 
-  const activeWs = workspaces.find((w) => w.id === activeRelId);
+  const [duoV1Linked, setDuoV1Linked] = useState(false);
+  const [showDuoIntro, setShowDuoIntro] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dp:intro-seen:duo:v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const activeWs = workspaces[0];
+  const isLinked = duoV1Linked;
 
   return (
     <main className="page-shell stage-enter animate-enter">
+      {showDuoIntro && (
+        <section
+          className="surface-card"
+          role="region"
+          aria-label="Как работает приватность в «Для двоих»"
+          style={{ borderColor: 'rgba(255,255,255,0.22)', marginBottom: '1rem' }}
+        >
+          <span className="card-kicker">Первый вход · Для двоих</span>
+          <p className="muted-text" style={{ color: 'var(--text-primary)', lineHeight: 1.55 }}>
+            Это пространство для двух живых людей по одноразовому приглашению. Партнёр видит только то, что ты явно подтвердил(а) и отправил(а) — твои черновики и личный дневник ему не видны. Согласие можно отозвать в любой момент.
+          </p>
+          <p className="muted-text" style={{ lineHeight: 1.5 }}>
+            Честно о приватности: технически доступ к базе и ключу шифрования есть у владельца сервера. Если включён ИИ-разбор, выбранный фрагмент передаётся настроенному AI-провайдеру.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ minHeight: 44 }}
+            onClick={() => {
+              try { localStorage.setItem('dp:intro-seen:duo:v1', '1'); } catch {}
+              setShowDuoIntro(false);
+            }}
+          >
+            Понятно
+          </button>
+        </section>
+      )}
       <div className="page-header-row">
         <div>
-          <span className="cosmos-eyebrow-mono">duo · личное ≠ совместное</span>
-          <h1 className="page-title" style={{ textTransform: 'lowercase' }}>отношения</h1>
+          <span className="card-kicker">Для пары · Личное ≠ Общее</span>
+          <h1 className="page-title">Для двоих</h1>
           <p className="page-subtitle">
-            личный дневник и переписка с ии всегда закрыты. партнёр видит только то, что ты проверил и отправил сам.
+            Твои личные записи, черновики и диалоги с ИИ остаются полностью приватными. Сюда попадает только то, чем вы оба решили поделиться.
           </p>
         </div>
-
-        {workspaces.length > 0 && (
-          <select className="field-select" style={{ width: 'auto' }} value={activeRelId} onChange={(e) => setActiveRelId(e.target.value)} aria-label="Активное пространство пары">
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.title}{w.inviteCode ? ` (${w.inviteCode})` : ''}
-              </option>
-            ))}
-          </select>
-        )}
       </div>
 
       {errMsg && <div className="ai-rationale-box" style={{ borderLeftColor: 'var(--danger)' }}>{errMsg}</div>}
+
+      <SpaceShowcaseCanvas
+        mode="duo"
+        duoLinked={isLinked}
+        myLabel={profile.displayName || 'Ты'}
+        partnerLabel={isLinked ? 'Партнёр' : 'Ждёт партнёра'}
+        sharedLabel="Общие моменты"
+        sharedCount={sharedSpace.length + stories.length}
+        bridgesCount={bridges.length}
+        casesCount={cases.length}
+        height={420}
+        onSelectZone={(zone) => {
+          if (!isLinked) return;
+          if (zone === 'me') setSubTab('bridge');
+          else if (zone === 'partner') setSubTab('perspectives');
+          else setSubTab('shared');
+        }}
+      />
+
+      <DuoV1WorkspacePanel
+        profileId={profile.id}
+        aiConfigured={true}
+        onCrisisOrSafety={() => onCrisisDetected('DEEP DUO')}
+        onPairChange={(p) => setDuoV1Linked(Boolean(p))}
+      />
 
       {activeWs?.repairPausedForSafety && (
         <section className="surface-card" style={{ borderColor: 'var(--danger)' }}>
@@ -182,108 +234,21 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
         </section>
       )}
 
-      <section className="grid-2 duo-setup-grid">
-        <article className="surface-card duo-setup-card">
-          <span className="cosmos-eyebrow-mono">01 · новое пространство</span>
-          <h2 className="duo-card-title">создать пару</h2>
-          <p className="muted-text duo-card-copy">появится одноразовый код приглашения на 48 часов. до взаимного подтверждения никто ничего не видит.</p>
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: 'auto' }}>
-            <input className="field-input" style={{ flex: '1 1 190px' }} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="название пространства..." />
-            <button
-              type="button"
-              className="btn-orbital-primary"
-              onClick={async () => {
-                const ws = await apiRequest<RelationshipWorkspace>('/api/relationships', {
-                  method: 'POST',
-                  body: JSON.stringify({ title: newTitle }),
-                });
-                setWorkspaces((prev) => [ws, ...prev]);
-                setActiveRelId(ws.id);
-              }}
-            >
-              <PlusIcon /><span>создать</span>
-            </button>
-          </div>
-        </article>
-
-        <article className="surface-card duo-setup-card">
-          <span className="cosmos-eyebrow-mono">02 · вход по приглашению</span>
-          <h2 className="duo-card-title">войти по коду пары</h2>
-          <p className="muted-text duo-card-copy">если партнёр уже создал пространство, введи код ниже и подтверди связь.</p>
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: 'auto' }}>
-            <input className="field-input" style={{ flex: '1 1 180px' }} value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="PAIR-XXXXXX..." />
-            <button
-              type="button"
-              className="btn-orbital-ghost"
-              onClick={async () => {
-                setErrMsg(null);
-                try {
-                  const ws = await apiRequest<RelationshipWorkspace>('/api/relationships/join', {
-                    method: 'POST',
-                    body: JSON.stringify({ inviteCode: joinCode, accepted: true }),
-                  });
-                  setJoinCode('');
-                  await loadWorkspaces();
-                  setActiveRelId(ws.id);
-                } catch (err) {
-                  setErrMsg(err instanceof Error ? err.message : 'Код приглашения не найден.');
-                }
-              }}
-            >
-              подключиться
-            </button>
-          </div>
-        </article>
-      </section>
-
-      {!activeWs && (
-        <section className="duo-pillars-grid" aria-label="как устроено пространство пары">
-          <article className="surface-card duo-pillar-card">
-            <span className="cosmos-eyebrow-mono">s08 · s11–s13</span>
-            <h3 className="duo-card-title">мост и разговоры</h3>
-            <p className="muted-text duo-card-copy">
-              приватные черновики обращений, бережная помощь ии без оценок и закрытие спора только после подтверждения обоими.
-            </p>
-          </article>
-
-          <article className="surface-card duo-pillar-card">
-            <span className="cosmos-eyebrow-mono">s16–s19</span>
-            <h3 className="duo-card-title">приятности: прогулки и моменты</h3>
-            <p className="muted-text duo-card-copy">
-              приглашения погулять с выбором удобного времени и общая лента тёплых фотографий и историй без лишнего шума.
-            </p>
-          </article>
-
-          <article className="surface-card duo-pillar-card">
-            <span className="cosmos-eyebrow-mono">s04 · s15</span>
-            <h3 className="duo-card-title">изоляция solo ≠ duo</h3>
-            <p className="muted-text duo-card-copy">
-              личный дневник, черновики и заметки о настроении остаются у тебя. в duo попадает лишь явно одобренный текст.
-            </p>
-          </article>
-        </section>
-      )}
-
-      {activeWs && (
+      {isLinked && activeWs && (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' }}>
-            <div className="subtab-row" role="tablist" aria-label="Разделы отношений">
-              <button type="button" role="tab" aria-selected={subTab === 'bridge'} className="subtab-pill" onClick={() => setSubTab('bridge')}>DEEP BRIDGE (Мост)</button>
-              <button type="button" role="tab" aria-selected={subTab === 'cases'} className="subtab-pill" onClick={() => setSubTab('cases')}>Обращения и Repair</button>
-              <button type="button" role="tab" aria-selected={subTab === 'messenger'} className="subtab-pill" onClick={() => setSubTab('messenger')}>Мессенджер и Shared AI</button>
-              <button type="button" role="tab" aria-selected={subTab === 'perspectives'} className="subtab-pill" onClick={() => setSubTab('perspectives')}>Two Perspectives & Оценка</button>
-              <button type="button" role="tab" aria-selected={subTab === 'shared'} className="subtab-pill" onClick={() => setSubTab('shared')}>Shared Space & Story</button>
+            <div className="subtab-row" role="tablist" aria-label="Разделы пары">
+              <button type="button" role="tab" aria-selected={subTab === 'bridge'} className="subtab-pill" onClick={() => setSubTab('bridge')}>Мосты доверия</button>
+              <button type="button" role="tab" aria-selected={subTab === 'cases'} className="subtab-pill" onClick={() => setSubTab('cases')}>Разбор ситуаций</button>
+              <button type="button" role="tab" aria-selected={subTab === 'messenger'} className="subtab-pill" onClick={() => setSubTab('messenger')}>Общий диалог</button>
+              <button type="button" role="tab" aria-selected={subTab === 'perspectives'} className="subtab-pill" onClick={() => setSubTab('perspectives')}>Два взгляда</button>
+              <button type="button" role="tab" aria-selected={subTab === 'shared'} className="subtab-pill" onClick={() => setSubTab('shared')}>Общие планы</button>
+              <button type="button" role="tab" aria-selected={subTab === 'insights'} className="subtab-pill" onClick={() => setSubTab('insights')}>Идеи пары</button>
             </div>
-            <span className="question-hint">
-              Участники: {Object.values(activeWs.memberNames).join(' ↔ ')}
-              {activeWs.inviteCode ? (
-                <> · Код приглашения: <strong>{activeWs.inviteCode}</strong></>
-              ) : null}
-            </span>
           </div>
 
           {subTab === 'bridge' && (
-            <section className="grid-2">
+            <section id="duo-create-pair" className="grid-2">
               <article className="surface-card surface-card--elevated">
                 <span className="card-kicker">PRIVATE CONTEXT · Видите только вы</span>
                 <h2 className="card-heading">Подготовить бережное сообщение партнёру</h2>
@@ -415,7 +380,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           )}
 
           {subTab === 'cases' && (
-            <section className="grid-2">
+            <section id="duo-create-pair" className="grid-2">
               <article className="surface-card">
                 <span className="card-kicker">Relationship Case & Repair Mode</span>
                 <h2 className="card-heading">Создать обращение в паре</h2>
@@ -565,7 +530,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           )}
 
           {subTab === 'perspectives' && (
-            <section className="grid-2">
+            <section id="duo-create-pair" className="grid-2">
               <article className="surface-card">
                 <span className="card-kicker">Two Perspectives (без оценок совместимости)</span>
                 <div style={{ display: 'grid', gap: '0.65rem', marginTop: '0.5rem' }}>
@@ -647,7 +612,7 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
           )}
 
           {subTab === 'shared' && (
-            <section className="grid-2">
+            <section id="duo-create-pair" className="grid-2">
               <article className="surface-card">
                 <span className="card-kicker">Shared Space (Цели, договорённости, календарь пары)</span>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
@@ -716,6 +681,9 @@ export const RelationshipsView: React.FC<RelationshipsViewProps> = ({
                 </div>
               </article>
             </section>
+          )}
+          {subTab === 'insights' && (
+            <InsightCenterView mode="duo" relationshipId={activeWs.id} />
           )}
         </>
       )}

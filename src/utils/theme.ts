@@ -1,48 +1,38 @@
 const THEME_STORAGE_KEY = 'deep-profile:color-scheme';
 
-export type ResolvedTheme = 'light' | 'dark';
+export type ResolvedTheme = 'dark';
 
 export function getStoredThemeOverride(): ResolvedTheme | null {
-  try {
-    const val = localStorage.getItem(THEME_STORAGE_KEY);
-    return val === 'light' || val === 'dark' ? val : null;
-  } catch {
-    return null;
-  }
+  return 'dark';
 }
 
 export function getRenderedTheme(): ResolvedTheme {
-  return getStoredThemeOverride() ?? 'dark';
+  return 'dark';
 }
 
-export function applyThemeMeta(theme: ResolvedTheme): void {
+export function applyThemeMeta(_override: ResolvedTheme | null): void {
+  if (typeof document === 'undefined') return;
   const meta = document.querySelector('meta[name="color-scheme"]');
   if (meta) {
-    meta.setAttribute('content', theme);
+    meta.setAttribute('content', 'dark');
   }
-  const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) {
-    themeMeta.setAttribute('content', theme === 'light' ? '#f3f1ec' : '#070709');
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+  } catch {
+    // Ignore storage error
   }
 }
 
 export function toggleColorScheme(): ResolvedTheme {
-  const target: ResolvedTheme = getRenderedTheme() === 'dark' ? 'light' : 'dark';
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, target);
-  } catch {
-    // Ignore storage failures
-  }
-  applyThemeMeta(target);
-  return target;
+  applyThemeMeta('dark');
+  return 'dark';
 }
 
 export function subscribeThemeChanges(onChange: (theme: ResolvedTheme) => void): () => void {
   const handleStorage = (event: StorageEvent) => {
     if (event.key === THEME_STORAGE_KEY) {
-      const next = getRenderedTheme();
-      applyThemeMeta(next);
-      onChange(next);
+      applyThemeMeta('dark');
+      onChange('dark');
     }
   };
   window.addEventListener('storage', handleStorage);

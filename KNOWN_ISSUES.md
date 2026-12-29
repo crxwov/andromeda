@@ -1,9 +1,21 @@
-# KNOWN_ISSUES & ENVIRONMENT LIMITATIONS
+# KNOWN_ISSUES — DEEP PROFILE (`deep-profile-2.0.0-rc1`)
 
-1. **Порядок загрузки `.env` в `server/index.ts`**: `process.loadEnvFile()` вызывается после ES-импортов (`db.ts`, `crypto.ts`, `modules/voice.ts`), поэтому `DEEP_PROFILE_ENCRYPTION_KEY`, `DEEP_PROFILE_DB_PATH` и `DEEP_PROFILE_VOICE_DIR` из `.env` могут не подхватиться до инициализации модулей. Пока передавайте их через переменные окружения оболочки или `node --env-file=.env`.
-2. **Имя модели Gemini по умолчанию (`server/aiClient.ts`)**: дефолт указан как `'gemini-helium'`. Для реального Gemini API задайте рабочую модель через переменную `AI_MODEL` (не `GEMINI_MODEL`).
-3. **Отсутствуют JDK 17+ и Android SDK (`ANDROID_HOME`)** (на машинах без Android-тулчейна): плагины Capacitor настроены, но компиляция `.apk` (`./gradlew assembleDebug` / `assembleRelease`) возможна только после установки JDK 17+ и Android SDK.
-4. **Не заданы реальные ключи `GEMINI_API_KEY` и `TELEGRAM_BOT_TOKEN` в `.env`**: при их отсутствии сервер корректно возвращает `401 AI_NOT_CONFIGURED` / уведомление об отсутствии токена бота и не имитирует работу ИИ.
-5. **Capacitor CLI EPERM в `AppData\Roaming\capacitor`**: внутри песочницы Windows `capacitor copy android` успешно копирует файлы в `android/app/src/main/assets/public`, после чего возвращает неблокирующую ошибку записи системного конфига телеметрии в `AppData\Roaming` (на итоговые файлы проекта в `android/` не влияет).
-6. **Нативные мобильные API здоровья (`HealthKit` / `Health Connect`)**: в веб-сборке `DEEP WEAR` работает через ручной импорт / ввод метрик с гранулярными согласиями; прямое фоновое чтение датчиков возможно только после подключения соответствующего нативного моста в Capacitor Android.
-7. **Локальная БД и бэкап не хранятся в git**: `server/data/*.sqlite`, `server/data/.encryption.key` и `server/backups/` исключены в `.gitignore`, поэтому у каждого разработчика создаётся своя локальная база при первом запуске.
+## P0 — Блокеры публичного production
+- **K-P0-01**: Нет внешнего управляемого KMS/Vault с автоматической ротацией ключей (локально поддержано чтение `DEEP_PROFILE_PREVIOUS_KEYS` для ручной ротации без простоя).
+- **K-P0-02**: Нет HTTPS/TLS/HSTS termination (локальный сервер слушает HTTP на `127.0.0.1`).
+- **K-P0-03**: Не проведены независимый аудит безопасности и внешний пентест.
+- **K-P0-04**: Не пройдена юридическая/клиническая сертификация режима `<18` (`CARE_MINORS_ENABLED=false`).
+
+## P1 — Внешние адаптеры
+- **K-P1-01**: Нет SMTP-провайдера для доставки Email OTP (`adapter_unconfigured`).
+- **K-P1-02**: Нет боевого Web Push / FCM / Telegram транспорта для `NotificationOutboxWorker`.
+- **K-P1-03**: Локальная ротация бэкапов `dp-auto-*.sqlite` работает, но off-host шифрованное хранилище не подключено.
+- **K-P1-04**: Нет живого ключа Gemini/OpenAI (`401 AI_NOT_CONFIGURED`).
+
+## P2 — Функциональные ограничения
+- **K-P2-01**: Загрузка изображений, PDF, TXT и аудио (MP3/WAV/WebM) поддерживается с шифрованием и проверкой сигнатур, но **OCR / ASR / транскрибация / видео-обработка** не подключены.
+- **K-P2-02**: Нет фонового Service Worker sync и локального офлайн-ИИ (работают `localStorage`-черновики и foreground-синхронизация с защитой от конфликтов `409`).
+- **K-P2-03**: Аппаратный GPU 60 FPS стресс-тест 3D-вселенной и тест жестов на физическом телефоне не проводились (проверено в headless SwiftShader WebGL2).
+
+## P3 — Незначительные
+- **K-P3-01**: Предупреждение Vite о ленивом чанке `shaders-DpLCW-W6.js` (`579.25 kB`, грузится только при включении 3D или открытии `/stellar-proto.html`).

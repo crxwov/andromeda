@@ -3,6 +3,7 @@ import type { CareHelpRequest, CareSupportPlan, CareTimelineEntry, ClinicalAlert
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
 import { ShieldAlertIcon } from './Icons';
+import { CareV2CasesPanel } from './ecosystem/BridgeCareDuoV2Panels';
 
 interface CareModeViewProps {
   profile: UserProfile;
@@ -95,8 +96,43 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
     }
   };
 
+  const [showCareIntro, setShowCareIntro] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dp:intro-seen:care:v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
+
   return (
     <main className="page-shell stage-enter animate-enter">
+      {showCareIntro && (
+        <section
+          className="surface-card"
+          role="region"
+          aria-label="Как работает приватность в «Со специалистом»"
+          style={{ borderColor: 'rgba(255,255,255,0.22)', marginBottom: '1rem' }}
+        >
+          <span className="card-kicker">Первый вход · Со специалистом</span>
+          <p className="muted-text" style={{ color: 'var(--text-primary)', lineHeight: 1.55 }}>
+            Специалист видит только те фрагменты, к которым ты дал(а) явное согласие. Доступ можно отозвать в один клик. Режим для несовершеннолетних по умолчанию выключен.
+          </p>
+          <p className="muted-text" style={{ lineHeight: 1.5 }}>
+            Честно о приватности: технически доступ к базе и ключу шифрования есть у владельца сервера. Если включён ИИ-разбор, выбранный текст отправляется настроенному AI-провайдеру.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ minHeight: 44 }}
+            onClick={() => {
+              try { localStorage.setItem('dp:intro-seen:care:v1', '1'); } catch {}
+              setShowCareIntro(false);
+            }}
+          >
+            Понятно
+          </button>
+        </section>
+      )}
       <div className="page-header-row">
         <div>
           <span className="card-kicker">Раздел 13 · CARE MODE (строгая изоляция от PERSONAL MODE)</span>
@@ -301,7 +337,7 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
             ))}
 
             {helpRequests.length === 0 && alerts.length === 0 && (
-              <p className="muted-text">Обращений и критических сигналов в этом профиле пока нет.</p>
+              <p className="muted-text">Обращений и критических сигналов пока нет. Кнопка «Помощь» всегда доступна в верхней панели.</p>
             )}
           </div>
         </article>
@@ -374,6 +410,7 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
           </div>
         </article>
       </section>
+      <CareV2CasesPanel />
     </main>
   );
 };

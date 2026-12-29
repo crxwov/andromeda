@@ -203,6 +203,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             <div className="field-group">
               <label className="field-label">Время напоминания</label>
               <input
+                aria-label="Время напоминания"
                 type="time"
                 className="field-input"
                 value={form.timeOfDay}
@@ -212,6 +213,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             <div className="field-group">
               <label className="field-label">Частота</label>
               <select
+                aria-label="Частота напоминаний"
                 className="field-select"
                 value={form.cadence}
                 onChange={(e) => void saveForm({ ...form, cadence: e.target.value as CheckinCadence })}
@@ -245,6 +247,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             <div className="field-group">
               <label className="field-label">Тихие часы (начало)</label>
               <input
+                aria-label="Начало тихих часов"
                 type="time"
                 className="field-input"
                 value={form.quietHoursStart}
@@ -254,6 +257,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             <div className="field-group">
               <label className="field-label">Тихие часы (окончание)</label>
               <input
+                aria-label="Окончание тихих часов"
                 type="time"
                 className="field-input"
                 value={form.quietHoursEnd}
@@ -266,6 +270,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
             <label className="field-label">Временная пауза до даты (необязательно)</label>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <input
+                aria-label="Пауза напоминаний до даты"
                 type="date"
                 className="field-input"
                 value={form.pausedUntil || ''}

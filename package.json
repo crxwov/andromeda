@@ -21,10 +21,12 @@
     "@fontsource-variable/unbounded": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.1",
     "@google/genai": "^3.8.0",
+    "@types/three": "^0.188.0",
     "@types/web-push": "^3.6.4",
     "express": "^4.21.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "three": "^0.188.0",
     "web-push": "^4.0.0"
   },
   "devDependencies": {

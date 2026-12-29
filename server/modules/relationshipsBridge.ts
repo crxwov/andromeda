@@ -296,6 +296,17 @@ relationshipsRouter.post('/:relId/leave', (req, res) => {
       db.prepare("DELETE FROM bridge_shares WHERE relationship_id = ? AND author_profile_id = ? AND status = 'draft_private'")
         .run(ws.id, profile.id);
       db.prepare('DELETE FROM relationship_members WHERE relationship_id = ? AND profile_id = ?').run(ws.id, profile.id);
+      db.prepare("UPDATE relationships SET invite_code = ? WHERE id = ?").run(`TERM_${ws.id}_${Date.now()}`, ws.id);
+      try {
+        db.prepare("UPDATE notification_outbox SET status = 'cancelled' WHERE pair_id = ? AND status = 'pending'").run(ws.id);
+        db.prepare(`
+          INSERT INTO pair_deletion_jobs (pair_id, initiated_by_profile_id, scheduled_delete_at, status, created_at)
+          VALUES (?, ?, ?, 'scheduled', ?)
+          ON CONFLICT(pair_id) DO UPDATE SET scheduled_delete_at = excluded.scheduled_delete_at, status = 'scheduled'
+        `).run(ws.id, profile.id, new Date(Date.now() + 24 * 3600_000).toISOString(), now);
+      } catch {
+        // Optional core_v1 tables if called in isolated legacy unit context
+      }
       bumpConsentEpoch(profile.id);
     });
     logAudit(profile.id, 'web', 'REL_SEPARATED', `Выход из совместного пространства ${ws.id} с сохранением независимых данных`);

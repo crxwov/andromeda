@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import type { CheckinCadence, PeriodReview, ReminderSettings, StateCheckin } from '../../shared/types';
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
-import { TrashIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 interface TrackerViewProps {
   checkins: StateCheckin[];
@@ -196,11 +196,12 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           <div className="grid-2">
             <div className="field-group">
               <label className="field-label">Дата записи</label>
-              <input type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
+              <input aria-label="Дата записи" type="date" className="field-input" value={date} onChange={(e) => setDate(e.target.value)} />
             </div>
             <div className="field-group">
-              <label className="field-label">1. Эмоциональное состояние сегодня</label>
+              <label className="field-label">1. Как ты себя чувствуешь сегодня?</label>
               <select
+                aria-label="Как ты себя чувствуешь сегодня"
                 className="field-select"
                 value={moodLevel}
                 onChange={(e) => setMoodLevel(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
@@ -214,173 +215,171 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
 
           <div className="grid-2">
             <div className="field-group">
-              <label className="field-label">2. Основное событие дня</label>
-              <input
-                type="text"
-                className="field-input"
-                value={mainEvent}
-                onChange={(e) => setMainEvent(e.target.value)}
-                placeholder="Что сегодня было главным или повлияло на состояние..."
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">3 и 7. Тревожные переживания и тяга к привычкам</label>
-              <div style={{ display: 'grid', gap: '0.45rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.90625rem' }}>
-                  <input type="checkbox" checked={anxietyPresent} onChange={(e) => setAnxietyPresent(e.target.checked)} />
-                  <span>3. Были тревожные переживания / страхи</span>
-                </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.90625rem' }}>
-                  <input type="checkbox" checked={habitCravingStrong} onChange={(e) => setHabitCravingStrong(e.target.checked)} />
-                  <span>7. Возникала сильная тяга к курению / алкоголю / привычкам</span>
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid-3">
-            <div className="field-group">
-              <label className="field-label">4. Уровень стресса</label>
+              <label className="field-label">2. Напряжение</label>
               <select
+                aria-label="Уровень напряжения"
                 className="field-select"
                 value={stressLevel}
                 onChange={(e) => setStressLevel(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
               >
-                <option value={1}>1 — Почти не ощущался</option>
+                <option value={1}>1 — Спокойно</option>
                 <option value={2}>2 — Лёгкое напряжение</option>
-                <option value={3}>3 — Умеренный стресс</option>
+                <option value={3}>3 — Средний стресс</option>
                 <option value={4}>4 — Сильный стресс</option>
-                <option value={5}>5 — Очень тяжёлое напряжение</option>
+                <option value={5}>5 — Очень тяжело</option>
               </select>
             </div>
 
             <div className="field-group">
-              <label className="field-label">5. Проблемы со сном</label>
+              <label className="field-label">3. Сколько сил сегодня?</label>
               <select
-                className="field-select"
-                value={sleepQuality}
-                onChange={(e) => setSleepQuality(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
-              >
-                {SLEEP_CHOICES.map((s) => (
-                  <option key={s.level} value={s.level}>{s.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">6. Энергия и мотивация</label>
-              <select
+                aria-label="Сколько сил сегодня"
                 className="field-select"
                 value={energyLevel}
                 onChange={(e) => setEnergyLevel(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
               >
-                <option value={1}>1 — Полное истощение</option>
-                <option value={2}>2 — Пониженная энергия</option>
-                <option value={3}>3 — Достаточно для базовых дел</option>
-                <option value={4}>4 — Устойчивая активность</option>
-                <option value={5}>5 — Высокая энергия</option>
-              </select>
-            </div>
-          </div>
-
-          {formMode === 'every_two_days' && (
-            <div className="surface-card" style={{ padding: '1rem' }}>
-              <span className="card-kicker">Углубление опроса (раз в 2 дня)</span>
-              <div className="grid-2" style={{ marginTop: '0.65rem' }}>
-                <div style={{ display: 'grid', gap: '0.45rem' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.90625rem' }}>
-                    <input type="checkbox" checked={apathyPresent} onChange={(e) => setApathyPresent(e.target.checked)} />
-                    <span>Были эпизоды подавленности / апатии</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.90625rem' }}>
-                    <input type="checkbox" checked={lossOfControlEpisode} onChange={(e) => setLossOfControlEpisode(e.target.checked)} />
-                    <span>Были ситуации потери контроля</span>
-                  </label>
-                </div>
-
-                <div className="field-group">
-                  <label className="field-label">Изменилось ли употребление никотина, алкоголя или других веществ?</label>
-                  <input
-                    type="text"
-                    className="field-input"
-                    value={substanceChangeNote}
-                    onChange={(e) => setSubstanceChangeNote(e.target.value)}
-                    placeholder="Без изменений / удалось сократить / срыв на стрессе..."
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="grid-2">
-            <div className="field-group">
-              <label className="field-label">Что помогало справиться за этот период?</label>
-              <input
-                type="text"
-                className="field-input"
-                value={whatHelped}
-                onChange={(e) => setWhatHelped(e.target.value)}
-                placeholder="Прогулка, сон, разговор, дыхание, перерыв..."
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">8. Выполнение запланированных дел и целей</label>
-              <select
-                className="field-select"
-                value={tasksCompletion}
-                onChange={(e) => setTasksCompletion(e.target.value as StateCheckin['tasksCompletion'])}
-              >
-                <option value="full">Удалось почти всё запланированное</option>
-                <option value="mostly">Удалась большая часть</option>
-                <option value="partial">Удалось частично</option>
-                <option value="none">Не удалось — сил не хватило</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid-2">
-            <div className="field-group">
-              <label className="field-label">9. Проблема или вопрос для ИИ-помощника</label>
-              <input
-                type="text"
-                className="field-input"
-                value={problemToDiscuss}
-                onChange={(e) => setProblemToDiscuss(e.target.value)}
-                placeholder="Тема для разбора с помощником..."
-              />
-            </div>
-
-            <div className="field-group">
-              <label className="field-label">10. Вопросы безопасности: возникали ли мысли о самоповреждении или смерти?</label>
-              <select
-                className="field-select"
-                value={safetyThoughts}
-                onChange={(e) => setSafetyThoughts(e.target.value as StateCheckin['safetyThoughtsToday'])}
-              >
-                <option value="no">Нет, таких мыслей не было</option>
-                <option value="fleeting">Были мимолётные тяжёлые мысли</option>
-                <option value="persistent">Да, такие мысли присутствуют сейчас</option>
-                <option value="not_asked">Пропустить в этой записи</option>
+                <option value={1}>1 — Почти нет</option>
+                <option value={2}>2 — Мало</option>
+                <option value={3}>3 — Нормально</option>
+                <option value={4}>4 — Хорошо</option>
+                <option value={5}>5 — Много сил</option>
               </select>
             </div>
           </div>
 
           <div className="field-group">
-            <label className="field-label">Любые дополнительные пояснения</label>
-            <textarea
-              className="open-textarea"
-              style={{ minBlockSize: '3.2lh', maxBlockSize: '9lh' }}
-              value={extraNotes}
-              onChange={(e) => setExtraNotes(e.target.value)}
-              placeholder="Ваши наблюдения о дне и внутреннем состоянии..."
+            <label className="field-label">Коротко о дне (необязательно)</label>
+            <input
+              type="text"
+              className="field-input"
+              value={mainEvent}
+              onChange={(e) => setMainEvent(e.target.value)}
+              placeholder="Пара слов, что было главным сегодня..."
             />
           </div>
 
+          <details style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.75rem' }}>
+            <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'rgba(255,255,255,0.62)' }}>
+              Ещё детали (сон, тревога, безопасность)
+            </summary>
+            <div style={{ display: 'grid', gap: '0.85rem', marginTop: '0.85rem' }}>
+              <div className="grid-2">
+                <div className="field-group">
+                  <label className="field-label">Сон</label>
+                  <select
+                    aria-label="Качество сна"
+                    className="field-select"
+                    value={sleepQuality}
+                    onChange={(e) => setSleepQuality(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
+                  >
+                    {SLEEP_CHOICES.map((s) => (
+                      <option key={s.level} value={s.level}>{s.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label">Выполнение планов</label>
+                  <select
+                    aria-label="Выполнение запланированных дел"
+                    className="field-select"
+                    value={tasksCompletion}
+                    onChange={(e) => setTasksCompletion(e.target.value as StateCheckin['tasksCompletion'])}
+                  >
+                    <option value="full">Удалось почти всё</option>
+                    <option value="mostly">Удалась большая часть</option>
+                    <option value="partial">Удалось частично</option>
+                    <option value="none">Не хватило сил</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontSize: '0.86rem' }}>
+                  <input type="checkbox" checked={anxietyPresent} onChange={(e) => setAnxietyPresent(e.target.checked)} />
+                  <span>Была тревога</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontSize: '0.86rem' }}>
+                  <input type="checkbox" checked={habitCravingStrong} onChange={(e) => setHabitCravingStrong(e.target.checked)} />
+                  <span>Была сильная тяга к привычке</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontSize: '0.86rem' }}>
+                  <input type="checkbox" checked={apathyPresent} onChange={(e) => setApathyPresent(e.target.checked)} />
+                  <span>Подавленность / апатия</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: 'pointer', fontSize: '0.86rem' }}>
+                  <input type="checkbox" checked={lossOfControlEpisode} onChange={(e) => setLossOfControlEpisode(e.target.checked)} />
+                  <span>Потеря контроля</span>
+                </label>
+              </div>
+
+              {formMode === 'every_two_days' && (
+                <div className="field-group">
+                  <label className="field-label">Изменения по привычкам</label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    value={substanceChangeNote}
+                    onChange={(e) => setSubstanceChangeNote(e.target.value)}
+                    placeholder="Без изменений / удалось сократить / сорвался..."
+                  />
+                </div>
+              )}
+
+              <div className="grid-2">
+                <div className="field-group">
+                  <label className="field-label">Что помогло</label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    value={whatHelped}
+                    onChange={(e) => setWhatHelped(e.target.value)}
+                    placeholder="Прогулка, сон, разговор..."
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Мысли о самоповреждении сегодня</label>
+                  <select
+                    aria-label="Вопросы безопасности"
+                    className="field-select"
+                    value={safetyThoughts}
+                    onChange={(e) => setSafetyThoughts(e.target.value as StateCheckin['safetyThoughtsToday'])}
+                  >
+                    <option value="no">Нет, не было</option>
+                    <option value="fleeting">Были мимолётные</option>
+                    <option value="persistent">Да, присутствуют сейчас</option>
+                    <option value="not_asked">Пропустить</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Вопрос для помощника</label>
+                <input
+                  type="text"
+                  className="field-input"
+                  value={problemToDiscuss}
+                  onChange={(e) => setProblemToDiscuss(e.target.value)}
+                  placeholder="Если хочешь что-то разобрать..."
+                />
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Свободная заметка</label>
+                <textarea
+                  className="open-textarea"
+                  style={{ minBlockSize: '2.8lh', maxBlockSize: '8lh' }}
+                  value={extraNotes}
+                  onChange={(e) => setExtraNotes(e.target.value)}
+                  placeholder="Любые мысли о дне..."
+                />
+              </div>
+            </div>
+          </details>
+
           <div>
             <button type="submit" className="btn-primary" disabled={saving}>
-              {saving ? 'Сохранение...' : 'Сохранить контрольную запись'}
+              {saving ? 'Сохранение...' : 'Сохранить'}
             </button>
           </div>
         </form>
@@ -457,7 +456,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       <section className="surface-card">
         <h2 className="card-heading">История записей трекера ({checkins.length})</h2>
         {checkins.length === 0 ? (
-          <p className="muted-text">Записей пока нет.</p>
+          <p className="muted-text">Записей пока нет. Сделай короткую отметку выше — здесь появится история состояния.</p>
         ) : (
           <div style={{ display: 'grid', gap: '0.75rem' }}>
             {checkins.map((c) => (
@@ -466,14 +465,10 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
                   <span className="answer-review-meta">
                     {c.date} · {c.moodLabel} ({c.moodLevel}/5) · Стресс: {c.stressLevel}/5 · Сон: {c.sleepQuality}/5 · Энергия: {c.energyLevel}/5
                   </span>
-                  <button
-                    type="button"
-                    className="icon-pill-btn"
-                    onClick={() => void handleDeleteCheckin(c.id)}
-                    aria-label="Удалить запись"
-                  >
-                    <TrashIcon />
-                  </button>
+                  <ConfirmDeleteButton
+                    ariaLabel="Удалить запись"
+                    onConfirm={() => handleDeleteCheckin(c.id)}
+                  />
                 </div>
                 {c.mainEvent && <div className="muted-text"><strong>Событие дня:</strong> {c.mainEvent}</div>}
                 {c.substanceChangeNote && <div className="muted-text"><strong>Привычки/вещества:</strong> {c.substanceChangeNote}</div>}

@@ -101,7 +101,7 @@ before(async () => {
 
   await new Promise((resolve) => mockAiServer.listen(MOCK_AI_PORT, '127.0.0.1', resolve));
 
-  serverProc = startChildServer(SEC_PORT, dbPath, voiceDir);
+  serverProc = startChildServer(SEC_PORT, dbPath, voiceDir, { DEEP_PROFILE_DEV_MODE: '1' });
   await waitForServer(SEC_BASE);
 });
 
@@ -109,7 +109,7 @@ after(() => {
   if (serverProc && !serverProc.killed) serverProc.kill('SIGTERM');
   if (mockAiServer) mockAiServer.close();
   try {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   } catch {
     // Windows cleanup best effort
   }
@@ -127,6 +127,7 @@ test('Security Suite (20/20): Authorization, CARE, DUO Invites, Safety Boundary,
 
   const bobReg = await api(SEC_BASE, '/api/auth/register', {
     method: 'POST',
+    headers: { 'x-auth-token': aliceToken },
     body: JSON.stringify({ username: 'bob_member_s', password: 'Password_Bob_123', displayName: 'Боб' }),
   });
   assert.equal(bobReg.status, 200);
@@ -182,6 +183,7 @@ test('Security Suite (20/20): Authorization, CARE, DUO Invites, Safety Boundary,
       apiKey: 'sk-test-local-mock-12345678',
       baseUrl: `http://127.0.0.1:${MOCK_AI_PORT}/v1`,
       model: 'mock-sec-model',
+      currentPassword: 'Password_Alice_123',
     }),
   });
   assert.equal(setAiRes.status, 200);
@@ -826,8 +828,13 @@ test('Security Suite (20/20): Authorization, CARE, DUO Invites, Safety Boundary,
   assert.equal(gotInvite429, true, 'DUO invite guessing must trigger 429 RATE_LIMITED');
 });
 
-test('[17] Production mode blocks unauthenticated singleUserDemoMode while allowing owner registration', async () => {
-  const prodProc = startChildServer(PROD_PORT, prodDbPath, prodVoiceDir, { NODE_ENV: 'production' });
+test('[17] Production mode blocks unauthenticated singleUserDemoMode while allowing owner registration with setup token', async () => {
+  const setupToken = 'prod-test-setup-token-9988';
+  const prodProc = startChildServer(PROD_PORT, prodDbPath, prodVoiceDir, {
+    NODE_ENV: 'production',
+    DEEP_PROFILE_SETUP_TOKEN: setupToken,
+    DEEP_PROFILE_ALLOW_NEW_DB: '1',
+  });
   try {
     await waitForServer(PROD_BASE);
 
@@ -843,10 +850,10 @@ test('[17] Production mode blocks unauthenticated singleUserDemoMode while allow
     assert.equal(deniedAnswers.status, 403);
     assert.equal(deniedAnswers.json.code, 'DEMO_MODE_DISABLED_IN_PRODUCTION');
 
-    // Allowed: Register owner in production and access authenticated routes
+    // Allowed: Register owner in production with valid setupToken and access authenticated routes
     const reg = await api(PROD_BASE, '/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ username: 'prod_owner', password: 'Prod_Strong_Password_1' }),
+      body: JSON.stringify({ username: 'prod_owner', password: 'Prod_Strong_Password_1', setupToken }),
     });
     assert.equal(reg.status, 200);
     assert.equal(reg.json.status.accountRole, 'owner');
