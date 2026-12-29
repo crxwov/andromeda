@@ -1,127 +1,168 @@
-# Пошаговая инструкция первого обновления сервера (`yayca.duckdns.org`)
+# Пошаговая инструкция первого обновления сервера (`yayca.duckdns.org`, target `0a16040`)
+
+> **Быстрая пошаговая версия для человека без знания архитектуры:** [docs/FOR_FRIEND.md](./FOR_FRIEND.md).
+> **Краткий чеклист PASS/FAIL:** [docs/OWNER_UPDATE_CHECKLIST.md](./OWNER_UPDATE_CHECKLIST.md).
+> **Запрещено:** выводить реальные секреты/ключи в логи и чат, перезаписывать/генерировать новый encryption key, отключать `startupGuard` (`DEEP_PROFILE_SKIP_STARTUP_GUARD=1`), ставить `DEEP_PROFILE_DEV_MODE=1` или `DEEP_PROFILE_ALLOW_NEW_DB=1` на production.
 
 ## 1. Проверки ДО обновления (только чтение)
 
 ```bash
 cd "$APP_DIR"
-# 1) Какой коммит сейчас реально крутится
+# 1) Фактический commit и статус
 git rev-parse --short HEAD
 git status -s
 
-# 2) Какие переменные окружения заданы (значения ключей НЕ выводить в общий чат/логи!)
-grep -E '^(NODE_ENV|DEEP_PROFILE_DB_PATH|DEEP_PROFILE_ENCRYPTION_KEY|DEEP_PROFILE_SETUP_TOKEN|DEEP_PROFILE_ALLOW_PUBLIC_SIGNUP|DEEP_PROFILE_TRUST_PROXY)=' .env 2>/dev/null | cut -d= -f1
+# 2) Имена переменных окружения (без значений!)
+grep -E '^(NODE_ENV|DEEP_PROFILE_PRODUCTION|DEEP_PROFILE_DB_PATH|DEEP_PROFILE_ENCRYPTION_KEY|DEEP_PROFILE_PREVIOUS_KEYS|DEEP_PROFILE_DELETION_JOURNAL_PATH|DEEP_PROFILE_SETUP_TOKEN|DEEP_PROFILE_ALLOW_PUBLIC_SIGNUP|REGISTRATION_OPEN|DEEP_PROFILE_DEV_MODE|DEEP_PROFILE_ALLOW_NEW_DB|DEEP_PROFILE_SKIP_STARTUP_GUARD|DEEP_PROFILE_TRUST_PROXY|EMAIL_OTP_ENABLED|PORT|HOST)=' .env 2>/dev/null | cut -d= -f1
 
-# 3) Где лежат БД и файл ключа, права доступа и свободное место
-ls -lh server/data/deep-profile.sqlite server/data/.encryption.key 2>/dev/null
+# 3) Точные пути БД и журнала удалений (совпадает с server/db.ts и server/migrations/dataHygiene.ts)
+DB_FILE="$(node --input-type=module -e "
+  import fs from 'node:fs'; import path from 'node:path';
+  if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+  const p = process.env.DEEP_PROFILE_DB_PATH?.trim();
+  process.stdout.write(p ? path.resolve(p) : path.resolve('server/data/deep-profile.sqlite'));
+")"
+JOURNAL_FILE="$(node --input-type=module -e "
+  import fs from 'node:fs'; import path from 'node:path';
+  if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+  const jp = process.env.DEEP_PROFILE_DELETION_JOURNAL_PATH?.trim();
+  if (jp) { process.stdout.write(path.resolve(jp)); }
+  else {
+    const dp = process.env.DEEP_PROFILE_DB_PATH?.trim();
+    const base = dp ? path.dirname(path.resolve(dp)) : path.resolve('server/data');
+    process.stdout.write(path.join(base, 'deletion-journal.jsonl'));
+  }
+")"
+ls -lh "$DB_FILE" "$JOURNAL_FILE" server/data/.encryption.key 2>/dev/null
 df -h "$APP_DIR"
 ```
 
-**Важно про `.env` и версию на сервере:**
-- Начиная с этого обновления `server/loadEnv.ts` загружает `.env` **до** `crypto.ts` и `db.ts`.
-- Если на сервере сейчас стоит `2d08c1e` (а не `d3177f3`), между `2d08c1e` и `d3177f3` **нет миграций БД** и изменений в `auth.ts`/`db.ts`/`crypto.ts` (менялись только CSP-директива `font-src` в `server/index.ts` и текст в `governance.ts`). При этом в `2d08c1e` `/api/auth/status` без входа отдавал `username`, а `.github/workflows/deploy.yml` отсутствовал.
-- Если в `.env` раньше лежал старый/другой `DEEP_PROFILE_ENCRYPTION_KEY` или `DEEP_PROFILE_DB_PATH`, проверь их сейчас — иначе новый `startupGuard.ts` специально откажется запускаться (это защита, а не поломка).
-- `deploy.yml` теперь сам читает `DEEP_PROFILE_DB_PATH`, `DEEP_PROFILE_DELETION_JOURNAL_PATH` и флаг наличия `DEEP_PROFILE_ENCRYPTION_KEY` из `.env` через Node `process.loadEnvFile` (без выполнения shell-кода и без вывода секретов).
-- Если база **пустая** (0 аккаунтов), обязательно задай одноразовый `DEEP_PROFILE_SETUP_TOKEN` (32+ случайных символа).
-- Публичная регистрация теперь закрыта по умолчанию независимо от `NODE_ENV`.
-- **Важно про Email OTP:** без SMTP в production вход по коду отключён (`503 OTP_DISABLED`). При этом авто-создание аккаунта через Email OTP при закрытой регистрации уже **заблокировано** коммитом `20a7c25` (`403 REGISTRATION_CLOSED`). Не включай `EMAIL_OTP_ENABLED=true` без настройки SMTP и отдельной проверки доставки писем.
-- **Актуальная проверка `yayca.duckdns.org` (read-only, 2026-12-29):** живой `/api/health` вернул `schemaVersion: "data_hygiene_v1"`, `singleUserDemoMode: false`, бандл `main-BApOnAuY.js` (уже новее старого снимка `2d08c1e` / `main-NO3Fl7Bi.js`). Перед обновлением обязательно уточни фактический `git rev-parse --short HEAD` на сервере!
+**Факты, проверенные по коду `0a16040` и публичному read-only API (2026-12-29):**
+- Живой `https://yayca.duckdns.org/api/health` вернул `schemaVersion: "data_hygiene_v1"`, `singleUserDemoMode: false`, бандл `main-BApOnAuY.js` (новее старого снимка `2d08c1e` / `main-NO3Fl7Bi.js`).
+- Живой `/api/auth/status` вернул **`hasAccount: false, accountCount: 0`** без поля `setupTokenRequired` (значит сервер ещё не на `0a16040`).
+- **`accountCount: 0` не означает пустую базу:** в `server/auth.ts` первый `owner`, зарегистрированный через `DEEP_PROFILE_SETUP_TOKEN`, автоматически получает доступ ко всем существующим не-детским профилям (`NOT (mode = 'care' AND age_group != 'adult')`). Поэтому перед запуском `0a16040` обязательно задай `DEEP_PROFILE_SETUP_TOKEN` (и проверь счётчики строк в SQLite).
+- **`server/loadEnv.ts`** загружает `.env` первой строкой `server/index.ts`, **до** `startupGuard.ts`, `crypto.ts` и `db.ts`.
+- **`server/crypto.ts`:** если нет ни `DEEP_PROFILE_ENCRYPTION_KEY`, ни `server/data/.encryption.key`, модуль может сгенерировать новый ключ. `startupGuard.ts` блокирует старт при наличии строк `enc:v1:` в БД, но проверь ключ заранее!
+- **Публичная регистрация** закрыта по умолчанию независимо от `NODE_ENV` (если не заданы `DEEP_PROFILE_ALLOW_PUBLIC_SIGNUP=true` или `REGISTRATION_OPEN=true`).
+- **Email OTP:** авто-создание аккаунта при закрытой регистрации заблокировано коммитом `20a7c25` (`403 REGISTRATION_CLOSED`). Без SMTP в production OTP выключен (`503 OTP_DISABLED`).
+- **`deploy.yml`** читает `DEEP_PROFILE_DB_PATH`, `DEEP_PROFILE_DELETION_JOURNAL_PATH` и факт наличия `DEEP_PROFILE_ENCRYPTION_KEY` из `.env` через Node `process.loadEnvFile` (секреты не печатает).
 
 ## 2. Остановка записи и согласованные копии БД и ключа
 
 ```bash
-# 1) Сохранить текущий коммит
 PREV_COMMIT="$(git rev-parse HEAD)"
 echo "$PREV_COMMIT" > "$APP_DIR/.last_good_commit"
 
-# 2) Остановить сервис (чтобы остановить запись в SQLite)
-# Пример: sudo systemctl stop andromeda   или   pm2 stop andromeda
+# Остановить запись в SQLite (pm2 / systemctl / docker / supervisorctl / Ctrl+C / kill)
 $DEPLOY_STOP_CMD
 
-# 3) Снять согласованный бэкап SQLite вне папки проекта
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 BK_DIR="$(dirname "$APP_DIR")/andromeda-backups/manual-$TS"
 mkdir -p "$BK_DIR" && chmod 700 "$BK_DIR"
 
 node --input-type=module -e "
-  import { DatabaseSync } from 'node:sqlite';
-  const db = new DatabaseSync('$APP_DIR/server/data/deep-profile.sqlite');
-  db.exec(\"VACUUM INTO '$BK_DIR/deep-profile.sqlite'\");
+  import { DatabaseSync } from 'node:sqlite'; import fs from 'node:fs';
+  const [src, dst] = process.argv.slice(1);
+  if (!fs.existsSync(src)) { console.error('ERROR: source DB missing:', src); process.exit(1); }
+  const db = new DatabaseSync(src);
+  db.exec(\"VACUUM INTO '\" + dst.replace(/'/g, \"''\") + \"'\");
   db.close();
-  const c = new DatabaseSync('$BK_DIR/deep-profile.sqlite', { readOnly: true });
+  const c = new DatabaseSync(dst, { readOnly: true });
   const r = c.prepare('PRAGMA integrity_check;').get();
   c.close();
   if (r?.integrity_check !== 'ok') process.exit(1);
   console.log('Backup OK:', r);
-"
+" "$DB_FILE" "$BK_DIR/deep-profile.sqlite"
 chmod 600 "$BK_DIR/deep-profile.sqlite"
+sha256sum "$BK_DIR/deep-profile.sqlite" > "$BK_DIR/deep-profile.sqlite.sha256"
 ```
 
-**Отдельная копия ключа шифрования (НЕ рядом с бэкапом БД!):**
-- Скопируй `server/data/.encryption.key` (или значение `DEEP_PROFILE_ENCRYPTION_KEY`) в **отдельное** зашифрованное хранилище (менеджер паролей / офлайн-флешка / `/etc/andromeda/encryption.key` с правами `chmod 600`).
-- Не клади `.encryption.key` в `$BK_DIR` рядом с `deep-profile.sqlite` и никогда не коммить его в git.
+**Отдельная копия ключа шифрования (НЕ рядом с `$BK_DIR`!):**
+- Скопируй `server/data/.encryption.key` (или значение `DEEP_PROFILE_ENCRYPTION_KEY`) в **отдельное** зашифрованное хранилище (менеджер паролей / офлайн-флешка / отдельная директория `chmod 700`, файл `chmod 600`).
+- Никогда не клади `.encryption.key` рядом с `deep-profile.sqlite` и никогда не коммить его в Git.
 
-## 3. Проверка и обновление
+## 3. Проверка backup, обновление до `0a16040` и запуск
 
-1. Проверка копии БД в режиме **только чтение** до запуска новой версии:
-   `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs --check "$BK_DIR/deep-profile.sqlite" server/data/.encryption.key`
-   (если ключ только в `DEEP_PROFILE_ENCRYPTION_KEY`, второй аргумент опусти). Без `"ok":true` — не обновляйся.
-   Для самопроверки механики бэкапа/расшифровки на временной синтетической БД: `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs`.
-   (После запуска новой версии реальные зашифрованные строки дополнительно проверяет `startupGuard.ts` в read-only режиме до любых миграций.)
-2. Задай GitHub Secrets перед включением автодеплоя:
-   `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (если не 22), `DEPLOY_SSH_KEY`, `DEPLOY_APP_DIR`, `DEPLOY_STOP_CMD`, `DEPLOY_START_CMD`, опционально `DEPLOY_BACKUP_DIR`.
-   Без `DEPLOY_STOP_CMD` и `DEPLOY_START_CMD` workflow специально завершится с ошибкой и ничего не тронет.
-3. Обнови код, собери и запусти:
+1. Если в `.env` ещё нет `DEEP_PROFILE_SETUP_TOKEN` (критично при `accountCount: 0`), сгенерируй его (48+ hex-символов) и добавь в `.env` (`chmod 600 .env`) без вывода в чат/логи.
+2. Обнови код (пока **не** запуская сервер!):
    ```bash
-   git fetch --all --tags
-   git checkout --detach "<TARGET_COMMIT>"
+   git fetch origin main --tags
+   git checkout --detach 0a16040
+   ```
+3. Проверь копию БД **только чтением** (до первого запуска сервера!):
+   ```bash
+   # Если ключ в файле:
+   node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs \
+     --check "$BK_DIR/deep-profile.sqlite" server/data/.encryption.key
+
+   # Если ключ только в .env (verify_backup_decrypt.mjs не читает .env сам):
+   node --input-type=module -e "
+     import fs from 'node:fs'; import { execFileSync } from 'node:child_process';
+     if (fs.existsSync('.env')) { try { process.loadEnvFile?.('.env'); } catch {} }
+     execFileSync(process.execPath, [
+       './node_modules/tsx/dist/cli.mjs', 'tools/verify_backup_decrypt.mjs',
+       '--check', process.argv[1]
+     ], { stdio: 'inherit', env: process.env });
+   " "$BK_DIR/deep-profile.sqlite"
+   ```
+   Ожидается `"ok":true,"mode":"check","readOnly":true,"integrity":"ok"`. При ошибке — стоп!
+   (Самотест механизма на временной синтетической БД: `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs`.)
+4. Собери и запусти сервис:
+   ```bash
    npm ci --no-audit --no-fund
    npm run build
    $DEPLOY_START_CMD
    curl -sf --max-time 10 https://yayca.duckdns.org/api/health
    ```
-4. Проверь в браузере и через `curl`:
-   - `/api/auth/status` без входа возвращает `"username": null`.
-   - Регистрация без кода приглашения возвращает `403 REGISTRATION_CLOSED`.
-   - Вход владельца работает, старые записи расшифровываются, кнопка `Помощь` открывает горячие линии.
+5. Проверь чеклист [OWNER_UPDATE_CHECKLIST.md](./OWNER_UPDATE_CHECKLIST.md):
+   - `/api/auth/status` до создания owner: `setupTokenRequired: true`, `setupTokenConfigured: true`, `username: null`.
+   - Создай первого `owner` с `DEEP_PROFILE_SETUP_TOKEN` (и не оставляй сервер без owner).
+   - После создания: регистрация без инвайта возвращает `403 REGISTRATION_CLOSED`, вход/выход работают, кнопка `Помощь` открывает горячие линии.
    - Потоковый `/api/report/analyze` (SSE), скачивания (`.ics`, JSON export) и `Range`-запросы не сжимаются gzip.
-   - Примечание по `nginx`: встроенный gzip работает для JSON/текстовых ответов `res.send` > 1 КБ; для статики `/assets/*.js|css` (`express.static` отдаёт потоком) оставь `gzip on;` в `nginx`.
+   - Для статики `/assets/*.js|css` (`express.static` отдаёт потоком) оставь `gzip on;` в `nginx`.
+6. (По желанию позже) Для автодеплоя через GitHub Actions задай секреты: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (опц., default 22), `DEPLOY_SSH_KEY`, `DEPLOY_APP_DIR`, `DEPLOY_STOP_CMD`, `DEPLOY_START_CMD`, `DEPLOY_BACKUP_DIR` (опц.).
 
-## 5. Итоги предрелизной репетиции (на временной копии, без прода)
+## 4. Ручной откат
 
-- Репетиция `2d08c1e` -> `HEAD` -> откат на `2d08c1e` прошла успешно на синтетической БД:
-  - `VACUUM INTO` + `PRAGMA integrity_check`: `ok`.
-  - Подменённый `DEEP_PROFILE_ENCRYPTION_KEY`: сервер отказался стартовать (`startup-guard`), ключ в лог не попал.
-  - После обновления до `HEAD`: `/api/auth/status` без входа вернул `username: null`, регистрация закрыта (`403 REGISTRATION_CLOSED`), владелец вошёл со старым паролем, цели/чек-ины/зашифрованные `mind_nodes` и `life_events` расшифровались, таблицы `auth_invites`, `deletion_tombstones`, `pending_file_deletions` созданы.
-  - Откат к бэкапу `2d08c1e`: `PRAGMA integrity_check: ok`, вход и расшифровка старой записи работают.
-- Исправленная находка самообзора: делегированный специалист не может вызвать `DELETE /api/data/wipe` для профиля подопечного (`403 PROFILE_OWNER_REQUIRED`).
+**Когда НЕ нужен откат БД:** `startupGuard` отказался запускаться до миграций (неверный путь/ключ в `.env`, отсутствует `DEEP_PROFILE_SETUP_TOKEN`). Исправь `.env` и перезапусти сервис.
 
-## 4. Ручной откат (если что-то пошло не так)
+**Когда нужен полный откат (код + БД + `deletion-journal.jsonl`):**
 
 ```bash
 cd "$APP_DIR"
 # 1) Остановить сервис
 $DEPLOY_STOP_CMD
 
-# 2) Сохранить проблемную БД для разбора и восстановить проверенную копию
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
-mv server/data/deep-profile.sqlite "server/data/deep-profile.sqlite.failed-$TS"
-rm -f server/data/deep-profile.sqlite-wal server/data/deep-profile.sqlite-shm
-cp -p "$BK_DIR/deep-profile.sqlite" server/data/deep-profile.sqlite
-chmod 600 server/data/deep-profile.sqlite
+# 2) Сохранить проблемную БД и восстановить проверенную копию
+FAIL_TS="$(date -u +%Y%m%dT%H%M%SZ)"
+mv "$DB_FILE" "${DB_FILE}.failed-$FAIL_TS"
+rm -f "${DB_FILE}-wal" "${DB_FILE}-shm"
+cp -p "$BK_DIR/deep-profile.sqlite" "$DB_FILE"
+chmod 600 "$DB_FILE"
 
 # 3) Повторно применить журнал удалений (если есть), чтобы удалённые данные не вернулись
-if [ -f server/data/deletion-journal.jsonl ]; then
+if [ -f "$JOURNAL_FILE" ]; then
   node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs \
-    --replay-only server/data/deep-profile.sqlite server/data/deletion-journal.jsonl
+    --replay-only "$DB_FILE" "$JOURNAL_FILE"
 fi
 
-# 4) Вернуть прошлый коммит, пересобрать и запустить сервис
+# 4) Проверить целостность и расшифровку восстановленной БД
+node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs \
+  --check "$DB_FILE" server/data/.encryption.key
+
+# 5) Вернуть прошлый commit, пересобрать и запустить
 PREV_COMMIT="$(cat .last_good_commit)"
 git checkout --detach "$PREV_COMMIT"
 npm ci --no-audit --no-fund
 npm run build
 $DEPLOY_START_CMD
-
-# 5) Проверить здоровье
-curl -sf --max-time 10 https://yayca.duckdns.org/api/health
 ```
+
+## 5. Итоги предрелизной репетиции (на синтетической копии, без прода)
+
+- Репетиция `2d08c1e` → `HEAD` → откат на `2d08c1e` выполнена на временной синтетической БД:
+  - `VACUUM INTO` + `PRAGMA integrity_check`: `ok`.
+  - Подменённый `DEEP_PROFILE_ENCRYPTION_KEY`: `startupGuard` отказался стартовать, ключ в лог не попал.
+  - После обновления: `/api/auth/status` без входа вернул `username: null`, регистрация закрыта (`403 REGISTRATION_CLOSED`), вход владельца и расшифровка старых записей работают, таблицы `auth_invites`, `deletion_tombstones`, `pending_file_deletions` созданы.
+  - Откат к бэкапу: `PRAGMA integrity_check: ok`, вход и расшифровка старых записей работают.
+- Сценарии `0a16040` (`tests/final_remediation.test.mjs`, Chrome E2E `OwnerAccessPanel` `13/13`, `stage_g_walkthrough` `35/35`, `npm test` `70 passed, 0 failed, 2 skipped`) проверены локально и в GitHub Actions CI (`main` `#52524560643`).
