@@ -93,6 +93,7 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
   const s = getHudStrings();
   const [config, setConfig] = useState<StudioHudConfig>(() => getHudConfig());
   const [activePreset, setActivePreset] = useState<string>('default');
+  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [internalOpen, setInternalOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1220 : false
   );
@@ -254,48 +255,69 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
         </div>
       </div>
 
-      {/* VISUALIZATION */}
+      {/* VISUALIZATION & PERFORMANCE (collapsed by default for calm UX) */}
       <div className="obs-hud-section">
-        <div className="obs-hud-section-label">{s.groupVisual}</div>
-        <div className="obs-hud-sliders">{VISUAL_SLIDERS.map(renderSliderRow)}</div>
+        <button
+          type="button"
+          className="obs-hud-action-btn"
+          aria-expanded={showAdvanced}
+          onClick={() => setShowAdvanced((v) => !v)}
+          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}
+        >
+          <span>{showAdvanced ? 'Скрыть расширенные' : 'Расширенные настройки'}</span>
+          <span aria-hidden="true">{showAdvanced ? '−' : '+'}</span>
+        </button>
       </div>
 
-      {/* PERFORMANCE */}
-      <div className="obs-hud-section">
-        <div className="obs-hud-section-label">{s.groupPerf}</div>
-        <div className="obs-hud-sliders">{PERF_SLIDERS.map(renderSliderRow)}</div>
-      </div>
+      {showAdvanced && (
+        <>
+          <div className="obs-hud-section">
+            <div className="obs-hud-section-label">{s.groupVisual}</div>
+            <p className="obs-hud-slider-meta" style={{ margin: '0 0 0.45rem', opacity: 0.72, fontSize: '0.75rem', lineHeight: 1.35 }}>
+              Тонкая настройка линий, колец и скорости вращения 3D-сцены.
+            </p>
+            <div className="obs-hud-sliders">{VISUAL_SLIDERS.map(renderSliderRow)}</div>
+          </div>
 
-      {/* SHOW TOGGLES */}
-      <div className="obs-hud-section">
-        <div className="obs-hud-section-label">{s.groupExtra}</div>
-        <div className="obs-hud-toggles">
-          <button
-            type="button"
-            className={`obs-hud-chip-btn${config.showComets ? ' is-active' : ''}`}
-            aria-pressed={config.showComets}
-            onClick={() => updateHudConfig({ showComets: !config.showComets })}
-          >
-            {s.showComets}
-          </button>
-          <button
-            type="button"
-            className={`obs-hud-chip-btn${config.showLabels ? ' is-active' : ''}`}
-            aria-pressed={config.showLabels}
-            onClick={() => updateHudConfig({ showLabels: !config.showLabels })}
-          >
-            {s.showLabels}
-          </button>
-          <button
-            type="button"
-            className={`obs-hud-chip-btn${config.autoSpin ? ' is-active' : ''}`}
-            aria-pressed={config.autoSpin}
-            onClick={() => updateHudConfig({ autoSpin: !config.autoSpin })}
-          >
-            {s.autoSpin}
-          </button>
-        </div>
-      </div>
+          <div className="obs-hud-section">
+            <div className="obs-hud-section-label">{s.groupPerf}</div>
+            <p className="obs-hud-slider-meta" style={{ margin: '0 0 0.45rem', opacity: 0.72, fontSize: '0.75rem', lineHeight: 1.35 }}>
+              Уменьши плотность, если устройство греется или тормозит.
+            </p>
+            <div className="obs-hud-sliders">{PERF_SLIDERS.map(renderSliderRow)}</div>
+          </div>
+
+          <div className="obs-hud-section">
+            <div className="obs-hud-section-label">{s.groupExtra}</div>
+            <div className="obs-hud-toggles">
+              <button
+                type="button"
+                className={`obs-hud-chip-btn${config.showComets ? ' is-active' : ''}`}
+                aria-pressed={config.showComets}
+                onClick={() => updateHudConfig({ showComets: !config.showComets })}
+              >
+                {s.showComets}
+              </button>
+              <button
+                type="button"
+                className={`obs-hud-chip-btn${config.showLabels ? ' is-active' : ''}`}
+                aria-pressed={config.showLabels}
+                onClick={() => updateHudConfig({ showLabels: !config.showLabels })}
+              >
+                {s.showLabels}
+              </button>
+              <button
+                type="button"
+                className={`obs-hud-chip-btn${config.autoSpin ? ' is-active' : ''}`}
+                aria-pressed={config.autoSpin}
+                onClick={() => updateHudConfig({ autoSpin: !config.autoSpin })}
+              >
+                {s.autoSpin}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ACTIONS */}
       <div className="obs-hud-actions">

@@ -359,7 +359,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               className="obs-command-input"
               value={quickPrompt}
               onChange={(e) => setQuickPrompt(e.target.value)}
-              placeholder="Расскажи, что случилось — разберу и предложу, куда сохранить..."
+              placeholder="Расскажи, что случилось — разберу"
               aria-label="Быстрый вопрос помощнику"
             />
             <button type="submit" className="obs-btn-white" style={{ padding: '0.45rem 0.95rem' }}>

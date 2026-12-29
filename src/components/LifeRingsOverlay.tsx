@@ -4,34 +4,21 @@ import { LifeRings3D } from '../webgl/LifeRings3D';
 import { apiRequest } from '../utils/api';
 import { getHudStrings } from '../utils/i18n';
 import { MONO_CHIP_PALETTE, normalizeLifeRingsList, normalizeRingColor } from '../utils/lifeRingsMono';
+import {
+  LIFE_RING_BUCKET_META as BUCKET_META,
+  createEmptyBuckets,
+  formatBucketsAsNotes,
+  mergeServerRingsWithLocal,
+  type LifeRingBucketKey,
+  type LifeRingItem,
+  type LifeRingNote,
+  type ServerUniverseNodeLike,
+} from '../utils/lifeRingsSync';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { ContextualHint } from './guide/ContextualHint';
 import type { GuideHintId } from '../utils/andromedaGuide';
 
-export type LifeRingBucketKey = 'good' | 'hard' | 'problems' | 'improve';
-
-export interface LifeRingNote {
-  id: string;
-  text: string;
-  createdAt: string;
-}
-
-export interface LifeRingItem {
-  id: string;
-  name: string;
-  color: string;
-  serverNodeId?: string;
-  buckets: Record<LifeRingBucketKey, LifeRingNote[]>;
-}
-
-function formatBucketsAsNotes(buckets: Record<LifeRingBucketKey, LifeRingNote[]>): string {
-  return BUCKET_META.map((b) => {
-    const items = buckets[b.key] || [];
-    if (items.length === 0) return '';
-    return `${b.label}:\n${items.map((n) => `- ${n.text}`).join('\n')}`;
-  })
-    .filter(Boolean)
-    .join('\n\n');
-}
+export type { LifeRingBucketKey, LifeRingItem, LifeRingNote };
 
 const DEFAULT_STORAGE_KEY = 'dp:life-rings:v1';
 
@@ -43,17 +30,6 @@ const PRESET_SPHERES: Array<{ name: string; color: string }> = [
   { name: 'Семья', color: MONO_CHIP_PALETTE[4] },
   { name: 'Привычки', color: MONO_CHIP_PALETTE[5] },
 ];
-
-const BUCKET_META: Array<{ key: LifeRingBucketKey; label: string; placeholder: string }> = [
-  { key: 'good', label: 'Хорошие моменты', placeholder: 'Что порадовало или сработало...' },
-  { key: 'hard', label: 'Трудности', placeholder: 'Где сейчас тяжело...' },
-  { key: 'problems', label: 'Проблемы', placeholder: 'Что реально мешает...' },
-  { key: 'improve', label: 'Что доработать', placeholder: 'Один небольшой шаг...' },
-];
-
-function createEmptyBuckets(): Record<LifeRingBucketKey, LifeRingNote[]> {
-  return { good: [], hard: [], problems: [], improve: [] };
-}
 
 function loadLifeRings(storageKey: string): LifeRingItem[] {
   try {
@@ -114,7 +90,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
   const [activeRingId, setActiveRingId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [webglUnavailable, setWebglUnavailable] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<'idle' | 'synced' | 'local'>('idle');
+  const [syncNotice, setSyncNotice] = useState<'idle' | 'syncing' | 'synced' | 'local'>('idle');
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 760 : false
   );
@@ -139,6 +115,35 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     if (ringsSlice.key !== storageKey) return;
     saveLifeRings(storageKey, ringsSlice.items);
   }, [storageKey, ringsSlice]);
+
+  // Cross-device sync: hydrate `life-ring` branch nodes from backend without losing unsynced local rings
+  useEffect(() => {
+    let cancelled = false;
+    setSyncNotice('syncing');
+    void apiRequest<{ nodes?: ServerUniverseNodeLike[] }>('/api/universe/graph?includeArchived=false&limit=250')
+      .then((res) => {
+        if (cancelled) return;
+        const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
+        const hasServerRings = nodes.some(
+          (n) => !n.archived && n.nodeKind === 'branch' && Array.isArray(n.tags) && n.tags.includes('life-ring') && Boolean(n.title?.trim())
+        );
+        setRingsSlice((curr) => {
+          const base = curr.key === storageKey ? curr.items : loadLifeRings(storageKey);
+          return { key: storageKey, items: mergeServerRingsWithLocal(base, nodes) };
+        });
+        setSyncNotice('synced');
+        if (hasServerRings) {
+          onInitialize();
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSyncNotice('local');
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
 
   useEffect(() => {
     if (!mountRef.current || !labelLayerRef.current) return;
@@ -308,7 +313,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
           <span className="muted-text" style={{ fontSize: '0.8rem' }}>{strings.webglFallbackText}</span>
         </div>
       )}
-      {syncNotice === 'local' && initialized && (
+      {(syncNotice === 'local' || syncNotice === 'syncing') && initialized && (
         <span
           aria-live="polite"
           style={{
@@ -323,7 +328,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
             pointerEvents: 'none',
           }}
         >
-          Сохранено локально
+          {syncNotice === 'syncing' ? 'Синхронизация...' : 'Сохранено локально'}
         </span>
       )}
 
@@ -486,13 +491,12 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
                 </strong>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <button
-                  type="button"
+                <ConfirmDeleteButton
+                  label="Убрать кольцо"
+                  ariaLabel={`Убрать кольцо ${activeRing.name} и все заметки`}
                   className="life-rings-delete-ring"
-                  onClick={() => removeRing(activeRing.id)}
-                >
-                  Убрать кольцо
-                </button>
+                  onConfirm={() => removeRing(activeRing.id)}
+                />
                 <button
                   type="button"
                   className="life-rings-close"

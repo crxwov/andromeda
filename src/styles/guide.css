@@ -461,6 +461,25 @@
   flex-shrink: 0;
 }
 
+/* Inside narrow sidebars like StudioHudInspector, give hint text full width */
+.obs-hud-inspector .guide-hint {
+  position: relative;
+  display: block;
+  padding: 0.65rem 2.35rem 0.65rem 0.75rem;
+}
+
+.obs-hud-inspector .guide-hint__actions {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+
+.obs-hud-inspector .guide-hint .guide-icon-close {
+  width: 28px;
+  height: 28px;
+  font-size: 0.95rem;
+}
+
 /* --- Smart Empty State --- */
 .guide-empty {
   display: grid;
