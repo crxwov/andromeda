@@ -390,13 +390,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     className="field-input"
                     value={regPass}
                     onChange={(e) => setRegPass(e.target.value)}
-                    placeholder="Пароль (мин. 6 знаков)..."
+                    placeholder="Пароль (мин. 8 знаков)..."
                   />
                 </div>
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={!regUser.trim() || regPass.length < 6}
+                  disabled={!regUser.trim() || regPass.length < 8}
                   onClick={async () => {
                     try {
                       const out = await apiRequest<{ token: string; status: AuthStatus }>('/api/auth/register', {

@@ -189,6 +189,9 @@ export const App: React.FC = () => {
   const [reminders, setReminders] = useState<ReminderSettings>(DEFAULT_REMINDERS);
 
   const [crisisSource, setCrisisSource] = useState<string | null>(null);
+  const [crisisManualOpen, setCrisisManualOpen] = useState(false);
+  const [preHelpTab, setPreHelpTab] = useState<WorkspaceTab>('dashboard');
+  const [authHelpOpen, setAuthHelpOpen] = useState(false);
   const [stages, setStages] = useState<Record<AnalysisStageId, StageStateMap>>(createInitialStages);
   const [analysisError, setAnalysisError] = useState<AnalysisErrorState | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -544,15 +547,35 @@ export const App: React.FC = () => {
     setReminders(saved);
   };
 
-  const handleWipeAllData = async () => {
-    await apiRequest('/api/data/wipe', { method: 'DELETE' });
+  const handleWipeAllData = async (opts?: { currentPassword?: string; deleteAccount?: boolean }) => {
+    await apiRequest('/api/data/wipe', {
+      method: 'DELETE',
+      body: JSON.stringify({
+        currentPassword: opts?.currentPassword,
+        deleteAccount: Boolean(opts?.deleteAccount),
+      }),
+    });
     setDeleteDialogOpen(false);
+    if (opts?.deleteAccount) {
+      setApiAuthToken(null);
+      setEntryStage('welcome');
+      refreshAuthStatus();
+      return;
+    }
     await loadAllProfileData(activeProfileId);
     switchTab('landing');
   };
 
   const handleCrisis = (source: string) => {
+    setCrisisManualOpen(false);
     setCrisisSource(source);
+    switchTab('crisis');
+  };
+
+  const handleOpenHelp = () => {
+    if (activeTab !== 'crisis') setPreHelpTab(activeTab);
+    setCrisisManualOpen(true);
+    setCrisisSource(null);
     switchTab('crisis');
   };
 
@@ -607,10 +630,21 @@ export const App: React.FC = () => {
   const lockedOut = Boolean(authStatus?.hasAccount && !authStatus.authenticated);
 
   if (entryStage === 'auth' || (lockedOut && entryStage === 'workspace')) {
+    if (authHelpOpen) {
+      return (
+        <CrisisScreen
+          profile={activeProfile}
+          sourceLabel="Экстренная помощь"
+          manualOpen
+          onAcknowledgeSafe={() => setAuthHelpOpen(false)}
+        />
+      );
+    }
     if (authStatus) {
       return (
         <AuthGate
           authStatus={authStatus}
+          onOpenHelp={() => setAuthHelpOpen(true)}
           onAuthenticated={(st) => {
             setAuthStatus(st);
             refreshHealth();
@@ -684,6 +718,7 @@ export const App: React.FC = () => {
         onOpenAiSettings={() => setAiSettingsOpen(true)}
         onLockSession={() => void handleLockSession()}
         onOpenGuide={() => setEntryStage('onboarding')}
+        onOpenHelp={handleOpenHelp}
         onSignOutToWelcome={handleSignOutToWelcome}
       />
 
@@ -1001,9 +1036,12 @@ export const App: React.FC = () => {
         <CrisisScreen
           profile={activeProfile}
           sourceLabel={crisisSource || 'Критический сигнал'}
+          manualOpen={crisisManualOpen}
           onAcknowledgeSafe={() => {
+            const wasManual = crisisManualOpen;
             setCrisisSource(null);
-            switchTab('dashboard');
+            setCrisisManualOpen(false);
+            switchTab(wasManual && preHelpTab !== 'crisis' ? preHelpTab : 'dashboard');
           }}
         />
       )}
@@ -1029,8 +1067,9 @@ export const App: React.FC = () => {
 
       <DeleteConfirmDialog
         open={deleteDialogOpen}
+        requiresPassword={Boolean(authStatus?.hasAccount)}
         onClose={() => setDeleteDialogOpen(false)}
-        onConfirmDelete={() => void handleWipeAllData()}
+        onConfirmDelete={(opts) => void handleWipeAllData(opts)}
       />
 
       <AllAnswersDialog

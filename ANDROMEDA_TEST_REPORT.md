@@ -43,4 +43,13 @@ Measured container width vs `innerWidth` (no horizontal overflow across all test
 ## 4. Not Verified / Future Recommendations
 - Physical iOS/Android notch & software keyboard behavior: `NOT VERIFIED` (emulated in Chromium).
 - Welcome hero `6,400` / `Тяни — вращать` strings were reported absent on the initial welcome DOM probe (`aria-hidden` or scrolled/responsive state) — confirm visually on next desktop welcome check if needed.
+
+## 5. Audit Remediation Update (`2026-12-29`, `fix/audit-remediation` at `fdb4da6`)
+- Previous sections above preserve the `2026-12-28` `2d08c1e` baseline (`51 / 51` passed).
+- Current branch state (`fix/audit-remediation`, base `integrate/master-upgrade` `d3177f3`, pre-release commit `fdb4da6`):
+  - **Build**: `npm run build` (`vite build && tsc --noEmit`) — **EXIT 0**, `0` TypeScript errors.
+  - **Tests**: `npm test` — **68 total: 66 passed, 0 failed, 2 skipped** (`phase10_hardening`, `ecosystem_v20`: local gitignored SQLite backup fixtures are absent in clean checkout).
+  - **Additional checks**: gzip SSE/download/Range safety, delegated specialist `DELETE /api/data/wipe` block (`403 PROFILE_OWNER_REQUIRED`), Chrome checks (`320 px` / `390 px` / `430 px`, mobile menu, `ConfirmDeleteButton` on all 5 views, `Помощь` visible, `CARE` intro card & dismissal under delegated specialist account), synthetic `2d08c1e -> HEAD -> rollback` rehearsal.
+  - **Deployment status**: `MERGED: NO`, `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO`.
+  - **Known remaining items**: `UX-06` retains 60 secondary `<12px` labels on `workspace_320`; `CARE-01` crisis phrase set requires review by a clinical specialist; live server commit on `yayca.duckdns.org` still unverified.
 - Next high-ROI steps: (1) add a 20–30 question short baseline mode alongside the 154-question full Research, (2) install `.git/hooks/pre-commit` (`tools/check_public_safety.py`) in this checkout, (3) test live Capacitor Android build on physical device.

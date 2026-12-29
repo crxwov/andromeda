@@ -973,6 +973,11 @@ export class CoreEngine {
       const opacity = baseOp * depthFactor * scrollFade;
 
       const disp = this.resolveHubDisplay(hub, i);
+      // UI-01: hide synthetic debug callouts (ORB_01 · AXIS I, etc.) unless bound to a real user node
+      if (!disp.externalId) {
+        el.style.opacity = '0';
+        continue;
+      }
       const cacheKey = `${disp.code}|${disp.label}`;
       if (el.dataset.code !== cacheKey) {
         el.dataset.code = cacheKey;

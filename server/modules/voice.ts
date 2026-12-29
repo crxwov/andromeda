@@ -27,11 +27,15 @@ function safeAudioFilePath(profileId: string, audioFilename: string): string | n
   return path.join(dir, baseName);
 }
 
-export function deleteProfileVoiceFiles(profileId: string): void {
+export function getProfileVoiceDirPath(profileId: string): string | null {
   const safeProf = profileId.replace(/[^a-zA-Z0-9_-]/g, '');
-  if (!safeProf) return;
-  const dir = path.join(voiceRootDir, safeProf);
-  if (fs.existsSync(dir)) {
+  if (!safeProf) return null;
+  return path.join(voiceRootDir, safeProf);
+}
+
+export function deleteProfileVoiceFiles(profileId: string): void {
+  const dir = getProfileVoiceDirPath(profileId);
+  if (dir && fs.existsSync(dir)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }

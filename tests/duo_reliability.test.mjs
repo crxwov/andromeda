@@ -32,7 +32,7 @@ test('DUO Reliability: timeout/retry idempotency, multi-device sessions, session
   let base = `http://127.0.0.1:${port}`;
   const startServer = (p) => spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
     cwd: REPO_ROOT,
-    env: { ...process.env, PORT: String(p), DEEP_PROFILE_DB_PATH: dbPath, DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
+    env: { ...process.env, PORT: String(p), DEEP_PROFILE_DB_PATH: dbPath, DEEP_PROFILE_DEV_MODE: '1', DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let proc = startServer(port);

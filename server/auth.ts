@@ -137,6 +137,144 @@ export function bindProfileToAccount(accountId: string, profileId: string): void
   }
 }
 
+export function isExplicitDevMode(): boolean {
+  if (isProductionEnvironment()) return false;
+  return process.env.DEEP_PROFILE_DEV_MODE === '1';
+}
+
+export function isPublicRegistrationOpen(): boolean {
+  // SEC-02: closed by default regardless of NODE_ENV; explicit opt-in required
+  return (
+    process.env.DEEP_PROFILE_ALLOW_PUBLIC_SIGNUP === 'true' ||
+    process.env.REGISTRATION_OPEN === 'true'
+  );
+}
+
+function hasBindConsentsTable(): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_bind_consents'").get());
+}
+
+export function grantProfileBindConsent(
+  actorToken: string | undefined,
+  profileId: string,
+  targetUsername: string,
+  ttlHours = 24
+): { id: string; profileId: string; targetUsername: string; expiresAt: string } {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  const cleanPid = String(profileId || '').trim();
+  const cleanTarget = String(targetUsername || '').trim().toLowerCase();
+  if (!cleanPid || !cleanTarget) {
+    throw new AuthError(400, 'INVALID_CONSENT', 'Укажите profileId и targetUsername.');
+  }
+  if (!(st.allowedProfileIds || []).includes(cleanPid)) {
+    throw new AuthError(
+      403,
+      'PROFILE_OWNER_REQUIRED',
+      'Выдать согласие на привязку может только владелец этого профиля.'
+    );
+  }
+  if (!hasBindConsentsTable()) {
+    throw new AuthError(500, 'CONSENT_TABLE_MISSING', 'Таблица согласий на привязку не инициализирована.');
+  }
+  const id = `pbc_${crypto.randomBytes(8).toString('hex')}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + Math.max(1, Math.min(168, Math.round(ttlHours || 24))) * 3600_000).toISOString();
+  db.prepare(`
+    INSERT INTO profile_bind_consents (id, profile_id, granted_by_account_id, target_username, expires_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(id, cleanPid, st.accountId, cleanTarget, expiresAt, now.toISOString());
+  return { id, profileId: cleanPid, targetUsername: cleanTarget, expiresAt };
+}
+
+function hashInviteCode(rawCode: string): string {
+  return crypto.createHash('sha256').update(`dp_inv:${rawCode.trim()}`, 'utf8').digest('hex');
+}
+
+function hasInvitesTable(): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auth_invites'").get());
+}
+
+function safeTokenEquals(provided: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
+  const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+export interface AuthInviteSummary {
+  id: string;
+  label: string;
+  intendedRole: AccountRole;
+  expiresAt: string;
+  consumedAt: string | null;
+  createdAt: string;
+}
+
+export function createAuthInvite(
+  actorToken: string | undefined,
+  opts?: { label?: string; ttlHours?: number }
+): { invite: AuthInviteSummary; inviteCode: string } {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || st.accountRole !== 'owner') {
+    throw new AuthError(403, 'OWNER_ONLY', 'Создавать приглашения может только владелец.');
+  }
+  if (!hasInvitesTable()) {
+    throw new AuthError(500, 'INVITES_TABLE_MISSING', 'Таблица приглашений не инициализирована.');
+  }
+  const ttlHours = Math.max(1, Math.min(24 * 30, Math.round(opts?.ttlHours || 48)));
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ttlHours * 3600_000).toISOString();
+  const id = `inv_${crypto.randomBytes(8).toString('hex')}`;
+  const inviteCode = crypto.randomBytes(18).toString('base64url');
+  const label = (opts?.label || '').trim().slice(0, 100);
+
+  db.prepare(`
+    INSERT INTO auth_invites (id, code_hash, created_by_account_id, label, intended_role, expires_at, created_at)
+    VALUES (?, ?, ?, ?, 'member', ?, ?)
+  `).run(id, hashInviteCode(inviteCode), st.accountId ?? null, label, expiresAt, now.toISOString());
+
+  return {
+    inviteCode,
+    invite: {
+      id,
+      label,
+      intendedRole: 'member',
+      expiresAt,
+      consumedAt: null,
+      createdAt: now.toISOString(),
+    },
+  };
+}
+
+export function listAuthInvites(actorToken: string | undefined): AuthInviteSummary[] {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || st.accountRole !== 'owner') {
+    throw new AuthError(403, 'OWNER_ONLY', 'Список приглашений доступен только владельцу.');
+  }
+  if (!hasInvitesTable()) return [];
+  const rows = db.prepare('SELECT id, label, intended_role, expires_at, consumed_at, created_at FROM auth_invites ORDER BY created_at DESC').all() as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    label: String(r.label || ''),
+    intendedRole: 'member',
+    expiresAt: String(r.expires_at),
+    consumedAt: r.consumed_at ? String(r.consumed_at) : null,
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function revokeAuthInvite(actorToken: string | undefined, inviteId: string): boolean {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || st.accountRole !== 'owner') {
+    throw new AuthError(403, 'OWNER_ONLY', 'Отзывать приглашения может только владелец.');
+  }
+  if (!hasInvitesTable()) return false;
+  const res = db.prepare('DELETE FROM auth_invites WHERE id = ? AND consumed_at IS NULL').run(inviteId);
+  return Number(res.changes || 0) > 0;
+}
+
 export function registerAccount(
   username: string,
   password: string,
@@ -148,65 +286,225 @@ export function registerAccount(
     careRole?: CareStaffRole;
     bindProfileIds?: string[];
     actorToken?: string;
+    setupToken?: string;
+    inviteCode?: string;
   }
 ): { token: string; status: AuthStatus } {
   const cleanUser = username.trim();
-  if (findAccountByUsername(cleanUser)) {
-    throw new AuthError(409, 'USERNAME_TAKEN', 'Пользователь с таким логином уже зарегистрирован.');
+  if (!cleanUser || !password || password.length < 8) {
+    throw new AuthError(400, 'INVALID_CREDENTIALS', 'Укажите логин и пароль длиной не менее 8 символов.');
   }
 
   const count = getAccountCount();
   const clampedLock = Math.max(5, Math.min(240, Math.round(autoLockMinutes || 30)));
   const now = new Date().toISOString();
-  const passHash = hashPassword(password);
+  const acctId = `acct_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
   let accountRole: AccountRole = 'owner';
   let allowedProfileIds: string[] = [];
+  let inviteHashToConsume: string | null = null;
 
   if (count === 0) {
+    // SEC-02: require DEEP_PROFILE_SETUP_TOKEN on empty DB unless explicit dev mode is enabled
+    const requiredSetupToken = process.env.DEEP_PROFILE_SETUP_TOKEN?.trim();
+    if (requiredSetupToken) {
+      const provided = String(opts?.setupToken || '').trim();
+      if (!provided || !safeTokenEquals(provided, requiredSetupToken)) {
+        throw new AuthError(
+          403,
+          'SETUP_TOKEN_REQUIRED',
+          'Для первичной регистрации владельца требуется корректный одноразовый setup-токен.'
+        );
+      }
+    } else if (!isExplicitDevMode()) {
+      throw new AuthError(
+        403,
+        'SETUP_TOKEN_NOT_CONFIGURED',
+        'Первичная регистрация владельца заблокирована: задайте DEEP_PROFILE_SETUP_TOKEN в окружении сервера (либо явный dev-режим DEEP_PROFILE_DEV_MODE=1).'
+      );
+    }
+    if (findAccountByUsername(cleanUser)) {
+      throw new AuthError(409, 'USERNAME_TAKEN', 'Пользователь с таким логином уже зарегистрирован.');
+    }
     accountRole = 'owner';
     const existingNonMinors = (
       db
         .prepare("SELECT id FROM profiles WHERE NOT (mode = 'care' AND age_group != 'adult') ORDER BY created_at ASC")
         .all() as Array<{ id: string }>
     ).map((r) => r.id);
-    allowedProfileIds = opts?.bindProfileIds?.length ? opts.bindProfileIds : existingNonMinors;
+    if (opts?.bindProfileIds?.length) {
+      const uniqueIds = Array.from(new Set(opts.bindProfileIds.map(String)));
+      for (const pid of uniqueIds) {
+        const exists = db.prepare('SELECT 1 FROM profiles WHERE id = ?').get(pid);
+        if (!exists) {
+          throw new AuthError(400, 'PROFILE_NOT_FOUND', `Профиль не найден: ${pid}`);
+        }
+      }
+      allowedProfileIds = uniqueIds;
+    } else {
+      allowedProfileIds = existingNonMinors;
+    }
+    const passHash = hashPassword(password);
     setServerSetting(AUTH_USER_KEY, cleanUser);
     setServerSetting(AUTH_HASH_KEY, passHash);
     setServerSetting(AUTH_LOCK_MINUTES_KEY, String(clampedLock));
-  } else {
-    const actor = opts?.actorToken ? validateAndTouchSession(opts.actorToken) : null;
-    const desiredRole = opts?.accountRole || 'member';
-    const isAdminActor = Boolean(actor?.authenticated && (actor.accountRole === 'owner' || actor.accountRole === 'care_admin'));
-    if (desiredRole !== 'member' && !isAdminActor) {
+    db.prepare(`
+      INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(acctId, cleanUser, passHash, accountRole, JSON.stringify(allowedProfileIds), clampedLock, now);
+
+    return createAuthSessionForAccount({
+      id: acctId,
+      username: cleanUser,
+      passwordHash: passHash,
+      accountRole,
+      allowedProfileIds,
+      autoLockMinutes: clampedLock,
+      createdAt: now,
+    });
+  }
+
+  const actor = opts?.actorToken ? validateAndTouchSession(opts.actorToken) : null;
+  const desiredRole = opts?.accountRole || 'member';
+  const isOwnerActor = Boolean(actor?.authenticated && actor.accountRole === 'owner');
+  const isCareAdminActor = Boolean(actor?.authenticated && actor.accountRole === 'care_admin');
+  const isAdminActor = isOwnerActor || isCareAdminActor;
+
+  // SEC-02: check registration gate before revealing username collisions to unauthenticated callers
+  if (!isAdminActor) {
+    const rawInvite = String(opts?.inviteCode || '').trim();
+    if (rawInvite) {
+      if (!hasInvitesTable()) {
+        throw new AuthError(403, 'INVALID_OR_EXPIRED_INVITE', 'Приглашение недействительно или истекло.');
+      }
+      const codeHash = hashInviteCode(rawInvite);
+      const inv = db
+        .prepare('SELECT id, expires_at, consumed_at FROM auth_invites WHERE code_hash = ?')
+        .get(codeHash) as { id: string; expires_at: string; consumed_at: string | null } | undefined;
+      if (!inv || inv.consumed_at || Date.parse(inv.expires_at) <= Date.now()) {
+        throw new AuthError(403, 'INVALID_OR_EXPIRED_INVITE', 'Приглашение недействительно, уже использовано или истекло.');
+      }
+      inviteHashToConsume = codeHash;
+    } else if (!isPublicRegistrationOpen()) {
       throw new AuthError(
         403,
-        'ROLE_PROVISION_FORBIDDEN',
-        'Назначать роли owner, specialist или care_admin может только администратор/владелец.'
+        'REGISTRATION_CLOSED',
+        'Публичная регистрация отключена. Используйте одноразовое приглашение от владельца.'
       );
-    }
-    accountRole = desiredRole;
-    if (isAdminActor && opts?.bindProfileIds?.length) {
-      allowedProfileIds = opts.bindProfileIds;
-    } else {
-      const mode: ProfileMode = desiredRole === 'specialist' || desiredRole === 'care_admin' || opts?.profileMode === 'care' ? 'care' : 'personal';
-      const careRole: CareStaffRole =
-        desiredRole === 'specialist'
-          ? 'specialist'
-          : desiredRole === 'care_admin'
-          ? 'coordinator'
-          : opts?.careRole || 'ward';
-      const created = createProfile({
-        displayName: opts?.displayName?.trim() || cleanUser,
-        mode,
-        ageGroup: 'adult',
-        careRole,
-      });
-      allowedProfileIds = [created.id];
     }
   }
 
-  const acctId = `acct_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+  // SEC-01: role escalation protection
+  if (desiredRole === 'owner' || desiredRole === 'care_admin') {
+    if (!isOwnerActor) {
+      throw new AuthError(
+        403,
+        'ROLE_PROVISION_FORBIDDEN',
+        'Назначать роли owner и care_admin может только владелец (owner).'
+      );
+    }
+  } else if (desiredRole !== 'member' && !isAdminActor) {
+    throw new AuthError(
+      403,
+      'ROLE_PROVISION_FORBIDDEN',
+      'Назначать роль specialist может только владелец или администратор CARE.'
+    );
+  }
+
+  // SEC-01: only owner may bind existing profiles directly; care_admin / others CANNOT attach foreign profiles
+  if (opts?.bindProfileIds && opts.bindProfileIds.length > 0 && !isOwnerActor) {
+    throw new AuthError(
+      403,
+      'PROFILE_BIND_FORBIDDEN',
+      'Привязка существующих профилей доступна только владельцу (owner) с согласия владельца профиля.'
+    );
+  }
+
+  if (findAccountByUsername(cleanUser)) {
+    throw new AuthError(409, 'USERNAME_TAKEN', 'Пользователь с таким логином уже зарегистрирован.');
+  }
+
+  const passHash = hashPassword(password);
+  accountRole = desiredRole;
+
+  const bindConsentIdsToConsume: string[] = [];
+
+  if (isOwnerActor && opts?.bindProfileIds?.length) {
+    const uniqueIds = Array.from(new Set(opts.bindProfileIds.map(String)));
+    const targetKey = cleanUser.toLowerCase();
+    for (const pid of uniqueIds) {
+      const exists = db.prepare('SELECT 1 FROM profiles WHERE id = ?').get(pid);
+      if (!exists) {
+        throw new AuthError(400, 'PROFILE_NOT_FOUND', `Профиль не найден: ${pid}`);
+      }
+      // SEC-01: even owner cannot bind someone else's profile without explicit owner consent
+      if (!(actor?.allowedProfileIds || []).includes(pid)) {
+        if (!hasBindConsentsTable()) {
+          throw new AuthError(
+            403,
+            'PROFILE_BIND_CONSENT_REQUIRED',
+            'Нельзя привязать чужой профиль без явного согласия владельца этого профиля.'
+          );
+        }
+        const consent = db
+          .prepare(
+            `SELECT id, expires_at, consumed_at FROM profile_bind_consents
+             WHERE profile_id = ? AND target_username = ? AND consumed_at IS NULL AND expires_at > ?
+             ORDER BY created_at DESC LIMIT 1`
+          )
+          .get(pid, targetKey, now) as { id: string } | undefined;
+        if (!consent) {
+          throw new AuthError(
+            403,
+            'PROFILE_BIND_CONSENT_REQUIRED',
+            'Нельзя привязать чужой профиль без явного согласия владельца этого профиля.'
+          );
+        }
+        bindConsentIdsToConsume.push(consent.id);
+      }
+    }
+    allowedProfileIds = uniqueIds;
+  } else {
+    const mode: ProfileMode = desiredRole === 'specialist' || desiredRole === 'care_admin' || opts?.profileMode === 'care' ? 'care' : 'personal';
+    const careRole: CareStaffRole =
+      desiredRole === 'specialist'
+        ? 'specialist'
+        : desiredRole === 'care_admin'
+        ? 'coordinator'
+        : opts?.careRole || 'ward';
+    const created = createProfile({
+      displayName: opts?.displayName?.trim() || cleanUser,
+      mode,
+      ageGroup: 'adult',
+      careRole,
+    });
+    allowedProfileIds = [created.id];
+  }
+
+  // Atomic invite consumption (prevents race/replay)
+  if (inviteHashToConsume) {
+    const res = db
+      .prepare('UPDATE auth_invites SET consumed_at = ?, consumed_by_account_id = ? WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?')
+      .run(now, acctId, inviteHashToConsume, now);
+    if (Number(res.changes || 0) !== 1) {
+      throw new AuthError(403, 'INVALID_OR_EXPIRED_INVITE', 'Приглашение недействительно, уже использовано или истекло.');
+    }
+  }
+
+  // Atomic bind consent consumption
+  for (const cid of bindConsentIdsToConsume) {
+    const res = db
+      .prepare('UPDATE profile_bind_consents SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL AND expires_at > ?')
+      .run(now, cid, now);
+    if (Number(res.changes || 0) !== 1) {
+      throw new AuthError(
+        403,
+        'PROFILE_BIND_CONSENT_REQUIRED',
+        'Согласие владельца профиля уже использовано или истекло.'
+      );
+    }
+  }
+
   db.prepare(`
     INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -303,13 +601,13 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
   }
 
   if (!token) {
-    const firstAcct = listAuthAccounts()[0];
     return {
       hasAccount: true,
       accountCount: count,
       authenticated: false,
       accountId: null,
-      username: count === 1 ? firstAcct?.username || getServerSetting(AUTH_USER_KEY) : null,
+      // SEC-06: never leak account username to unauthenticated callers
+      username: null,
       accountRole: null,
       allowedProfileIds: [],
       singleUserDemoMode: false,
@@ -328,13 +626,13 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
 
   if (!row || Date.parse(row.expires_at) <= Date.now()) {
     if (row) db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
-    const firstAcct = listAuthAccounts()[0];
     return {
       hasAccount: true,
       accountCount: count,
       authenticated: false,
       accountId: null,
-      username: count === 1 ? firstAcct?.username || getServerSetting(AUTH_USER_KEY) : null,
+      // SEC-06: never leak account username on expired/invalid sessions
+      username: null,
       accountRole: null,
       allowedProfileIds: [],
       singleUserDemoMode: false,
@@ -484,6 +782,55 @@ export function changeAccountPassword(
   const res = db.prepare('DELETE FROM auth_sessions WHERE account_id = ?').run(acct.id);
   const rotated = createAuthSessionForAccount({ ...acct, passwordHash: nextHash });
   return { ...rotated, revokedOtherSessions: Number(res.changes || 0) };
+}
+
+export function verifyAccountPasswordByToken(token: string | undefined, password: string): AuthStatus {
+  const st = validateAndTouchSession(token);
+  if (!st.authenticated || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  const acct = findAccountById(st.accountId);
+  if (!acct || !password || !verifyPassword(password, acct.passwordHash)) {
+    throw new AuthError(401, 'BAD_CREDENTIALS', 'Неверный текущий пароль.');
+  }
+  return st;
+}
+
+export function assertCanDeleteAccount(accountId: string): void {
+  const acct = findAccountById(accountId);
+  if (!acct) return;
+  if (acct.accountRole === 'owner') {
+    const total = getAccountCount();
+    const otherOwners = (
+      db.prepare("SELECT COUNT(*) AS c FROM auth_accounts WHERE account_role = 'owner' AND id != ?").get(accountId) as { c: number }
+    ).c;
+    if (total > 1 && otherOwners === 0) {
+      throw new AuthError(
+        409,
+        'CANNOT_DELETE_LAST_OWNER',
+        'Нельзя удалить последнего владельца (owner), пока в системе есть другие участники. Сначала назначьте другого владельца.'
+      );
+    }
+  }
+}
+
+export function deleteAccountInTx(accountId: string): void {
+  assertCanDeleteAccount(accountId);
+  const acct = findAccountById(accountId);
+  if (!acct) return;
+  db.prepare('DELETE FROM auth_sessions WHERE account_id = ?').run(accountId);
+  if (hasInvitesTable()) {
+    db.prepare('DELETE FROM auth_invites WHERE created_by_account_id = ?').run(accountId);
+  }
+  if (hasBindConsentsTable()) {
+    db.prepare('DELETE FROM profile_bind_consents WHERE granted_by_account_id = ?').run(accountId);
+  }
+  db.prepare('DELETE FROM auth_accounts WHERE id = ?').run(accountId);
+  const legacyUser = getServerSetting(AUTH_USER_KEY);
+  if (legacyUser && legacyUser.toLowerCase() === acct.username.toLowerCase()) {
+    deleteServerSetting(AUTH_USER_KEY);
+    deleteServerSetting(AUTH_HASH_KEY);
+  }
 }
 
 export function disableAuthAccount(token: string | undefined): void {

@@ -19,6 +19,7 @@ test('PROMPT 11: Adversarial Security & Privacy Suite (Auth, IDOR, MIME spoof, P
       ...process.env,
       PORT: String(port),
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DEEP_PROFILE_KEY_PATH: keyPath,
       DISABLE_BG_WORKERS: '1',
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',

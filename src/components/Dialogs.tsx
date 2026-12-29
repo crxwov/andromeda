@@ -312,17 +312,21 @@ export const ServerAiSettingsDialog: React.FC<ServerAiSettingsDialogProps> = ({
 
 interface DeleteConfirmDialogProps {
   open: boolean;
+  requiresPassword?: boolean;
   onClose: () => void;
-  onConfirmDelete: () => void;
+  onConfirmDelete: (opts: { currentPassword?: string; deleteAccount?: boolean }) => void;
 }
 
 export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
   open,
+  requiresPassword = false,
   onClose,
   onConfirmDelete,
 }) => {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [deleteAccount, setDeleteAccount] = useState(false);
   useDialogController(ref, open, onClose);
 
   return (
@@ -343,21 +347,59 @@ export const DeleteConfirmDialog: React.FC<DeleteConfirmDialogProps> = ({
 
       <div className="dialog-body">
         <p className="field-help" style={{ fontSize: '0.9375rem', color: 'var(--text-primary)' }}>
-          Все ответы исследования, страхи, отчёты, переписка с ИИ-помощником, цели, задачи календаря и чекины текущего профиля будут удалены из базы данных и браузера без возможности восстановления.
+          Ваши личные записи, ответы, отчёты, переписка с ИИ, цели, чекины и написанные вами элементы будут удалены из рабочей базы данных и файлов без возможности восстановления. То, что написал партнёр в общих разделах, сохранится у него.
         </p>
+        <p className="field-help">
+          Ранее снятые резервные копии хранятся до истечения срока ротации. При восстановлении из старой копии применяется журнал удалений, чтобы удалённые данные не вернулись.
+        </p>
+
+        {requiresPassword && (
+          <div className="field-group">
+            <label htmlFor="wipe-password" className="field-label">Подтвердите паролем</label>
+            <input
+              id="wipe-password"
+              type="password"
+              className="field-input"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: '0.875rem' }}>
+              <input
+                type="checkbox"
+                checked={deleteAccount}
+                onChange={(e) => setDeleteAccount(e.target.checked)}
+              />
+              <span>Также удалить мою учётную запись и завершить все сессии</span>
+            </label>
+          </div>
+        )}
 
         <form
           method="dialog"
           className="dialog-footer"
           onSubmit={(e) => {
             const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-            if (submitter?.value === 'delete') onConfirmDelete();
+            if (submitter?.value === 'delete') {
+              onConfirmDelete({
+                currentPassword: currentPassword || undefined,
+                deleteAccount,
+              });
+              setCurrentPassword('');
+              setDeleteAccount(false);
+            }
           }}
         >
           <button type="submit" value="cancel" className="btn-secondary" autoFocus>
             Отмена
           </button>
-          <button type="submit" value="delete" className="btn-danger-solid">
+          <button
+            type="submit"
+            value="delete"
+            className="btn-danger-solid"
+            disabled={requiresPassword && !currentPassword}
+          >
             Удалить навсегда
           </button>
         </form>

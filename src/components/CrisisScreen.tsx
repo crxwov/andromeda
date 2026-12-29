@@ -5,6 +5,7 @@ import { ShieldAlertIcon } from './Icons';
 interface CrisisScreenProps {
   profile: UserProfile;
   sourceLabel: string;
+  manualOpen?: boolean;
   onAcknowledgeSafe: () => void;
 }
 
@@ -80,6 +81,7 @@ const HELPLINES_BY_COUNTRY: Record<
 export const CrisisScreen: React.FC<CrisisScreenProps> = ({
   profile,
   sourceLabel,
+  manualOpen = false,
   onAcknowledgeSafe,
 }) => {
   const [safePlace, setSafePlace] = useState<'yes' | 'no' | ''>('');
@@ -92,12 +94,18 @@ export const CrisisScreen: React.FC<CrisisScreenProps> = ({
       <div className="crisis-card" role="alert">
         <div className="crisis-title">
           <ShieldAlertIcon />
-          <span>Приоритет вашей безопасности</span>
+          <span>{manualOpen ? 'Экстренная помощь и горячие линии' : 'Приоритет вашей безопасности'}</span>
         </div>
 
         <p className="error-message">
-          Обычное прохождение исследования, рекомендации и упражнения приостановлены, потому что в блоке{' '}
-          <strong>«{sourceLabel}»</strong> отмечены мысли о смерти, самоповреждении или острое кризисное состояние.
+          {manualOpen ? (
+            <>Здесь собраны бесплатные линии кризисной и экстренной помощи. Вы можете открыть этот экран в любой момент.</>
+          ) : (
+            <>
+              Обычное прохождение исследования, рекомендации и упражнения приостановлены, потому что в блоке{' '}
+              <strong>«{sourceLabel}»</strong> отмечены мысли о смерти, самоповреждении или острое кризисное состояние.
+            </>
+          )}
         </p>
 
         <p className="error-message">
@@ -216,10 +224,10 @@ export const CrisisScreen: React.FC<CrisisScreenProps> = ({
           <button
             type="button"
             className="btn-secondary"
-            disabled={safePlace !== 'yes'}
+            disabled={!manualOpen && safePlace !== 'yes'}
             onClick={onAcknowledgeSafe}
           >
-            Я нахожусь в безопасности — вернуться к обзору
+            {manualOpen ? 'Вернуться обратно' : 'Я нахожусь в безопасности — вернуться к обзору'}
           </button>
         </div>
       </div>

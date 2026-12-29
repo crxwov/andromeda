@@ -1,18 +1,24 @@
 # ANDROMEDA — Safe Production Deployment Plan
 
 Target URL: `https://yayca.duckdns.org/`
-Status: **PLAN ONLY — DEPLOYMENT NOT YET EXECUTED (no server/SSH credentials or deploy workflow in repository)**
+Status: **DEPLOY WORKFLOW COMMITTED (`deploy.yml`), PRODUCTION DEPLOYMENT NOT YET EXECUTED**
+Last updated for branch: `fix/audit-remediation` (base `fdb4da6`, runbook: `docs/FIRST_SERVER_UPDATE.md`)
+
+> Note: Sections below originally documented the `2026-12-28` baseline (`2d08c1e`). Current `fix/audit-remediation` state supersedes the old `ci.yml ONLY` and key-co-location notes:
+> - `.github/workflows/deploy.yml` now exists (`main` push / `workflow_dispatch`), requires `DEPLOY_STOP_CMD` + `DEPLOY_START_CMD`, quiesces writes before `VACUUM INTO` + `PRAGMA integrity_check`, reads `.env` safely via Node `process.loadEnvFile`, restores DB + replays `deletion-journal.jsonl` on rollback, and **NEVER** copies `.encryption.key` next to DB backups.
+> - Detailed step-by-step first-time update and manual rollback runbook: `docs/FIRST_SERVER_UPDATE.md`.
+> - Local vs GitHub vs Production: audit fixes are local + being pushed via PR; `MERGED: NO`, `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO`.
 
 ## 1. Observed Production Infrastructure
 - Public endpoint: `https://yayca.duckdns.org/` returns `HTTP 200`, `Server: nginx`.
 - Currently served bundle: `assets/main-NO3Fl7Bi.js`, `assets/main-BN5Vy13r.css` (exact match to commit `2d08c1e` / `origin/webgl-life-rings`).
 - Health endpoint `/api/health`: `storageReady: true`, `encryptionEnabled: true`, `minorsCareEnabled: false`, `singleUserDemoMode: false`, `schemaVersion: auth_session_hashing_v1`.
 - Existing GitHub Actions: `.github/workflows/ci.yml` ONLY (runs `npm ci`, `npm run build`, `npm test` on Node 24 for `push`/`pull_request` to `main`).
-- Missing infrastructure in repo/local env:
-  - No `.github/workflows/deploy.yml`
+- Missing infrastructure in repo/local env (historical note from `2026-12-28` — `.github/workflows/deploy.yml` is now added, secrets/access still missing):
   - No GitHub Secrets / Variables / Environments (`0` configured)
   - No local `~/.ssh` config or private key
   - No server deployment scripts (`systemd`, `pm2`, `nginx`, or `docker` configs) in git
+  - Required GitHub Secrets for current `deploy.yml`: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (optional, default 22), `DEPLOY_SSH_KEY`, `DEPLOY_APP_DIR`, `DEPLOY_STOP_CMD`, `DEPLOY_START_CMD`, `DEPLOY_BACKUP_DIR` (optional).
 
 ## 2. Required GitHub Secrets (to add before enabling automated deploy)
 Never store values in git. Configure in GitHub -> Settings -> Secrets and variables -> Actions (preferably scoped to a `production` Environment with manual approval):
@@ -30,7 +36,7 @@ Steps on the server over SSH:
 1. Verify disk space and current running service health (`curl -sf http://127.0.0.1:<port>/api/health`).
 2. **Mandatory pre-deploy backup** (outside repo):
    - Copy `server/data/deep-profile.sqlite` (+ `-wal`/`-shm` or via SQLite `.backup`) to a timestamped backup directory with `sha256sum`.
-   - Back up `server/data/.encryption.key` with `chmod 600` (never overwrite or regenerate!).
+   - Back up `server/data/.encryption.key` (or `DEEP_PROFILE_ENCRYPTION_KEY`) in a **separate** encrypted store with `chmod 600` (never place it beside DB backups, never overwrite or regenerate!).
    - Record current commit hash (`git rev-parse HEAD > last_good_commit.txt`).
 3. Fetch and check out target commit (`git fetch origin main && git checkout --detach <SHA>`).
 4. Run reproducible install & build: `npm ci --no-audit --no-fund && npm run build`.

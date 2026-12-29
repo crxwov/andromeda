@@ -300,11 +300,11 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       {/* Initial seed button before first ring */}
       {!initialized && (
         <div className="lr3d-seed-cta">
-          <button type="button" className="abs-cta-pill" style={{ marginTop: 0, padding: '0.68rem 2.1rem' }} onClick={onInitialize}>
-            Сделать тык
+          <button type="button" className="abs-cta-pill" style={{ marginTop: 0, padding: '0.68rem 1.8rem', minHeight: 44 }} onClick={onInitialize}>
+            Создать первую сферу
           </button>
-          <span className="obs-mono-label" style={{ opacity: 0.72 }}>
-            Нажми, чтобы появилось первое 3D-кольцо
+          <span className="obs-mono-label" style={{ opacity: 0.78, fontSize: '0.75rem', textAlign: 'center', maxWidth: 280 }}>
+            Вселенная строится из сфер, тем и заметок — начни с первой.
           </span>
         </div>
       )}

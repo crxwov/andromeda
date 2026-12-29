@@ -1046,7 +1046,7 @@
 
 @media (max-width: 1080px) {
   .obs-shell-hero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto auto;
     padding: 1.25rem 1rem 1.5rem;
   }
@@ -1075,7 +1075,7 @@
 
 @media (max-width: 640px) {
   .obs-rail {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .obs-command-dock {
     flex-direction: column;
@@ -1083,6 +1083,25 @@
   }
   .obs-mode-pills {
     justify-content: center;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .obs-widget {
+    padding: 0.9rem !important;
+  }
+  .obs-orb-pill {
+    font-size: 0.75rem !important;
+    padding: 0.48rem 0.78rem !important;
+    min-height: 40px !important;
+  }
+  .obs-widget-head,
+  .obs-footer-meta,
+  .obs-mono-label,
+  .obs-eyebrow,
+  .card-kicker,
+  .field-label,
+  .answer-review-meta {
+    font-size: 0.75rem !important;
   }
 }
 
@@ -3439,15 +3458,99 @@ body {
   }
 
   .obs-hud-toggle {
+    top: 4.5rem !important;
+    bottom: auto !important;
+    right: 0.75rem !important;
+    min-height: 40px !important;
+  }
+
+  /* Compact single-row mobile Header down to 320px (UX-02) */
+  .site-header {
+    padding-block: 0 !important;
+  }
+
+  .site-header .header-inner,
+  .site-header--dock .header-inner {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    padding-inline: 0.65rem !important;
+    padding-block: 0.35rem !important;
+    gap: 0.4rem !important;
+    min-height: 54px !important;
+  }
+
+  .site-header .brand-button {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    gap: 0.4rem !important;
+  }
+
+  .site-header .brand-button .brand-wordmark {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .site-header .header-actions--desktop,
+  .site-header .workspace-spaces-bar,
+  .site-header .header-nav {
+    display: none !important;
+  }
+
+  .site-header .header-mobile-controls {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 0.35rem !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Keep workspace "ВИД" clear of floating chips; WelcomeSiteView hero keeps top-right */
+  .obs-landing > .obs-shell-hero .obs-hud-toggle {
     top: auto !important;
-    bottom: 5.4rem !important;
+    bottom: 5.5rem !important;
     right: 0.75rem !important;
   }
 
-  /* Compact Hero & Header controls down to 320px */
-  .header-inner {
-    padding-inline: 0.6rem !important;
-    gap: 0.35rem !important;
+  /* Ensure 320px workspace grid, chips, and cards fit cleanly inside viewport */
+  .obs-shell-hero,
+  .obs-rail,
+  .obs-widget,
+  .obs-center-stage,
+  .obs-orbital-arc,
+  .obs-now-card,
+  .obs-hud-card,
+  .landing-stage-inner,
+  .surface-card,
+  .obs-widget-row {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    min-width: 0 !important;
+  }
+
+  .obs-shell-hero {
+    padding-inline: 0.65rem !important;
+    overflow-x: hidden !important;
+  }
+
+  .obs-orbital-arc {
+    flex-wrap: wrap !important;
+    justify-content: center !important;
+    width: 100% !important;
+  }
+
+  .obs-widget-row {
+    gap: 0.45rem !important;
+  }
+
+  .obs-center-stage h1,
+  .obs-center-stage [id="hero-heading"] {
+    font-size: clamp(0.75rem, 3.8vw, 1.05rem) !important;
+    letter-spacing: clamp(0.06em, 1.2vw, 0.22em) !important;
+    max-width: 100% !important;
+    overflow-wrap: anywhere !important;
   }
 
   .obs-entry-controls-hint {
@@ -3457,13 +3560,13 @@ body {
 
 @media (max-width: 400px) {
   .brand-wordmark {
-    font-size: 0.74rem !important;
-    letter-spacing: 0.12em !important;
+    font-size: 0.76rem !important;
+    letter-spacing: 0.08em !important;
   }
 
   .icon-pill-btn {
-    padding-inline: 0.48rem !important;
-    font-size: 0.7rem !important;
+    padding-inline: 0.56rem !important;
+    font-size: 0.75rem !important;
   }
 
   .profile-badge-pill {

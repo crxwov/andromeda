@@ -906,12 +906,12 @@ return () => window.removeEventListener('click', onOutside);
                         style={{ marginTop: 0, padding: '0.68rem 2.1rem', pointerEvents: 'auto' }}
                         onClick={() => bumpSeedStage(1)}
                       >
-                        Сделать тык
+                        Создать первую сферу
                       </button>
-                      <span className="obs-mono-label" style={{ opacity: 0.72 }}>
+                      <span className="obs-mono-label" style={{ opacity: 0.78, fontSize: '0.75rem', textAlign: 'center', maxWidth: 300 }}>
                         {visualShape === 'tree'
-                          ? 'Начинаем с ростка — нажми, чтобы пустить первые ветки'
-                          : 'Начинаем с ядрышка — нажми, чтобы потянуть первые нити'}
+                          ? 'Вселенная собирается из сфер, тем и заметок. Начни с первой.'
+                          : 'Вселенная собирается из сфер, тем и заметок. Начни с первой.'}
                       </span>
                     </div>
                   )}
@@ -985,10 +985,10 @@ return () => window.removeEventListener('click', onOutside);
                           setShowCreateForm(true);
                         }}
                       >
-                        Сделать тык
+                        Создать первую сферу
                       </button>
-                      <span className="obs-mono-label" style={{ opacity: 0.72 }}>
-                        Крути галактику или нажми на узел
+                      <span className="obs-mono-label" style={{ opacity: 0.78, fontSize: '0.75rem', textAlign: 'center', maxWidth: 300 }}>
+                        Вселенная собирается из сфер, тем и заметок. Нажми, чтобы добавить первую.
                       </span>
                     </div>
                   )}

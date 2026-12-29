@@ -33,24 +33,94 @@ const KEYS = {
   model: 'ai_model',
 };
 
+const DEFAULT_ALLOWED_AI_HOSTS = new Set([
+  'generativelanguage.googleapis.com',
+  'api.openai.com',
+  'api.anthropic.com',
+  'openrouter.ai',
+  'api.deepseek.com',
+  'api.groq.com',
+  'api.mistral.ai',
+]);
+
+export function validateAiBaseUrl(rawUrl: string): { ok: true; normalized: string; host: string } | { ok: false; message: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return { ok: true, normalized: '', host: '' };
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, message: 'Некорректный формат AI baseUrl.' };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  const allowLoopback = process.env.DEEP_PROFILE_DEV_MODE === '1';
+
+  const envExtra = (process.env.AI_ALLOWED_BASE_URLS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+    .map((s) => {
+      try {
+        return new URL(s).hostname.toLowerCase();
+      } catch {
+        return s;
+      }
+    });
+  const allowedHosts = new Set([...DEFAULT_ALLOWED_AI_HOSTS, ...envExtra]);
+
+  if (parsed.protocol === 'http:') {
+    if (!isLoopback || !allowLoopback) {
+      return { ok: false, message: 'Разрешён только HTTPS для внешнего AI-провайдера (http доступен только в dev-режиме на localhost).' };
+    }
+  } else if (parsed.protocol !== 'https:') {
+    return { ok: false, message: 'Неподдерживаемый протокол AI baseUrl. Разрешён только HTTPS.' };
+  }
+
+  if (!allowedHosts.has(host) && !(isLoopback && allowLoopback)) {
+    return {
+      ok: false,
+      message: `Хост "${host}" не входит в список разрешённых AI-провайдеров (добавьте его в AI_ALLOWED_BASE_URLS при необходимости).`,
+    };
+  }
+  return { ok: true, normalized: trimmed, host };
+}
+
 export function saveServerAiSettings(input: {
   provider: 'gemini' | 'openai_compatible';
   apiKey?: string;
   baseUrl?: string;
   model?: string;
-}): void {
+}): { keyReset: boolean; baseUrlChanged: boolean; previousHost: string | null; nextHost: string | null } {
+  const prevBaseUrl = (getServerSetting(KEYS.baseUrl) || '').trim();
+  const nextBaseUrl = input.baseUrl !== undefined ? input.baseUrl.trim() : prevBaseUrl;
+  const baseUrlChanged = input.baseUrl !== undefined && nextBaseUrl !== prevBaseUrl;
+  const getHost = (u: string) => {
+    try {
+      return u ? new URL(u).hostname.toLowerCase() : null;
+    } catch {
+      return null;
+    }
+  };
+
   setServerSetting(KEYS.provider, input.provider);
-  if (input.apiKey !== undefined) {
-    const trimmed = input.apiKey.trim();
-    if (trimmed) {
-      setServerSetting(KEYS.apiKey, trimmed);
+  let keyReset = false;
+
+  const providedNewKey = input.apiKey !== undefined ? input.apiKey.trim() : '';
+  if (baseUrlChanged && !providedNewKey) {
+    // SEC-03: never send a previously stored API key to a different baseUrl
+    deleteServerSetting(KEYS.apiKey);
+    keyReset = true;
+  } else if (input.apiKey !== undefined) {
+    if (providedNewKey) {
+      setServerSetting(KEYS.apiKey, providedNewKey);
     } else if (input.provider === 'gemini') {
       deleteServerSetting(KEYS.apiKey);
+      keyReset = true;
     }
   }
   if (input.baseUrl !== undefined) {
-    const trimmedUrl = input.baseUrl.trim();
-    if (trimmedUrl) setServerSetting(KEYS.baseUrl, trimmedUrl);
+    if (nextBaseUrl) setServerSetting(KEYS.baseUrl, nextBaseUrl);
     else deleteServerSetting(KEYS.baseUrl);
   }
   if (input.model !== undefined) {
@@ -58,6 +128,12 @@ export function saveServerAiSettings(input: {
     if (trimmedModel) setServerSetting(KEYS.model, trimmedModel);
     else deleteServerSetting(KEYS.model);
   }
+  return {
+    keyReset,
+    baseUrlChanged,
+    previousHost: getHost(prevBaseUrl),
+    nextHost: getHost(nextBaseUrl),
+  };
 }
 
 export function clearServerAiSettings(): void {

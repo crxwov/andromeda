@@ -56,6 +56,7 @@ test('DEEP PROFILE 2.0 Full Acceptance Suite (A-V): Twin, Time, WhatIf/Multivers
       ...process.env,
       PORT: String(port),
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       CARE_MINORS_ENABLED: 'false',
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
       DISABLE_BG_WORKERS: '1',

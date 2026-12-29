@@ -27,6 +27,7 @@ test('Final Maturation Scenarios A-J (API+DB integration; live LLM explicitly NO
       ...process.env,
       PORT: String(port),
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DISABLE_BG_WORKERS: '1',
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
       CARE_MINORS_ENABLED: 'false',

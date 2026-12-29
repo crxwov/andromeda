@@ -243,7 +243,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     : '0 0 24px rgba(255, 255, 255, 0.4), 0 2px 14px rgba(0, 0, 0, 0.92)',
               }}
             >
-              DEEP PROFILE · ANDROMEDA
+              ANDROMEDA
             </h1>
           </div>
         </div>
@@ -465,7 +465,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </button>
           </div>
           <div className="obs-footer-meta">
-            <span>DEEP PROFILE · ANDROMEDA</span>
+            <span>ANDROMEDA</span>
             <span>Не заменяет врача или психотерапевта</span>
           </div>
         </div>

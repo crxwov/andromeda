@@ -14,7 +14,7 @@ test('PROMPT 02 Regression — DEF-P01-02 (JSON 404 for unknown API paths) & DEF
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const proc = spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
-    env: { ...process.env, PORT: String(port), DEEP_PROFILE_DB_PATH: dbPath, DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
+    env: { ...process.env, PORT: String(port), DEEP_PROFILE_DB_PATH: dbPath, DEEP_PROFILE_DEV_MODE: '1', DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {

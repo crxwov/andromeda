@@ -53,6 +53,7 @@ before(async () => {
       PORT: String(V45_PORT),
       HOST: '127.0.0.1',
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DEEP_PROFILE_VOICE_DIR: voiceDir,
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
       DISABLE_BG_WORKERS: '1',
@@ -95,6 +96,8 @@ test('Migration core_v2: additive apply, idempotency & lossless rollback', async
   d.close();
 });
 
+let sharedOwnerToken = '';
+
 test('Background Workers (NotificationOutboxWorker, PairDeletionWorker, BackupRotation) & Email OTP', async () => {
   const {
     createVerifiedRotatedBackup,
@@ -106,14 +109,15 @@ test('Background Workers (NotificationOutboxWorker, PairDeletionWorker, BackupRo
   // 1. Register Owner + Alice + Bob + Charlie via HTTP
   const regA = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username: 'w_alice', password: 'Password_Alice_123', displayName: 'Алиса' }) });
   assert.equal(regA.status, 200);
+  sharedOwnerToken = regA.json.token;
   const aProf = (await api('/api/profiles', { headers: { 'x-auth-token': regA.json.token } })).json.find((p) => p.mode === 'personal');
   const aH = { 'x-auth-token': regA.json.token, 'x-profile-id': aProf.id };
 
-  const regB = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username: 'w_bob', password: 'Password_Bob_1234', displayName: 'Боб' }) });
+  const regB = await api('/api/auth/register', { method: 'POST', headers: { 'x-auth-token': regA.json.token }, body: JSON.stringify({ username: 'w_bob', password: 'Password_Bob_1234', displayName: 'Боб' }) });
   const bPid = regB.json.status.allowedProfileIds[0];
   const bH = { 'x-auth-token': regB.json.token, 'x-profile-id': bPid };
 
-  const regC = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username: 'w_charlie', password: 'Password_Char_123', displayName: 'Чарли' }) });
+  const regC = await api('/api/auth/register', { method: 'POST', headers: { 'x-auth-token': regA.json.token }, body: JSON.stringify({ username: 'w_charlie', password: 'Password_Char_123', displayName: 'Чарли' }) });
   const cPid = regC.json.status.allowedProfileIds[0];
   const cH = { 'x-auth-token': regC.json.token, 'x-profile-id': cPid };
 
@@ -211,9 +215,35 @@ test('Background Workers (NotificationOutboxWorker, PairDeletionWorker, BackupRo
   // 5th wrong attempt locks challenge (429)
   assert.equal((await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: 'locktest@example.org', code: '000000' }) })).status, 429);
 
-  // Valid OTP creates real authenticated session
-  const validCh = issueEmailOtpChallenge('valid@example.org');
-  const okOtp = await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: 'valid@example.org', code: validCh.code }) });
+  // Valid OTP for an UNKNOWN email MUST be blocked when registration is closed (no auto-provisioning!)
+  const beforeAccounts = new DatabaseSync(dbPath, { readOnly: true });
+  const countBeforeOtp = beforeAccounts.prepare('SELECT COUNT(*) AS c FROM auth_accounts').get().c;
+  beforeAccounts.close();
+
+  const unknownCh = issueEmailOtpChallenge('newcomer@example.org');
+  const blockedOtp = await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: 'newcomer@example.org', code: unknownCh.code }) });
+  assert.equal(blockedOtp.status, 403);
+  assert.equal(blockedOtp.json.code, 'REGISTRATION_CLOSED');
+
+  const afterAccounts = new DatabaseSync(dbPath, { readOnly: true });
+  const countAfterOtp = afterAccounts.prepare('SELECT COUNT(*) AS c FROM auth_accounts').get().c;
+  afterAccounts.close();
+  assert.equal(countAfterOtp, countBeforeOtp, 'Email OTP must not create a new account when registration is closed');
+
+  // Valid OTP for an EXISTING email-linked account issues a real authenticated session
+  const { blindIndex } = await import('../server/crypto.ts');
+  const { hashPassword } = await import('../server/auth.ts');
+  const existingEmail = 'valid@example.org';
+  const acctKey = `email_${blindIndex(existingEmail).slice(0, 16)}`;
+  const seedDb = new DatabaseSync(dbPath);
+  seedDb.prepare(`
+    INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
+    VALUES (?, ?, ?, 'member', '["personal-default"]', 30, ?)
+  `).run('acct_otp_existing_test', acctKey, hashPassword('UnusedRandomPass123!'), new Date().toISOString());
+  seedDb.close();
+
+  const validCh = issueEmailOtpChallenge(existingEmail);
+  const okOtp = await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: existingEmail, code: validCh.code }) });
   assert.equal(okOtp.status, 200);
   assert.ok(okOtp.json.token);
   assert.equal(okOtp.json.status.authenticated, true);
@@ -222,7 +252,7 @@ test('Background Workers (NotificationOutboxWorker, PairDeletionWorker, BackupRo
 test('Astrocortex Graph Engine (Server + Client) & Scale Performance Benchmarks (1k / 5k / 10k nodes)', async () => {
   const { buildAstrocortexIndex, extractLocalNeighborhood, querySpatialViewport } = await import('../src/utils/astrocortexEngine.ts');
 
-  const regA = await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ username: 'ac_alice', password: 'Password_Alice_123', displayName: 'Алиса AC' }) });
+  const regA = await api('/api/auth/register', { method: 'POST', headers: { 'x-auth-token': sharedOwnerToken }, body: JSON.stringify({ username: 'ac_alice', password: 'Password_Alice_123', displayName: 'Алиса AC' }) });
   const aProf = (await api('/api/profiles', { headers: { 'x-auth-token': regA.json.token } })).json.find((p) => p.mode === 'personal');
   const aH = { 'x-auth-token': regA.json.token, 'x-profile-id': aProf.id };
 

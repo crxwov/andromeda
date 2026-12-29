@@ -19,6 +19,7 @@ test('CI Cycle 1 Maturation: Offline conflicts (universe_node/digital_twin), CAR
       ...process.env,
       PORT: String(port),
       DEEP_PROFILE_DB_PATH: dbPath,
+      DEEP_PROFILE_DEV_MODE: '1',
       DISABLE_BG_WORKERS: '1',
       DEEP_PROFILE_DISABLE_RATE_LIMIT: '1',
       CARE_MINORS_ENABLED: 'false',
@@ -159,7 +160,7 @@ test('CI Cycle 1 Maturation: Offline conflicts (universe_node/digital_twin), CAR
   // Restart briefly with same DB to verify startup recovery runs cleanly (poll health instead of fixed 900ms sleep)
   const port2 = await freePort();
   const proc2 = spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
-    env: { ...process.env, PORT: String(port2), DEEP_PROFILE_DB_PATH: dbPath, DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
+    env: { ...process.env, PORT: String(port2), DEEP_PROFILE_DB_PATH: dbPath, DEEP_PROFILE_DEV_MODE: '1', DISABLE_BG_WORKERS: '1', DEEP_PROFILE_DISABLE_RATE_LIMIT: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   try {

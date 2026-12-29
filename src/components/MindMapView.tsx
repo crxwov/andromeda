@@ -8,7 +8,8 @@ import type {
   StateCheckin,
 } from '../../shared/types';
 import { apiRequest } from '../utils/api';
-import { PlusIcon, TrashIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { PlusIcon } from './Icons';
 
 interface MindMapViewProps {
   profileId: string;
@@ -292,17 +293,13 @@ export const MindMapView: React.FC<MindMapViewProps> = ({
                         {MIND_CATEGORIES.find((c) => c.id === n.category)?.label || n.category} · {n.evidenceRef}
                       </span>
                       {!n.id.startsWith('derived_') && (
-                        <button
-                          type="button"
-                          className="icon-pill-btn"
-                          onClick={async () => {
+                        <ConfirmDeleteButton
+                          ariaLabel="Удалить узел"
+                          onConfirm={async () => {
                             await apiRequest(`/api/mind/nodes/${n.id}`, { method: 'DELETE' });
                             await loadAll();
                           }}
-                          aria-label="Удалить узел"
-                        >
-                          <TrashIcon />
-                        </button>
+                        />
                       )}
                     </div>
                     <div className="answer-review-q">{n.title}</div>

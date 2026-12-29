@@ -13,7 +13,10 @@ let KEY_SOURCE: 'env' | 'file' | 'generated' = 'file';
 
 function loadOrGenerateKey(): Buffer {
   const envHex = process.env.DEEP_PROFILE_ENCRYPTION_KEY?.trim();
-  if (envHex && /^[0-9a-fA-F]{64}$/.test(envHex)) {
+  if (envHex) {
+    if (!/^[0-9a-fA-F]{64}$/.test(envHex)) {
+      throw new Error('DEEP_PROFILE_ENCRYPTION_KEY must be exactly 64 hex characters.');
+    }
     KEY_SOURCE = 'env';
     return Buffer.from(envHex, 'hex');
   }

@@ -8,8 +8,9 @@ import type {
   StateCheckin,
 } from '../../shared/types';
 import { apiRequest } from '../utils/api';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { toLocalIsoDate } from '../utils/date';
-import { PlusIcon, TrashIcon } from './Icons';
+import { PlusIcon } from './Icons';
 
 interface LifeViewProps {
   profileId: string;
@@ -120,7 +121,13 @@ export const LifeView: React.FC<LifeViewProps> = ({ profileId, checkins, goals }
                 <div key={ch.id} className="answer-review-item">
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <strong>{ch.title} ({ch.startYear}–{ch.endYear})</strong>
-                    <button type="button" className="icon-pill-btn" onClick={async () => { await apiRequest(`/api/life/chapters/${ch.id}`, { method: 'DELETE' }); await loadAll(); }}><TrashIcon /></button>
+                    <ConfirmDeleteButton
+                      ariaLabel="Удалить главу"
+                      onConfirm={async () => {
+                        await apiRequest(`/api/life/chapters/${ch.id}`, { method: 'DELETE' });
+                        await loadAll();
+                      }}
+                    />
                   </div>
                   {ch.summary && <div className="muted-text">{ch.summary}</div>}
                 </div>
@@ -173,7 +180,13 @@ export const LifeView: React.FC<LifeViewProps> = ({ profileId, checkins, goals }
                 <div key={ev.id} className="answer-review-item">
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span className="answer-review-meta">{ev.date} · {ev.category}</span>
-                    <button type="button" className="icon-pill-btn" onClick={async () => { await apiRequest(`/api/life/events/${ev.id}`, { method: 'DELETE' }); await loadAll(); }}><TrashIcon /></button>
+                    <ConfirmDeleteButton
+                      ariaLabel="Удалить событие"
+                      onConfirm={async () => {
+                        await apiRequest(`/api/life/events/${ev.id}`, { method: 'DELETE' });
+                        await loadAll();
+                      }}
+                    />
                   </div>
                   <div className="answer-review-q">{ev.title}</div>
                   {ev.reflection && <div className="muted-text">{ev.reflection}</div>}
@@ -215,7 +228,13 @@ export const LifeView: React.FC<LifeViewProps> = ({ profileId, checkins, goals }
                 <div key={cap.id} className="answer-review-item">
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span className="answer-review-meta">{cap.momentDate}</span>
-                    <button type="button" className="icon-pill-btn" onClick={async () => { await apiRequest(`/api/life/capsules/${cap.id}`, { method: 'DELETE' }); await loadAll(); }}><TrashIcon /></button>
+                    <ConfirmDeleteButton
+                      ariaLabel="Удалить капсулу"
+                      onConfirm={async () => {
+                        await apiRequest(`/api/life/capsules/${cap.id}`, { method: 'DELETE' });
+                        await loadAll();
+                      }}
+                    />
                   </div>
                   <div className="answer-review-q">{cap.title}</div>
                   <div className="answer-review-a">{cap.thoughtText}</div>
