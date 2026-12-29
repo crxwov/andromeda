@@ -35,8 +35,8 @@ export async function syncNativeReminderSchedule(settings: ReminderSettings): Pr
       notifications: [
         {
           id: 1001,
-          title: 'DEEP PROFILE',
-          body: 'Спокойное напоминание о коротком контрольном опросе и плане дня.',
+          title: 'ANDROMEDA',
+          body: 'Время для короткой отметки дня, если сейчас удобно.',
           schedule: {
             on: { hour, minute },
             repeats: true,
@@ -71,4 +71,18 @@ export async function registerAndroidFcmPush(): Promise<{ ok: boolean; note: str
       note: err instanceof Error ? err.message : 'Ошибка регистрации Android Push.',
     };
   }
+}
+
+export function initNativeBackHandler(onBack: () => boolean): () => void {
+  if (!isNativeMobile() || typeof document === 'undefined') {
+    return () => {};
+  }
+  const listener = (ev: Event) => {
+    const handled = onBack();
+    if (handled) {
+      ev.preventDefault();
+    }
+  };
+  document.addEventListener('backbutton', listener);
+  return () => document.removeEventListener('backbutton', listener);
 }

@@ -22,9 +22,11 @@ import {
   type UserProfile,
 } from '../shared/types';
 import { getAllAssessmentQuestions } from './data/assessmentBank';
+import { initNativeBackHandler } from './utils/nativeMobile';
 import {
   apiRequest,
   buildApiUrl,
+  clearSensitiveClientCacheOnLogout,
   getApiAuthToken,
   getApiProfileId,
   setApiAuthToken,
@@ -637,7 +639,7 @@ export const App: React.FC = () => {
     setGuideTourOpen(false);
     setGuideHelpOpen(false);
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setApiAuthToken(null);
+    await clearSensitiveClientCacheOnLogout();
     try {
       localStorage.removeItem('dp:entered:v1');
     } catch {}
@@ -696,6 +698,20 @@ export const App: React.FC = () => {
       setGuideHelpOpen(false);
     }
   }, [entryStage]);
+
+  // Android hardware back button: dismiss overlays cleanly before returning to landing
+  useEffect(() => {
+    return initNativeBackHandler(() => {
+      if (guideHelpOpen) { setGuideHelpOpen(false); return true; }
+      if (guideTourOpen) { setGuideTourOpen(false); return true; }
+      if (consentDialogOpen) { setPendingConsentAction(null); setConsentDialogOpen(false); return true; }
+      if (aiSettingsOpen) { setAiSettingsOpen(false); return true; }
+      if (deleteDialogOpen) { setDeleteDialogOpen(false); return true; }
+      if (answersDialogOpen) { setAnswersDialogOpen(false); return true; }
+      if (entryStage === 'workspace' && activeTab !== 'landing') { switchTab('landing'); return true; }
+      return false;
+    });
+  }, [activeTab, aiSettingsOpen, answersDialogOpen, consentDialogOpen, deleteDialogOpen, entryStage, guideHelpOpen, guideTourOpen, switchTab]);
 
   // Listen to real sphere/entry creations inside LifeRingsOverlay (scoped to current user's storage key)
   useEffect(() => {
@@ -1229,6 +1245,7 @@ export const App: React.FC = () => {
               consent={consent}
               answers={answers}
               authStatus={authStatus}
+              aiConfigured={health.configured}
               minorsCareEnabled={Boolean(health.minorsCareEnabled)}
               onSwitchProfile={handleSwitchProfile}
               onProfilesChanged={refreshProfiles}

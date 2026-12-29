@@ -13,9 +13,25 @@ import './styles/universe.css';
 import './styles/guide.css';
 import './styles/print.css';
 import { App } from './App';
+import { bootstrapNativeApiAuth } from './utils/api';
+import { getSavedPrivacyScreenPref, setAndroidPrivacyScreen } from './utils/secureTokenVault';
+import { isNativeMobile } from './utils/nativeMobile';
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+const rootEl = document.getElementById('root')!;
+
+const renderApp = () => {
+  createRoot(rootEl).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  );
+};
+
+if (isNativeMobile()) {
+  void Promise.all([
+    bootstrapNativeApiAuth(),
+    setAndroidPrivacyScreen(getSavedPrivacyScreenPref()),
+  ]).finally(renderApp);
+} else {
+  renderApp();
+}

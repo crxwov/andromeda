@@ -1,11 +1,11 @@
 {
-  "name": "андромеда",
-  "short_name": "андромеда",
-  "description": "личная обсерватория самонаблюдения, привычек, диалога и близости.",
+  "name": "ANDROMEDA",
+  "short_name": "ANDROMEDA",
+  "description": "Личная и общая вселенная самонаблюдения, привычек, диалога и близости.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#070709",
-  "theme_color": "#070709",
+  "background_color": "#050507",
+  "theme_color": "#050507",
   "lang": "ru",
   "icons": [
     {

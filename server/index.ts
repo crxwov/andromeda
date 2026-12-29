@@ -264,8 +264,18 @@ app.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
   }
   const origin = req.headers.origin;
-  if (origin && (origin.startsWith('http://127.0.0.1') || origin.startsWith('http://localhost') || origin.startsWith('capacitor://'))) {
+  const exactAllowedOrigins = new Set([
+    'https://localhost',
+    'capacitor://localhost',
+    'ionic://localhost',
+  ]);
+  const isLocalDevOrigin =
+    !prod &&
+    typeof origin === 'string' &&
+    /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(origin);
+  if (origin && (exactAllowedOrigins.has(origin) || isLocalDevOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-profile-id, x-auth-token, Idempotency-Key, x-idempotency-key');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   }
