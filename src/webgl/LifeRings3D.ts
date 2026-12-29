@@ -19,20 +19,53 @@ interface RingEntry {
   tiltGroup: THREE.Group;
   ringLine: THREE.LineLoop;
   ringMat: THREE.LineBasicMaterial;
+  tickLines: THREE.LineSegments;
+  tickMat: THREE.LineBasicMaterial;
+  tetherLine: THREE.Line;
+  tetherMat: THREE.LineBasicMaterial;
+  tetherPos: Float32Array;
   planetGroup: THREE.Group;
   planetMesh: THREE.Mesh;
-  planetMat: THREE.MeshBasicMaterial;
+  planetMat: THREE.ShaderMaterial;
   haloMesh: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
   planetGlow: THREE.Sprite;
   planetGlowMat: THREE.SpriteMaterial;
   radius: number;
+  tiltX: number;
+  tiltZ: number;
   speed: number;
   angle: number;
   labelEl: HTMLButtonElement;
 }
 
 const GOLDEN_ANGLE = 2.399963229728653;
+
+/**
+ * Pure orbital ladder math: N user spheres -> EXACTLY N real 3D orbits.
+ * Zero fake decorative rings, zero overlapping spaghetti.
+ */
+function computeOrbitRadius(idx: number): number {
+  if (idx < 6) return 3.6 + idx * 1.55;
+  return 3.6 + 5 * 1.55 + (idx - 5) * 1.25;
+}
+
+// Restrained alternating astronomical tilts (never wild crisscrossing angles)
+const TILT_TABLE: Array<[number, number]> = [
+  [0.18, -0.06],
+  [-0.20, 0.08],
+  [0.24, 0.12],
+  [-0.16, -0.14],
+  [0.28, -0.08],
+  [-0.26, 0.11],
+];
+
+function computeOrbitTilt(idx: number): [number, number] {
+  const base = TILT_TABLE[idx % TILT_TABLE.length];
+  const cycle = Math.floor(idx / TILT_TABLE.length);
+  const bump = cycle * 0.04;
+  return [base[0] + (base[0] >= 0 ? bump : -bump), base[1]];
+}
 
 function createGlowTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -42,9 +75,9 @@ function createGlowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
-    grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.90)');
-    grad.addColorStop(0.18, 'rgba(235, 240, 248, 0.34)');
-    grad.addColorStop(0.48, 'rgba(190, 200, 218, 0.08)');
+    grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
+    grad.addColorStop(0.20, 'rgba(236, 240, 248, 0.36)');
+    grad.addColorStop(0.50, 'rgba(186, 196, 212, 0.08)');
     grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
@@ -65,16 +98,16 @@ function buildEllipseLine(radiusX: number, radiusZ: number, segments = 160): THR
   return geo;
 }
 
-function buildTickRing(radius: number, count = 72): THREE.BufferGeometry {
+function buildEllipseTicks(radiusX: number, radiusZ: number, count = 60): THREE.BufferGeometry {
   const pts: number[] = [];
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2;
-    const isMajor = i % 6 === 0;
-    const inner = radius - (isMajor ? 0.34 : 0.14);
-    const outer = radius + (isMajor ? 0.12 : 0.04);
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    pts.push(ca * inner, 0, sa * inner, ca * outer, 0, sa * outer);
+    const isMajor = i % 5 === 0;
+    const innerScale = isMajor ? 0.965 : 0.985;
+    const outerScale = isMajor ? 1.015 : 1.005;
+    const cx = Math.cos(a) * radiusX;
+    const cz = Math.sin(a) * radiusZ;
+    pts.push(cx * innerScale, 0, cz * innerScale, cx * outerScale, 0, cz * outerScale);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
@@ -90,10 +123,10 @@ function seededRand(seed: number): () => number {
 }
 
 /**
- * Generates Fibonacci-distributed surface points on a celestial sphere shell
- * plus delicate drifting meridian bands to match the visual richness of Web & Tree modes.
+ * Tight micro-shell of star dust clinging directly to the central core surface.
+ * Keeps the naked core (0 spheres) visually rich & alive without pretending there are orbits.
  */
-function buildSphereShellPoints(count: number, radius: number, seed: number): THREE.BufferGeometry {
+function buildCoreAuraPoints(count: number, minR: number, maxR: number, seed: number): THREE.BufferGeometry {
   const rand = seededRand(seed);
   const pos = new Float32Array(count * 3);
   const size = new Float32Array(count);
@@ -103,18 +136,15 @@ function buildSphereShellPoints(count: number, radius: number, seed: number): TH
   for (let i = 0; i < count; i++) {
     const t = (i + 0.5) / count;
     const yNorm = 1 - 2 * t;
-    const ringR = Math.sqrt(Math.max(0, 1 - yNorm * yNorm));
-    const theta = i * GOLDEN_ANGLE;
-    // Slight harmonic shell layering creates subtle cosmic depth instead of a sterile ball
-    const r = radius * (0.94 + rand() * 0.12 + Math.sin(yNorm * Math.PI * 4) * 0.025);
-    pos[i * 3] = Math.cos(theta) * ringR * r;
+    const rr = Math.sqrt(Math.max(0, 1 - yNorm * yNorm));
+    const th = i * GOLDEN_ANGLE + (rand() - 0.5) * 0.25;
+    const r = minR + Math.pow(rand(), 1.35) * (maxR - minR);
+    pos[i * 3] = Math.cos(th) * rr * r;
     pos[i * 3 + 1] = yNorm * r;
-    pos[i * 3 + 2] = Math.sin(theta) * ringR * r;
-
-    const bright = rand() > 0.88;
-    size[i] = bright ? 2.2 + rand() * 1.4 : 0.85 + rand() * 1.15;
+    pos[i * 3 + 2] = Math.sin(th) * rr * r;
+    size[i] = rand() > 0.86 ? 2.0 + rand() * 1.1 : 0.7 + rand() * 1.0;
     phase[i] = rand() * Math.PI * 2;
-    alpha[i] = bright ? 0.82 : 0.24 + rand() * 0.36;
+    alpha[i] = 0.22 + (1 - (r - minR) / (maxR - minR)) * 0.52;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -136,13 +166,13 @@ function buildDeepStarPoints(count: number, minR: number, maxR: number, seed: nu
     const u = rand() * 2 - 1;
     const theta = rand() * Math.PI * 2;
     const sr = Math.sqrt(Math.max(0, 1 - u * u));
-    const r = minR + Math.pow(rand(), 0.72) * (maxR - minR);
+    const r = minR + Math.pow(rand(), 0.75) * (maxR - minR);
     pos[i * 3] = Math.cos(theta) * sr * r;
-    pos[i * 3 + 1] = u * r * 0.78;
+    pos[i * 3 + 1] = u * r * 0.82;
     pos[i * 3 + 2] = Math.sin(theta) * sr * r;
-    size[i] = rand() > 0.9 ? 1.9 + rand() * 0.9 : 0.65 + rand() * 0.95;
+    size[i] = rand() > 0.92 ? 1.8 + rand() * 0.7 : 0.6 + rand() * 0.8;
     phase[i] = rand() * Math.PI * 2;
-    alpha[i] = 0.14 + rand() * 0.42;
+    alpha[i] = 0.12 + rand() * 0.34;
   }
 
   const geo = new THREE.BufferGeometry();
@@ -150,37 +180,6 @@ function buildDeepStarPoints(count: number, minR: number, maxR: number, seed: nu
   geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
   geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
-  return geo;
-}
-
-function buildFilamentWeb(radius: number, anchorCount: number, seed: number): THREE.BufferGeometry {
-  const rand = seededRand(seed);
-  const anchors: THREE.Vector3[] = [];
-  for (let i = 0; i < anchorCount; i++) {
-    const t = (i + 0.5) / anchorCount;
-    const y = 1 - 2 * t;
-    const rr = Math.sqrt(Math.max(0, 1 - y * y));
-    const th = i * GOLDEN_ANGLE;
-    anchors.push(new THREE.Vector3(Math.cos(th) * rr * radius, y * radius, Math.sin(th) * rr * radius));
-  }
-  const pts: number[] = [];
-  for (let i = 0; i < anchors.length; i++) {
-    const a = anchors[i];
-    // Connect nearby shell anchors delicately to echo the constellation web
-    for (let j = i + 1; j < anchors.length; j++) {
-      const b = anchors[j];
-      const d = a.distanceTo(b);
-      if (d < radius * 0.88 && rand() > 0.36) {
-        pts.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      }
-    }
-    // Delicate radial tether from selected anchors toward the core
-    if (i % 5 === 0) {
-      pts.push(0, 0, 0, a.x * 0.88, a.y * 0.88, a.z * 0.88);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   return geo;
 }
 
@@ -200,10 +199,10 @@ function createStarShaderMaterial(pixelRatio: number, baseOpacity: number): THRE
       varying float vAlpha;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        float twinkle = 0.78 + 0.22 * sin(uTime * 1.15 + aPhase);
+        float twinkle = 0.80 + 0.20 * sin(uTime * 1.15 + aPhase);
         vAlpha = aAlpha * twinkle;
         float dist = max(6.0, -mv.z);
-        gl_PointSize = clamp(aSize * uPixelRatio * (26.0 / dist), 1.0, 10.0);
+        gl_PointSize = clamp(aSize * uPixelRatio * (24.0 / dist), 1.0, 9.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
@@ -214,7 +213,7 @@ function createStarShaderMaterial(pixelRatio: number, baseOpacity: number): THRE
         vec2 c = gl_PointCoord - vec2(0.5);
         float d = length(c) * 2.0;
         if (d > 1.0) discard;
-        float soft = pow(1.0 - d, 2.2);
+        float soft = pow(1.0 - d, 2.3);
         vec3 col = mix(vec3(0.76, 0.80, 0.88), vec3(1.0), smoothstep(0.55, 0.0, d));
         gl_FragColor = vec4(col, soft * vAlpha * uOpacity);
       }
@@ -225,10 +224,63 @@ function createStarShaderMaterial(pixelRatio: number, baseOpacity: number): THRE
   });
 }
 
-function createCoreFresnelMaterial(): THREE.ShaderMaterial {
+/**
+ * Volumetric monochrome Fresnel shader for the naked Core AND user orbital planets.
+ */
+function createCoreShaderMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vNormal;
+      varying vec3 vViewPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vLocalPos = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewPos = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec3 vNormal;
+      varying vec3 vViewPos;
+      varying vec3 vLocalPos;
+      void main() {
+        vec3 n = normalize(vNormal);
+        vec3 v = normalize(vViewPos);
+        float ndv = clamp(dot(n, v), 0.0, 1.0);
+        float fresnel = pow(1.0 - ndv, 2.8);
+        float innerGlow = pow(ndv, 2.2);
+        // Subtle organic banded surface drift so the sphere feels sculpted and alive (never flat white)
+        float band = 0.5 + 0.5 * sin(vLocalPos.y * 9.0 + sin(vLocalPos.x * 5.0 + uTime * 0.4) * 1.4 - uTime * 0.28);
+        float micro = 0.5 + 0.5 * sin(vLocalPos.z * 14.0 + vLocalPos.x * 11.0 + uTime * 0.35);
+        float grain = mix(0.84, 1.0, band * 0.65 + micro * 0.35);
+        float breath = 0.94 + 0.06 * sin(uTime * 1.15);
+
+        vec3 voidCol = vec3(0.06, 0.07, 0.09);
+        vec3 midCol = vec3(0.46, 0.49, 0.54);
+        vec3 rimCol = vec3(0.96, 0.97, 1.0);
+        vec3 coreCol = vec3(0.92, 0.94, 0.97);
+
+        vec3 col = mix(voidCol, midCol, innerGlow * 0.52 * grain);
+        col = mix(col, coreCol, pow(ndv, 4.4) * 0.62 * breath);
+        col += rimCol * fresnel * 0.92 * breath;
+        gl_FragColor = vec4(col, 0.98);
+      }
+    `,
+    transparent: true,
+  });
+}
+
+function createPlanetShaderMaterial(colorHex: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uEmphasis: { value: 0.0 },
     },
     vertexShader: `
       varying vec3 vNormal;
@@ -241,32 +293,32 @@ function createCoreFresnelMaterial(): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: `
-      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uEmphasis;
       varying vec3 vNormal;
       varying vec3 vViewPos;
       void main() {
         vec3 n = normalize(vNormal);
         vec3 v = normalize(vViewPos);
+        vec3 l = normalize(vec3(0.45, 0.65, 0.72));
+        float ndl = clamp(dot(n, l), 0.0, 1.0);
         float ndv = clamp(dot(n, v), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndv, 3.2);
-        float core = pow(ndv, 3.6);
-        float breath = 0.92 + 0.08 * sin(uTime * 1.3);
-        vec3 baseCol = vec3(0.05, 0.06, 0.08);
-        vec3 rimCol = vec3(0.95, 0.96, 0.99);
-        vec3 innerCol = vec3(0.96, 0.97, 1.0);
-        vec3 col = mix(baseCol, innerCol, core * 0.56 * breath) + rimCol * fresnel * 0.84 * breath;
-        gl_FragColor = vec4(col, 0.94);
+        float fresnel = pow(1.0 - ndv, 2.5);
+        vec3 base = uColor * (0.28 + 0.72 * ndl);
+        vec3 rim = mix(uColor, vec3(1.0), 0.55) * fresnel * (0.55 + 0.45 * uEmphasis);
+        vec3 outCol = base * (0.85 + 0.25 * uEmphasis) + rim;
+        gl_FragColor = vec4(outCol, 1.0);
       }
     `,
-    transparent: true,
   });
 }
 
 /**
- * Cinematic 3D Life-Rings Astrolabe & Sphere Orrery.
- * Combines a volumetric Fresnel core, geodesic particle shell, constellation filaments,
- * precision meridian rings with azimuth ticks, and locked 3D orbital rings/labels.
- * Plain mouse wheel scrolls the page smoothly; Ctrl+Wheel (or zoomBy) zooms the 3D camera.
+ * Pure Data-Driven 3D Orrery (LifeRings3D):
+ * - 0 spheres: pure luminous sculpted Core + micro surface dust + calm starfield (ZERO fake rings).
+ * - 1 sphere: Core + EXACTLY 1 real orbit ring + 1 sculpted 3D planet.
+ * - N spheres: Core + EXACTLY N clearly spaced, tilted 3D orbits with aspect-aware auto-framing.
+ * - Selecting a sphere dims others, sharpens its ticks, and draws a single radial tether to the core.
  */
 export class LifeRings3D {
   private readonly container: HTMLElement;
@@ -283,20 +335,15 @@ export class LifeRings3D {
   private readonly worldVec = new THREE.Vector3();
 
   private readonly rootGroup = new THREE.Group();
-  private readonly astrolabeGroup = new THREE.Group();
-  private readonly innerShellGroup = new THREE.Group();
-  private readonly outerBandGroup = new THREE.Group();
+  private readonly coreGroup = new THREE.Group();
   private readonly coreSphere: THREE.Mesh;
   private readonly coreMat: THREE.ShaderMaterial;
   private readonly coreSprite: THREE.Sprite;
-  private readonly placeholderRing: THREE.LineLoop;
-  private readonly glowTexture: THREE.CanvasTexture;
-
-  private readonly shellPointsMat: THREE.ShaderMaterial;
+  private readonly coreAuraPoints: THREE.Points;
+  private readonly coreAuraMat: THREE.ShaderMaterial;
   private readonly deepStarsMat: THREE.ShaderMaterial;
-  private readonly filamentMat: THREE.LineBasicMaterial;
-  private readonly meridianMats: THREE.LineBasicMaterial[] = [];
-  private readonly tickMat: THREE.LineBasicMaterial;
+  private readonly glowTexture: THREE.CanvasTexture;
+  private readonly placeholderRing: THREE.LineLoop;
   private readonly extraDisposables: Array<{ dispose(): void }> = [];
 
   private readonly entries = new Map<string, RingEntry>();
@@ -350,135 +397,65 @@ export class LifeRings3D {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x050608);
     this.scene.add(this.rootGroup);
-    this.rootGroup.add(this.astrolabeGroup);
-    this.astrolabeGroup.add(this.innerShellGroup);
-    this.astrolabeGroup.add(this.outerBandGroup);
+    this.rootGroup.add(this.coreGroup);
 
-    this.camera = new THREE.PerspectiveCamera(38, this.width / this.height, 0.5, 180);
-    this.camera.position.set(0, 6.2, 19.5);
+    this.camera = new THREE.PerspectiveCamera(38, this.width / this.height, 0.5, 220);
+    this.camera.position.set(0, 3.2, 11.5);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.06;
     this.controls.enablePan = false;
-    // Plain mouse wheel scrolls the page effortlessly; Ctrl+Wheel zooms camera
-    this.controls.enableZoom = false;
-    this.controls.minDistance = 8.5;
-    this.controls.maxDistance = 42;
+    this.controls.enableZoom = false; // Plain wheel scrolls page; Ctrl+Wheel zooms 3D
+    this.controls.minDistance = 5.5;
+    this.controls.maxDistance = 68;
     this.controls.autoRotate = !this.reducedMotion;
-    this.controls.autoRotateSpeed = 0.24;
+    this.controls.autoRotateSpeed = 0.22;
 
-    // 1. Volumetric Fresnel Core Sphere (replaces flat white dot)
+    // 1. Sculpted Central Core (pure Fresnel pearl-graphite orb — no fake orbits attached!)
     this.glowTexture = createGlowTexture();
-    const coreGeo = new THREE.SphereGeometry(0.62, 48, 48);
-    this.coreMat = createCoreFresnelMaterial();
+    const coreGeo = new THREE.SphereGeometry(1.18, 56, 56);
+    this.coreMat = createCoreShaderMaterial();
     this.coreSphere = new THREE.Mesh(coreGeo, this.coreMat);
-    this.rootGroup.add(this.coreSphere);
+    this.coreGroup.add(this.coreSphere);
 
     const spriteMat = new THREE.SpriteMaterial({
       map: this.glowTexture,
-      color: 0xeaf0f8,
+      color: 0xeaf0fa,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.44,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     this.coreSprite = new THREE.Sprite(spriteMat);
-    this.coreSprite.scale.set(5.2, 5.2, 1);
-    this.rootGroup.add(this.coreSprite);
+    this.coreSprite.scale.set(5.4, 5.4, 1);
+    this.coreGroup.add(this.coreSprite);
 
-    // 2. Luminous Geodesic Surface Particle Shell (gives Sphere the same cinematic depth as Web & Tree)
+    // Tight micro dust hugging the core surface (radius 1.24..1.95) — zero fake rings!
     const isCompact = this.width < 520;
-    const shellGeo = buildSphereShellPoints(isCompact ? 900 : 1400, 3.65, 202612);
-    this.shellPointsMat = createStarShaderMaterial(dpr, 0.92);
-    const shellPoints = new THREE.Points(shellGeo, this.shellPointsMat);
-    this.innerShellGroup.add(shellPoints);
-    this.extraDisposables.push(shellGeo, this.shellPointsMat);
+    const auraGeo = buildCoreAuraPoints(isCompact ? 520 : 880, 1.24, 1.98, 202612);
+    this.coreAuraMat = createStarShaderMaterial(dpr, 0.88);
+    this.coreAuraPoints = new THREE.Points(auraGeo, this.coreAuraMat);
+    this.coreGroup.add(this.coreAuraPoints);
+    this.extraDisposables.push(auraGeo, this.coreAuraMat);
 
-    // 3. Distant Ambient Starfield Volume (gentle depth parallax)
-    const deepGeo = buildDeepStarPoints(isCompact ? 320 : 520, 7.5, 24.0, 91307);
-    this.deepStarsMat = createStarShaderMaterial(dpr, 0.62);
+    // Distant quiet background starfield (depth atmosphere only, never looks like orbits)
+    const deepGeo = buildDeepStarPoints(isCompact ? 260 : 440, 14.0, 38.0, 91307);
+    this.deepStarsMat = createStarShaderMaterial(dpr, 0.55);
     const deepStars = new THREE.Points(deepGeo, this.deepStarsMat);
     this.rootGroup.add(deepStars);
     this.extraDisposables.push(deepGeo, this.deepStarsMat);
 
-    // 4. Delicate Internal Constellation Filaments
-    const filGeo = buildFilamentWeb(3.45, 28, 44123);
-    this.filamentMat = new THREE.LineBasicMaterial({
-      color: 0xdce2ec,
-      transparent: true,
-      opacity: 0.10,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const filaments = new THREE.LineSegments(filGeo, this.filamentMat);
-    this.innerShellGroup.add(filaments);
-    this.extraDisposables.push(filGeo, this.filamentMat);
-
-    // 5. Armillary Meridian & Latitude Hairline Rings (precision celestial instrument aesthetic)
-    const ringSpecs: Array<{ rx: number; rz: number; rotX: number; rotY: number; rotZ: number; opacity: number; target: THREE.Group }> = [
-      { rx: 3.65, rz: 3.65, rotX: 0, rotY: 0, rotZ: 0, opacity: 0.24, target: this.outerBandGroup }, // Equator
-      { rx: 3.65, rz: 3.65, rotX: Math.PI / 2, rotY: 0, rotZ: 0, opacity: 0.18, target: this.innerShellGroup }, // Prime meridian
-      { rx: 3.65, rz: 3.65, rotX: Math.PI / 2, rotY: Math.PI / 3, rotZ: 0, opacity: 0.13, target: this.innerShellGroup },
-      { rx: 3.65, rz: 3.65, rotX: Math.PI / 2, rotY: (Math.PI * 2) / 3, rotZ: 0, opacity: 0.13, target: this.innerShellGroup },
-      { rx: 4.35, rz: 4.35, rotX: 0.34, rotY: 0.1, rotZ: -0.22, opacity: 0.28, target: this.outerBandGroup }, // Primary tilted astrolabe ring
-      { rx: 5.15, rz: 4.85, rotX: -0.26, rotY: 0.4, rotZ: 0.31, opacity: 0.15, target: this.outerBandGroup }, // Outer calm halo orbit
-      { rx: 2.35, rz: 2.35, rotX: 0.14, rotY: 0, rotZ: 0.18, opacity: 0.20, target: this.innerShellGroup }, // Inner gimbal ring
-    ];
-    for (const spec of ringSpecs) {
-      const geo = buildEllipseLine(spec.rx, spec.rz, 160);
-      const mat = new THREE.LineBasicMaterial({
-        color: 0xe6ebf3,
-        transparent: true,
-        opacity: spec.opacity,
-        depthWrite: false,
-      });
-      const line = new THREE.LineLoop(geo, mat);
-      line.rotation.set(spec.rotX, spec.rotY, spec.rotZ);
-      spec.target.add(line);
-      this.meridianMats.push(mat);
-      this.extraDisposables.push(geo, mat);
-    }
-
-    // 6. Precision Azimuth Graduation Ticks on Primary Astrolabe Ring
-    const tickGeo = buildTickRing(4.35, 72);
-    this.tickMat = new THREE.LineBasicMaterial({
-      color: 0xeef2f7,
-      transparent: true,
-      opacity: 0.26,
-      depthWrite: false,
-    });
-    const tickLines = new THREE.LineSegments(tickGeo, this.tickMat);
-    tickLines.rotation.set(0.34, 0.1, -0.22);
-    this.outerBandGroup.add(tickLines);
-    this.extraDisposables.push(tickGeo, this.tickMat);
-
-    // Subtle polar axis spine line (editorial instrument anchor)
-    const axisGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, -4.4, 0),
-      new THREE.Vector3(0, 4.4, 0),
-    ]);
-    const axisMat = new THREE.LineBasicMaterial({
-      color: 0xd8dee9,
-      transparent: true,
-      opacity: 0.12,
-      depthWrite: false,
-    });
-    const axisLine = new THREE.Line(axisGeo, axisMat);
-    this.innerShellGroup.add(axisLine);
-    this.meridianMats.push(axisMat);
-    this.extraDisposables.push(axisGeo, axisMat);
-
-    // Single initial hairline 3D placeholder ring (visible right after clicking create before naming a sphere)
-    const phGeo = buildEllipseLine(5.4, 5.4, 160);
+    // Single faint placeholder orbit shown ONLY right after clicking "Создать первую сферу" while user picks a name
+    const phGeo = buildEllipseLine(3.6, 3.6, 160);
     const phMat = new THREE.LineBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.24,
       depthWrite: false,
     });
     this.placeholderRing = new THREE.LineLoop(phGeo, phMat);
-    this.placeholderRing.rotation.set(0.24, 0, -0.14);
+    this.placeholderRing.rotation.set(0.18, 0, -0.06);
     this.placeholderRing.visible = false;
     this.rootGroup.add(this.placeholderRing);
 
@@ -513,60 +490,79 @@ export class LifeRings3D {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
+  private computeIdealCameraDistance(ringCount: number): number {
+    if (ringCount === 0) {
+      const base = this.initialized ? 11.5 : 8.6;
+      return this.camera.aspect < 1 ? base / Math.max(0.68, this.camera.aspect) : base;
+    }
+    const maxR = computeOrbitRadius(ringCount - 1) * 1.18 + 1.2;
+    const vFov = THREE.MathUtils.degToRad(this.camera.fov);
+    const distV = maxR / Math.tan(vFov / 2);
+    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * Math.max(0.45, this.camera.aspect));
+    const distH = maxR / Math.tan(hFov / 2);
+    return THREE.MathUtils.clamp(Math.max(distV * 0.72, distH * 1.06), 11.5, 62);
+  }
+
+  private disposeEntry(entry: RingEntry): void {
+    this.rootGroup.remove(entry.tiltGroup);
+    this.rootGroup.remove(entry.tetherLine);
+    entry.ringLine.geometry.dispose();
+    entry.ringMat.dispose();
+    entry.tickLines.geometry.dispose();
+    entry.tickMat.dispose();
+    entry.tetherLine.geometry.dispose();
+    entry.tetherMat.dispose();
+    entry.planetMesh.geometry.dispose();
+    entry.planetMat.dispose();
+    entry.haloMesh.geometry.dispose();
+    entry.haloMat.dispose();
+    entry.planetGlowMat.dispose();
+    entry.labelEl.remove();
+  }
+
   public setState(initialized: boolean, rings: LifeRing3DInput[], selectedId: string | null): void {
+    const prevCount = this.entries.size;
+    const prevInit = this.initialized;
     this.initialized = initialized;
     this.selectedId = selectedId;
 
     const hasRings = rings.length > 0;
     this.placeholderRing.visible = initialized && !hasRings;
-    this.coreSprite.scale.setScalar(hasRings ? 3.8 : 5.2);
+    // Scale core gracefully down slightly once real user orbits appear around it
+    const coreTargetScale = hasRings ? 0.84 : 1.0;
+    this.coreGroup.scale.setScalar(coreTargetScale);
     (this.coreSprite.material as THREE.SpriteMaterial).opacity = hasRings ? 0.34 : 0.44;
-
-    // Dial back decorative astrolabe gently when user's own spheres populate the orbit
-    this.shellPointsMat.uniforms.uOpacity.value = hasRings ? (selectedId ? 0.36 : 0.56) : 0.92;
-    this.filamentMat.opacity = hasRings ? (selectedId ? 0.04 : 0.07) : 0.10;
-    this.tickMat.opacity = hasRings ? 0.14 : 0.26;
-    const merScale = hasRings ? (selectedId ? 0.42 : 0.65) : 1.0;
-    const baseOpacities = [0.24, 0.18, 0.13, 0.13, 0.28, 0.15, 0.20, 0.12];
-    this.meridianMats.forEach((m, i) => {
-      m.opacity = (baseOpacities[i] ?? 0.15) * merScale;
-    });
+    this.coreAuraMat.uniforms.uOpacity.value = hasRings ? 0.56 : 0.88;
 
     const incomingIds = new Set(rings.map((r) => r.id));
-
-    // Remove deleted rings
     for (const [id, entry] of this.entries) {
       if (!incomingIds.has(id)) {
-        this.rootGroup.remove(entry.tiltGroup);
-        entry.ringLine.geometry.dispose();
-        entry.ringMat.dispose();
-        entry.planetMesh.geometry.dispose();
-        entry.planetMat.dispose();
-        entry.haloMesh.geometry.dispose();
-        entry.haloMat.dispose();
-        entry.planetGlowMat.dispose();
-        entry.labelEl.remove();
+        this.disposeEntry(entry);
         this.entries.delete(id);
       }
     }
 
-    // Add or update active rings (starting outside the inner astrolabe radius)
     rings.forEach((meta, idx) => {
-      const radius = 5.4 + idx * 1.65;
-      const tiltX = (idx % 2 === 0 ? 1 : -1) * (0.16 + (idx % 4) * 0.11);
-      const tiltZ = ((idx % 3) - 1) * 0.19;
+      const radius = computeOrbitRadius(idx);
+      const [tiltX, tiltZ] = computeOrbitTilt(idx);
       const existing = this.entries.get(meta.id);
 
       if (existing) {
         existing.meta = meta;
         existing.radius = radius;
+        existing.tiltX = tiltX;
+        existing.tiltZ = tiltZ;
         existing.tiltGroup.rotation.set(tiltX, 0, tiltZ);
         existing.ringLine.geometry.dispose();
         existing.ringLine.geometry = buildEllipseLine(radius, radius * 0.96, 160);
-        existing.planetMat.color.set(meta.color);
+        existing.tickLines.geometry.dispose();
+        existing.tickLines.geometry = buildEllipseTicks(radius, radius * 0.96, 60);
+        existing.planetMat.uniforms.uColor.value.set(meta.color);
         existing.ringMat.color.set(meta.color);
+        existing.tickMat.color.set(meta.color);
         existing.haloMat.color.set(meta.color);
         existing.planetGlowMat.color.set(meta.color);
+        existing.tetherMat.color.set(meta.color);
         const dot = existing.labelEl.querySelector('.lr3d-dot') as HTMLElement | null;
         if (dot) dot.style.backgroundColor = meta.color;
         const txt = existing.labelEl.querySelector('.lr3d-text') as HTMLElement | null;
@@ -582,36 +578,59 @@ export class LifeRings3D {
       const ringMat = new THREE.LineBasicMaterial({
         color: new THREE.Color(meta.color),
         transparent: true,
-        opacity: 0.36,
+        opacity: 0.42,
         depthWrite: false,
       });
       const ringLine = new THREE.LineLoop(ringGeo, ringMat);
       tiltGroup.add(ringLine);
 
+      // Subtle azimuth ticks belonging strictly to THIS real orbit ring
+      const tickGeo = buildEllipseTicks(radius, radius * 0.96, 60);
+      const tickMat = new THREE.LineBasicMaterial({
+        color: new THREE.Color(meta.color),
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+      });
+      const tickLines = new THREE.LineSegments(tickGeo, tickMat);
+      tiltGroup.add(tickLines);
+
+      // Radial tether back to core (visible ONLY when this ring is selected/hovered!)
+      const tetherPos = new Float32Array(6);
+      const tetherGeo = new THREE.BufferGeometry();
+      tetherGeo.setAttribute('position', new THREE.BufferAttribute(tetherPos, 3));
+      const tetherMat = new THREE.LineBasicMaterial({
+        color: new THREE.Color(meta.color),
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+      });
+      const tetherLine = new THREE.Line(tetherGeo, tetherMat);
+      this.rootGroup.add(tetherLine);
+
       const planetGroup = new THREE.Group();
-      const planetGeo = new THREE.SphereGeometry(0.32, 24, 24);
-      const planetMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(meta.color) });
+      const planetGeo = new THREE.SphereGeometry(0.36, 32, 32);
+      const planetMat = createPlanetShaderMaterial(meta.color);
       const planetMesh = new THREE.Mesh(planetGeo, planetMat);
       planetMesh.userData.ringId = meta.id;
       planetGroup.add(planetMesh);
 
-      const haloGeo = new THREE.RingGeometry(0.46, 0.56, 36);
+      const haloGeo = new THREE.RingGeometry(0.54, 0.61, 40);
       const haloMat = new THREE.MeshBasicMaterial({
         color: new THREE.Color(meta.color),
         transparent: true,
-        opacity: 0.35,
+        opacity: 0.30,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const haloMesh = new THREE.Mesh(haloGeo, haloMat);
       planetGroup.add(haloMesh);
 
-      // Restrained additive halo — illuminates strongly ONLY when selected or hovered
       const planetGlowMat = new THREE.SpriteMaterial({
         map: this.glowTexture,
         color: new THREE.Color(meta.color),
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.18,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -622,7 +641,7 @@ export class LifeRings3D {
       tiltGroup.add(planetGroup);
       this.rootGroup.add(tiltGroup);
 
-      // Build crisp un-scaled DOM pill button locked to 3D planet projection
+      // Crisp un-scaled DOM pill button locked to 3D planet projection
       const labelEl = document.createElement('button');
       labelEl.type = 'button';
       labelEl.className = 'lr3d-label';
@@ -646,9 +665,9 @@ export class LifeRings3D {
       });
       this.labelLayer.appendChild(labelEl);
 
-      // Golden-angle starting phase guarantees 6-12 planets never pile up at top!
-      const angle = idx * GOLDEN_ANGLE + 0.6;
-      const speed = (idx % 2 === 0 ? 1 : -1) * Math.max(0.055, 0.14 - idx * 0.011);
+      // Golden-angle spacing guarantees orbits distribute evenly around the clock
+      const angle = idx * GOLDEN_ANGLE + 0.55;
+      const speed = (idx % 2 === 0 ? 1 : -1) * Math.max(0.045, 0.13 - idx * 0.008);
       planetGroup.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius * 0.96);
 
       this.entries.set(meta.id, {
@@ -656,6 +675,11 @@ export class LifeRings3D {
         tiltGroup,
         ringLine,
         ringMat,
+        tickLines,
+        tickMat,
+        tetherLine,
+        tetherMat,
+        tetherPos,
         planetGroup,
         planetMesh,
         planetMat,
@@ -664,20 +688,20 @@ export class LifeRings3D {
         planetGlow,
         planetGlowMat,
         radius,
+        tiltX,
+        tiltZ,
         speed,
         angle,
         labelEl,
       });
     });
 
-    // Pull camera back gracefully as more rings are added so everything fits cleanly
-    if (rings.length > 0 && !selectedId) {
-      const targetDist = Math.min(36, Math.max(19, 15.5 + rings.length * 2.2));
-      const curDist = this.camera.position.length();
-      if (curDist < targetDist * 0.8) {
-        const dir = this.camera.position.clone().normalize();
-        this.camera.position.copy(dir.multiplyScalar(targetDist));
-      }
+    // Re-frame camera cleanly whenever ring count changes (0 -> 1 -> 2 -> ... -> 12+)
+    if (rings.length !== prevCount || prevInit !== initialized) {
+      const dist = this.computeIdealCameraDistance(rings.length);
+      this.camera.position.set(0, dist * 0.36, dist * 0.93);
+      this.controls.target.set(0, 0, 0);
+      this.controls.update();
     }
   }
 
@@ -689,15 +713,14 @@ export class LifeRings3D {
   }
 
   public resetView(): void {
-    const n = this.entries.size;
-    const dist = Math.min(36, Math.max(19.5, 16.5 + n * 2.1));
-    this.camera.position.set(0, dist * 0.34, dist * 0.94);
+    const dist = this.computeIdealCameraDistance(this.entries.size);
+    this.camera.position.set(0, dist * 0.36, dist * 0.93);
     this.controls.target.set(0, 0, 0);
     this.controls.update();
   }
 
   private handleWheel(e: WheelEvent): void {
-    if (!e.ctrlKey && !e.metaKey) return; // Let regular mouse wheel scroll the page!
+    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     this.zoomBy(e.deltaY * 0.025);
   }
@@ -758,7 +781,7 @@ export class LifeRings3D {
     this.renderer.setSize(this.width, this.height);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setPixelRatio(dpr);
-    this.shellPointsMat.uniforms.uPixelRatio.value = dpr;
+    this.coreAuraMat.uniforms.uPixelRatio.value = dpr;
     this.deepStarsMat.uniforms.uPixelRatio.value = dpr;
   }
 
@@ -773,32 +796,26 @@ export class LifeRings3D {
 
     if (!this.reducedMotion) {
       this.coreMat.uniforms.uTime.value = this.elapsed;
-      this.shellPointsMat.uniforms.uTime.value = this.elapsed;
+      this.coreAuraMat.uniforms.uTime.value = this.elapsed;
       this.deepStarsMat.uniforms.uTime.value = this.elapsed;
-
-      // Calm counter-rotating astrolabe precession
-      this.innerShellGroup.rotation.y += dt * 0.055;
-      this.innerShellGroup.rotation.x = Math.sin(this.elapsed * 0.12) * 0.06;
-      this.outerBandGroup.rotation.y -= dt * 0.028;
-      this.outerBandGroup.rotation.z = Math.cos(this.elapsed * 0.09) * 0.04;
-
-      const pulse = 1 + Math.sin(this.elapsed * 1.25) * 0.035;
+      this.coreAuraPoints.rotation.y += dt * 0.08;
+      this.coreAuraPoints.rotation.x = Math.sin(this.elapsed * 0.14) * 0.08;
+      const pulse = 1 + Math.sin(this.elapsed * 1.15) * 0.03;
       this.coreSphere.scale.setScalar(pulse);
       if (this.placeholderRing.visible) {
-        this.placeholderRing.rotation.y += dt * 0.08;
+        this.placeholderRing.rotation.y += dt * 0.09;
       }
     }
 
     this.controls.autoRotate = !this.reducedMotion && !this.selectedId && !this.hoveredId;
     this.controls.update();
 
-    // Update orbital positions, visual emphasis, and 3D->2D label positions
     const projected: Array<{ entry: RingEntry; x: number; y: number; depth: number; visible: boolean }> = [];
 
     for (const entry of this.entries.values()) {
       const isSelected = entry.meta.id === this.selectedId;
       const isHovered = entry.meta.id === this.hoveredId;
-      const moveFactor = this.reducedMotion ? 0 : isSelected || isHovered ? 0.15 : 1;
+      const moveFactor = this.reducedMotion ? 0 : isSelected || isHovered ? 0.12 : 1;
 
       entry.angle += entry.speed * dt * moveFactor;
       entry.planetGroup.position.set(
@@ -807,17 +824,38 @@ export class LifeRings3D {
         Math.sin(entry.angle) * entry.radius * 0.96
       );
       entry.haloMesh.quaternion.copy(this.camera.quaternion);
-      const scaleTarget = isSelected ? 1.42 : isHovered ? 1.24 : 1.0;
+      const scaleTarget = isSelected ? 1.48 : isHovered ? 1.24 : 1.0;
       entry.planetMesh.scale.lerp(this.worldVec.set(scaleTarget, scaleTarget, scaleTarget), Math.min(1, dt * 8));
-      entry.haloMesh.scale.lerp(this.worldVec.set(scaleTarget * 1.12, scaleTarget * 1.12, 1), Math.min(1, dt * 8));
+      entry.haloMesh.scale.lerp(this.worldVec.set(scaleTarget * 1.15, scaleTarget * 1.15, 1), Math.min(1, dt * 8));
+      entry.planetMat.uniforms.uEmphasis.value += ((isSelected ? 1 : isHovered ? 0.55 : 0) - entry.planetMat.uniforms.uEmphasis.value) * Math.min(1, dt * 8);
 
-      const ringOpacityTarget = isSelected ? 0.88 : isHovered ? 0.68 : this.selectedId ? 0.14 : 0.36;
+      const ringOpacityTarget = isSelected ? 0.92 : isHovered ? 0.72 : this.selectedId ? 0.13 : 0.40;
       entry.ringMat.opacity += (ringOpacityTarget - entry.ringMat.opacity) * Math.min(1, dt * 7);
-      entry.haloMat.opacity = isSelected ? 0.78 : isHovered ? 0.56 : 0.24;
-      entry.planetGlowMat.opacity = isSelected ? 0.72 : isHovered ? 0.48 : 0.16;
-      entry.planetGlow.scale.setScalar(isSelected ? 3.2 : isHovered ? 2.5 : 1.8);
+      const tickOpacityTarget = isSelected ? 0.68 : isHovered ? 0.46 : this.selectedId ? 0.06 : 0.22;
+      entry.tickMat.opacity += (tickOpacityTarget - entry.tickMat.opacity) * Math.min(1, dt * 7);
+
+      entry.haloMat.opacity = isSelected ? 0.80 : isHovered ? 0.54 : 0.22;
+      entry.planetGlowMat.opacity = isSelected ? 0.66 : isHovered ? 0.42 : 0.14;
+      entry.planetGlow.scale.setScalar(isSelected ? 3.2 : isHovered ? 2.4 : 1.7);
 
       entry.planetMesh.getWorldPosition(this.worldVec);
+
+      // Update radial tether ONLY when selected or hovered so user instantly sees which orbit holds their sphere
+      const tetherTarget = isSelected ? 0.48 : isHovered ? 0.26 : 0.0;
+      entry.tetherMat.opacity += (tetherTarget - entry.tetherMat.opacity) * Math.min(1, dt * 8);
+      if (entry.tetherMat.opacity > 0.01) {
+        entry.tetherPos[0] = 0;
+        entry.tetherPos[1] = 0;
+        entry.tetherPos[2] = 0;
+        entry.tetherPos[3] = this.worldVec.x;
+        entry.tetherPos[4] = this.worldVec.y;
+        entry.tetherPos[5] = this.worldVec.z;
+        entry.tetherLine.geometry.attributes.position.needsUpdate = true;
+        entry.tetherLine.visible = true;
+      } else {
+        entry.tetherLine.visible = false;
+      }
+
       this.projVec.copy(this.worldVec).project(this.camera);
       const sx = (this.projVec.x * 0.5 + 0.5) * this.width;
       const sy = (-this.projVec.y * 0.5 + 0.5) * this.height;
@@ -825,7 +863,6 @@ export class LifeRings3D {
       projected.push({ entry, x: sx, y: sy, depth: this.projVec.z, visible });
     }
 
-    // Light vertical anti-overlap pass so projected pill labels never pile up on top of each other
     projected.sort((a, b) => a.y - b.y);
     const placed: Array<{ x: number; y: number }> = [];
     for (const p of projected) {
@@ -837,7 +874,7 @@ export class LifeRings3D {
         }
       }
       lx = Math.max(12, Math.min(this.width - 140, lx));
-      ly = Math.max(36, Math.min(this.height - 62, ly));
+      ly = Math.max(36, Math.min(this.height - 86, ly));
       placed.push({ x: lx, y: ly });
 
       const el = p.entry.labelEl;
@@ -849,7 +886,7 @@ export class LifeRings3D {
       const isSelected = p.entry.meta.id === this.selectedId;
       const isHovered = p.entry.meta.id === this.hoveredId;
       el.classList.toggle('lr3d-label--active', isSelected || isHovered);
-      el.style.opacity = this.selectedId && !isSelected && !isHovered ? '0.45' : '1';
+      el.style.opacity = this.selectedId && !isSelected && !isHovered ? '0.38' : '1';
       el.style.pointerEvents = 'auto';
       el.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0)`;
       el.style.zIndex = isSelected ? '15' : isHovered ? '14' : String(Math.max(1, Math.round((1 - p.depth) * 10)));
@@ -871,14 +908,7 @@ export class LifeRings3D {
     dom.removeEventListener('webglcontextlost', this.onContextLostBound);
     dom.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
     for (const entry of this.entries.values()) {
-      entry.ringLine.geometry.dispose();
-      entry.ringMat.dispose();
-      entry.planetMesh.geometry.dispose();
-      entry.planetMat.dispose();
-      entry.haloMesh.geometry.dispose();
-      entry.haloMat.dispose();
-      entry.planetGlowMat.dispose();
-      entry.labelEl.remove();
+      this.disposeEntry(entry);
     }
     this.entries.clear();
     for (const d of this.extraDisposables) {
