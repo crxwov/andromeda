@@ -33,12 +33,12 @@ function formatBucketsAsNotes(buckets: Record<LifeRingBucketKey, LifeRingNote[]>
 const STORAGE_KEY = 'dp:life-rings:v1';
 
 const PRESET_SPHERES: Array<{ name: string; color: string }> = [
-  { name: 'Отношения', color: '#e2a3b0' },
-  { name: 'Учёба', color: '#8ab4f8' },
-  { name: 'Работа', color: '#c4b5fd' },
-  { name: 'Здоровье', color: '#81c995' },
-  { name: 'Семья', color: '#e6c387' },
-  { name: 'Привычки', color: '#7dd3fc' },
+  { name: 'Отношения', color: '#f5f7fa' },
+  { name: 'Учёба', color: '#dde3ec' },
+  { name: 'Работа', color: '#c6cedb' },
+  { name: 'Здоровье', color: '#eceff4' },
+  { name: 'Семья', color: '#b4becd' },
+  { name: 'Привычки', color: '#d2d9e4' },
 ];
 
 const BUCKET_META: Array<{ key: LifeRingBucketKey; label: string; placeholder: string }> = [
