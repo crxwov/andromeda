@@ -522,8 +522,8 @@
   align-items: center;
   justify-content: space-between;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.1em;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--obs-muted);
 }
@@ -586,10 +586,10 @@
 .obs-mini-cal {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 3px;
+  gap: 2px;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
 }
 
 .obs-mini-cal-day {
@@ -640,8 +640,8 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: rgba(243, 242, 239, 0.88);
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
   transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
@@ -739,14 +739,14 @@
 }
 
 .obs-mode-pill {
-  padding: 0.36rem 0.72rem;
+  padding: 0.36rem 0.68rem;
   border-radius: 999px;
   border: 0;
   background: transparent;
   color: var(--obs-muted);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
-  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
   transition: background 0.16s ease, color 0.16s ease;
@@ -768,9 +768,9 @@
   color: #060608;
   border: 1px solid var(--obs-ink);
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
   transition: opacity 0.16s ease, transform 0.16s ease;
@@ -791,8 +791,8 @@
   color: var(--obs-ink);
   border: 1px solid var(--obs-border-strong);
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.06em;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   cursor: pointer;
   transition: border-color 0.16s ease, background 0.16s ease;
@@ -839,8 +839,8 @@
 
 .obs-mono-label {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.14em;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--obs-muted);
 }
@@ -904,7 +904,7 @@
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--obs-amber);
 }
 
@@ -974,7 +974,7 @@
   gap: 1rem;
   flex-wrap: wrap;
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   color: var(--obs-faint);
 }
 
@@ -2426,9 +2426,9 @@ a { color: inherit; }
 .universe-hud-chip {
   background: rgba(3, 3, 3, 0.78) !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
-  color: rgba(255, 255, 255, 0.68) !important;
+  color: rgba(255, 255, 255, 0.72) !important;
   font-family: var(--font-mono) !important;
-  font-size: 0.62rem !important;
+  font-size: 0.75rem !important;
 }
 
 @media (max-width: 720px) {
@@ -2777,8 +2777,8 @@ a { color: inherit; }
   -webkit-backdrop-filter: blur(18px);
   color: #ffffff;
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.16em;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
   pointer-events: auto;
@@ -2848,8 +2848,8 @@ a { color: inherit; }
   -webkit-backdrop-filter: blur(20px);
   color: #ffffff;
   font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.18em;
+  font-size: 12px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   cursor: pointer;
   pointer-events: auto;
@@ -2909,8 +2909,8 @@ a { color: inherit; }
 }
 
 .obs-hud-title {
-  font-size: 10px;
-  letter-spacing: 0.22em;
+  font-size: 12px;
+  letter-spacing: 0.14em;
   color: rgba(255, 255, 255, 0.9);
 }
 

@@ -22,6 +22,7 @@ interface RingEntry {
   ringMat: THREE.LineBasicMaterial;
   echoRing: THREE.LineLoop;
   echoMat: THREE.LineBasicMaterial;
+  orbitDust: THREE.Points;
   orbitDustMat: THREE.ShaderMaterial;
   tickLines: THREE.LineSegments;
   tickMat: THREE.LineBasicMaterial;
@@ -30,6 +31,9 @@ interface RingEntry {
   tetherPos: Float32Array;
   planetGroup: THREE.Group;
   hitMesh: THREE.Mesh;
+  hitMat: THREE.MeshBasicMaterial;
+  corePinGeo: THREE.BufferGeometry;
+  miniCageEdges: THREE.EdgesGeometry;
   planetCoreMat: THREE.MeshBasicMaterial;
   planetRingMat: THREE.LineBasicMaterial;
   haloMesh: THREE.Mesh;
@@ -617,12 +621,16 @@ export class LifeRings3D {
     entry.ringMat.dispose();
     entry.echoRing.geometry.dispose();
     entry.echoMat.dispose();
+    entry.orbitDust.geometry.dispose();
     entry.orbitDustMat.dispose();
     entry.tickLines.geometry.dispose();
     entry.tickMat.dispose();
     entry.tetherLine.geometry.dispose();
     entry.tetherMat.dispose();
     entry.hitMesh.geometry.dispose();
+    entry.hitMat.dispose();
+    entry.corePinGeo.dispose();
+    entry.miniCageEdges.dispose();
     entry.planetCoreMat.dispose();
     entry.planetRingMat.dispose();
     entry.haloMesh.geometry.dispose();
@@ -664,16 +672,21 @@ export class LifeRings3D {
       const existing = this.entries.get(meta.id);
 
       if (existing) {
+        const radiusChanged = Math.abs(existing.radius - radius) > 0.001;
         existing.meta = meta;
         existing.monoColor = monoColor;
         existing.radius = radius;
         existing.tiltGroup.rotation.set(tiltX, 0, tiltZ);
-        existing.ringLine.geometry.dispose();
-        existing.ringLine.geometry = buildEllipseLine(radius, radius * 0.96, 192);
-        existing.echoRing.geometry.dispose();
-        existing.echoRing.geometry = buildEllipseLine(radius * 1.018, radius * 0.96 * 1.018, 192);
-        existing.tickLines.geometry.dispose();
-        existing.tickLines.geometry = buildEllipseTicks(radius, radius * 0.96, 64);
+        if (radiusChanged) {
+          existing.ringLine.geometry.dispose();
+          existing.ringLine.geometry = buildEllipseLine(radius, radius * 0.96, 192);
+          existing.echoRing.geometry.dispose();
+          existing.echoRing.geometry = buildEllipseLine(radius * 1.018, radius * 0.96 * 1.018, 192);
+          existing.orbitDust.geometry.dispose();
+          existing.orbitDust.geometry = buildOrbitDustStream(radius, radius * 0.96, 150, 7700 + idx * 919);
+          existing.tickLines.geometry.dispose();
+          existing.tickLines.geometry = buildEllipseTicks(radius, radius * 0.96, 64);
+        }
         const dot = existing.labelEl.querySelector('.lr3d-dot') as HTMLElement | null;
         if (dot) dot.style.backgroundColor = monoColor;
         const txt = existing.labelEl.querySelector('.lr3d-text') as HTMLElement | null;
@@ -714,7 +727,6 @@ export class LifeRings3D {
       const orbitDustMat = createStarShaderMaterial(this.dpr, 0.72);
       const orbitDust = new THREE.Points(dustGeo, orbitDustMat);
       tiltGroup.add(orbitDust);
-      this.extraDisposables.push(dustGeo);
 
       // 4. Precision azimuth graduation ticks belonging strictly to THIS orbit
       const tickGeo = buildEllipseTicks(radius, radius * 0.96, 64);
@@ -767,7 +779,6 @@ export class LifeRings3D {
       });
       const miniCage = new THREE.LineSegments(miniCageEdges, planetRingMat);
       planetGroup.add(miniCage);
-      this.extraDisposables.push(corePinGeo, miniCageEdges, hitMat);
 
       const haloGeo = new THREE.RingGeometry(0.54, 0.59, 44);
       const haloMat = new THREE.MeshBasicMaterial({
@@ -831,6 +842,7 @@ export class LifeRings3D {
         ringMat,
         echoRing,
         echoMat,
+        orbitDust,
         orbitDustMat,
         tickLines,
         tickMat,
@@ -839,6 +851,9 @@ export class LifeRings3D {
         tetherPos,
         planetGroup,
         hitMesh,
+        hitMat,
+        corePinGeo,
+        miniCageEdges,
         planetCoreMat,
         planetRingMat,
         haloMesh,

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { LifeRings3D } from '../webgl/LifeRings3D';
 import { apiRequest } from '../utils/api';
 import { getHudStrings } from '../utils/i18n';
+import { MONO_CHIP_PALETTE, normalizeLifeRingsList, normalizeRingColor } from '../utils/lifeRingsMono';
 
 export type LifeRingBucketKey = 'good' | 'hard' | 'problems' | 'improve';
 
@@ -33,12 +34,12 @@ function formatBucketsAsNotes(buckets: Record<LifeRingBucketKey, LifeRingNote[]>
 const STORAGE_KEY = 'dp:life-rings:v1';
 
 const PRESET_SPHERES: Array<{ name: string; color: string }> = [
-  { name: 'Отношения', color: '#f5f7fa' },
-  { name: 'Учёба', color: '#dde3ec' },
-  { name: 'Работа', color: '#c6cedb' },
-  { name: 'Здоровье', color: '#eceff4' },
-  { name: 'Семья', color: '#b4becd' },
-  { name: 'Привычки', color: '#d2d9e4' },
+  { name: 'Отношения', color: MONO_CHIP_PALETTE[0] },
+  { name: 'Учёба', color: MONO_CHIP_PALETTE[1] },
+  { name: 'Работа', color: MONO_CHIP_PALETTE[2] },
+  { name: 'Здоровье', color: MONO_CHIP_PALETTE[3] },
+  { name: 'Семья', color: MONO_CHIP_PALETTE[4] },
+  { name: 'Привычки', color: MONO_CHIP_PALETTE[5] },
 ];
 
 const BUCKET_META: Array<{ key: LifeRingBucketKey; label: string; placeholder: string }> = [
@@ -57,8 +58,7 @@ function loadLifeRings(): LifeRingItem[] {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((r) => r && typeof r.id === 'string' && typeof r.name === 'string');
+    return normalizeLifeRingsList<LifeRingItem>(parsed);
   } catch {
     return [];
   }
@@ -158,7 +158,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     const nextRing: LifeRingItem = {
       id: `ring-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name,
-      color: color || palette.color,
+      color: normalizeRingColor(color || palette.color, rings.length),
       buckets: createEmptyBuckets(),
     };
     setRings((prev) => [...prev, nextRing]);
@@ -287,9 +287,9 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
             right: '0.9rem',
             zIndex: 12,
             fontFamily: 'var(--font-mono)',
-            fontSize: '0.58rem',
-            letterSpacing: '0.08em',
-            color: 'rgba(255,255,255,0.45)',
+            fontSize: '0.75rem',
+            letterSpacing: '0.04em',
+            color: 'rgba(255,255,255,0.68)',
             pointerEvents: 'none',
           }}
         >

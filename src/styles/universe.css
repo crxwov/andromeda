@@ -162,12 +162,25 @@
   transform: translateX(-50%);
   z-index: 18;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-wrap: nowrap;
+  justify-content: safe center;
   align-items: center;
   gap: 0.4rem;
-  max-width: min(92vw, 760px);
+  max-width: min(94vw, 960px);
+  overflow-x: auto;
+  padding: 2px 4px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
   pointer-events: auto;
+}
+
+.life-rings-dock::-webkit-scrollbar {
+  height: 4px;
+}
+
+.life-rings-dock::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
 }
 
 .life-rings-chip,
@@ -231,8 +244,8 @@
 
 .life-rings-chip-count {
   font-family: var(--font-mono);
-  font-size: 0.62rem;
-  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.62);
 }
 
 .life-rings-popover {

@@ -40,6 +40,20 @@ const TOPICS: Array<{ id: AssistantTopic; label: string }> = [
   { id: 'free_dialog', label: 'Свободный диалог' },
 ];
 
+const LEGACY_TOPIC_LABELS: Record<string, string> = {
+  habits: 'Привычки и тяга',
+  general: 'Общий разговор',
+  mood: 'Состояние',
+  goals: 'Цели',
+  sleep: 'Сон и режим',
+  anxiety: 'Страхи и тревога',
+  duo: 'Отношения',
+};
+
+export function formatConversationTopicLabel(topic: string): string {
+  return TOPICS.find((t) => t.id === topic)?.label || LEGACY_TOPIC_LABELS[topic] || 'Свободный диалог';
+}
+
 const STYLE_LABELS: Record<NonNullable<UserProfile['preferredStyle']>, string> = {
   calm_concise: 'Спокойный и краткий',
   detailed_analytical: 'Подробный аналитический',
@@ -70,7 +84,10 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   const [inputText, setInputText] = useState('');
   const [requestPlan, setRequestPlan] = useState(false);
   const [sending, setSending] = useState(false);
+  const [creatingConv, setCreatingConv] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadMsgsError, setLoadMsgsError] = useState<string | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
   const skipFetchConvRef = React.useRef<string | null>(null);
 
   useEffect(() => {
@@ -100,30 +117,49 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
       skipFetchConvRef.current = null;
       return;
     }
+    setLoadMsgsError(null);
     apiRequest<AssistantMessage[]>(`/api/assistant/conversations/${activeConvId}/messages`)
       .then(setMessages)
-      .catch(() => setMessages([]));
-  }, [activeConvId]);
+      .catch((err) => {
+        setMessages([]);
+        setLoadMsgsError(err instanceof Error ? err.message : 'Не удалось загрузить сообщения.');
+      });
+  }, [activeConvId, reloadSeq]);
 
   const handleNewConversation = async (topicOverride?: AssistantTopic) => {
-    const topic = topicOverride || selectedTopic;
-    const topicLabel = TOPICS.find((t) => t.id === topic)?.label || 'Диалог';
-    const created = await apiRequest<AssistantConversation>('/api/assistant/conversations', {
-      method: 'POST',
-      body: JSON.stringify({ topic, title: topicLabel }),
-    });
-    setActiveConvId(created.id);
-    setMessages([]);
-    onConversationsChanged();
+    if (creatingConv) return;
+    setCreatingConv(true);
+    setErrorMsg(null);
+    try {
+      const topic = topicOverride || selectedTopic;
+      const topicLabel = formatConversationTopicLabel(topic);
+      const created = await apiRequest<AssistantConversation>('/api/assistant/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ topic, title: topicLabel }),
+      });
+      setActiveConvId(created.id);
+      setMessages([]);
+      setLoadMsgsError(null);
+      onConversationsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось создать диалог.');
+    } finally {
+      setCreatingConv(false);
+    }
   };
 
   const handleDeleteConversation = async (id: string) => {
-    await apiRequest(`/api/assistant/conversations/${id}`, { method: 'DELETE' });
-    if (activeConvId === id) {
-      setActiveConvId('');
-      setMessages([]);
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/assistant/conversations/${id}`, { method: 'DELETE' });
+      if (activeConvId === id) {
+        setActiveConvId('');
+        setMessages([]);
+      }
+      onConversationsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось удалить диалог.');
     }
-    onConversationsChanged();
   };
 
   const handleSend = async (textOverride?: string) => {
@@ -246,9 +282,9 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-          <button type="button" className="btn-accent" onClick={() => void handleNewConversation('free_dialog')}>
+          <button type="button" className="btn-accent" disabled={creatingConv} onClick={() => void handleNewConversation('free_dialog')}>
             <PlusIcon />
-            <span>Новый диалог</span>
+            <span>{creatingConv ? 'Создание…' : 'Новый диалог'}</span>
           </button>
         </div>
       </div>
@@ -272,7 +308,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 >
                   <div style={{ fontWeight: 500 }}>{conv.title}</div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                    {TOPICS.find((t) => t.id === conv.topic)?.label || conv.topic}
+                    {formatConversationTopicLabel(conv.topic)}
                   </div>
                 </button>
                 <ConfirmDeleteButton
@@ -287,7 +323,15 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
 
         <section className="chat-panel" aria-label="Окно диалога с помощником">
           <div className="chat-messages">
-            {messages.length === 0 && (
+            {loadMsgsError && (
+              <div className="answer-review-item" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <span style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{loadMsgsError}</span>
+                <button type="button" className="icon-pill-btn" onClick={() => setReloadSeq((n) => n + 1)}>
+                  Повторить
+                </button>
+              </div>
+            )}
+            {messages.length === 0 && !loadMsgsError && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', padding: '1rem 0' }}>
                 <p className="muted-text" style={{ margin: 0, lineHeight: 1.6 }}>
                   Просто напиши своими словами, что происходит прямо сейчас — без выбора тем и шаблонов. Помощник сам разберётся, поможет разложить мысли и предложит, куда это сохранить.
@@ -362,7 +406,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                           method: 'POST',
                           body: JSON.stringify({
                             title,
-                            summary: rawTitle.slice(0, 600),
+                            description: rawTitle.slice(0, 600),
                             domainId: 'deep_mind',
                             nodeKind: 'star',
                             starType: msg.role === 'user' ? 'event' : 'hypothesis',
@@ -383,6 +427,29 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           </div>
 
           <div className="chat-composer">
+            {!aiConfigured && (
+              <div
+                role="status"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.5rem',
+                  fontSize: '0.82rem',
+                  color: 'var(--text-secondary)',
+                  padding: '0.55rem 0.7rem',
+                  borderRadius: '10px',
+                  border: '1px solid var(--border-hairline)',
+                  background: 'rgba(255,255,255,0.03)',
+                }}
+              >
+                <span>Помощник пока не подключён. Ответы появятся после настройки доступа к ИИ на сервере.</span>
+                <button type="button" className="text-action-link" onClick={onOpenAiSettings}>
+                  Настроить
+                </button>
+              </div>
+            )}
             {errorMsg && (
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', color: 'var(--danger)', fontSize: '0.875rem' }}>
                 <span>{errorMsg}</span>

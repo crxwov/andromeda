@@ -149,7 +149,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </div>
             <button type="button" className="obs-widget-row" onClick={onOpenUniverse}>
               <span>Вселенная SOLO</span>
-              <span style={{ color: 'var(--obs-amber)', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+              <span style={{ color: 'var(--obs-amber)', fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
                 3D / Дерево
               </span>
             </button>
@@ -159,13 +159,13 @@ export const LandingView: React.FC<LandingViewProps> = ({
               onClick={hasProgress ? onResumeResearch : onStartResearch}
             >
               <span>Исследование</span>
-              <span style={{ color: 'var(--obs-muted)', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+              <span style={{ color: 'var(--obs-muted)', fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
                 {answeredCount}/{totalQuestions}
               </span>
             </button>
             <button type="button" className="obs-widget-row" onClick={() => onOpenAssistant()}>
               <span>Диалог с ИИ</span>
-              <span style={{ color: 'var(--obs-cyan)', fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>
+              <span style={{ color: 'var(--obs-cyan)', fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
                 {hasConversations ? 'Активен' : 'Новый'}
               </span>
             </button>
@@ -185,7 +185,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 />
               ))}
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', lineHeight: 1.35 }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', lineHeight: 1.4 }}>
               Только заполненность анкеты — не оценка состояния
             </div>
             <button type="button" className="obs-widget-row" onClick={onOpenHabits}>
@@ -261,9 +261,9 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   border: 0,
                   color: 'var(--obs-amber)',
                   fontFamily: 'var(--font-mono)',
-                  fontSize: '0.68rem',
+                  fontSize: '0.75rem',
                   cursor: 'pointer',
-                  padding: 0,
+                  padding: '2px 0',
                 }}
               >
                 Открыть
