@@ -806,14 +806,19 @@ export class LifeRings3D {
       tiltGroup.add(planetGroup);
       this.rootGroup.add(tiltGroup);
 
-      // Monochrome DOM pill label locked to 3D projection
+      // Monochrome DOM pill label locked to 3D projection (safe DOM nodes)
       const labelEl = document.createElement('button');
       labelEl.type = 'button';
       labelEl.className = 'lr3d-label';
       labelEl.style.setProperty('--planet-color', monoColor);
-      labelEl.innerHTML = `<span class="lr3d-dot" style="background:${monoColor}"></span><span class="lr3d-text"></span>`;
-      const txt = labelEl.querySelector('.lr3d-text') as HTMLElement;
+      const dotEl = document.createElement('span');
+      dotEl.className = 'lr3d-dot';
+      dotEl.style.backgroundColor = monoColor;
+      const txt = document.createElement('span');
+      txt.className = 'lr3d-text';
       txt.textContent = meta.name;
+      labelEl.appendChild(dotEl);
+      labelEl.appendChild(txt);
       labelEl.addEventListener('click', (e) => {
         e.stopPropagation();
         this.callbacks.onSelectRing(this.selectedId === meta.id ? null : meta.id);
