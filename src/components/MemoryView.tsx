@@ -15,6 +15,7 @@ import type {
 import { apiDownloadBlob, apiRequest, getApiBaseUrl, setApiAuthToken, setApiBaseUrl } from '../utils/api';
 import { DownloadIcon, PlusIcon, TrashIcon } from './Icons';
 import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
+import { OwnerAccessPanel } from './OwnerAccessPanel';
 
 interface MemoryViewProps {
   profiles: UserProfile[];
@@ -458,11 +459,16 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     onChange={async (e) => {
                       const mins = Number(e.target.value);
                       setLockMins(mins);
-                      const st = await apiRequest<AuthStatus>('/api/auth/auto-lock', {
-                        method: 'PATCH',
-                        body: JSON.stringify({ minutes: mins }),
-                      });
-                      onAuthChanged(st);
+                      try {
+                        const st = await apiRequest<AuthStatus>('/api/auth/auto-lock', {
+                          method: 'PATCH',
+                          body: JSON.stringify({ minutes: mins }),
+                        });
+                        onAuthChanged(st);
+                        setAuthMsg(`Автоблокировка: ${mins} мин.`);
+                      } catch (err) {
+                        setAuthMsg(err instanceof Error ? err.message : 'Не удалось изменить автоблокировку.');
+                      }
                     }}
                   >
                     <option value={5}>Блокировка: 5 мин</option>
@@ -474,11 +480,15 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     type="button"
                     className="btn-danger-ghost"
                     onClick={async () => {
-                      await apiRequest('/api/auth/disable', { method: 'POST' });
-                      setApiAuthToken(null);
-                      const st = await apiRequest<AuthStatus>('/api/auth/status');
-                      setAuthMsg('Вход по паролю отключён.');
-                      onAuthChanged(st);
+                      try {
+                        await apiRequest('/api/auth/disable', { method: 'POST' });
+                        setApiAuthToken(null);
+                        const st = await apiRequest<AuthStatus>('/api/auth/status');
+                        setAuthMsg('Вход по паролю отключён.');
+                        onAuthChanged(st);
+                      } catch (err) {
+                        setAuthMsg(err instanceof Error ? err.message : 'Не удалось отключить пароль.');
+                      }
                     }}
                   >
                     Отключить пароль
@@ -487,6 +497,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
               </div>
             )}
             {authMsg && <p className="muted-text" style={{ color: 'var(--accent)', marginTop: '0.4rem' }}>{authMsg}</p>}
+            {authStatus?.hasAccount && authStatus?.authenticated && (
+              <OwnerAccessPanel
+                authStatus={authStatus}
+                activeProfile={activeProfile}
+                profiles={profiles}
+              />
+            )}
           </div>
 
           <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: '0.85rem', marginTop: '0.65rem' }}>

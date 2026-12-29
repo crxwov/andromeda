@@ -189,6 +189,64 @@ export function grantProfileBindConsent(
   return { id, profileId: cleanPid, targetUsername: cleanTarget, expiresAt };
 }
 
+export interface ProfileBindConsentSummary {
+  id: string;
+  profileId: string;
+  targetUsername: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  createdAt: string;
+}
+
+export function listProfileBindConsents(actorToken: string | undefined): ProfileBindConsentSummary[] {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  if (!hasBindConsentsTable()) return [];
+  const ownedIds = st.allowedProfileIds || [];
+  if (ownedIds.length === 0) return [];
+  const placeholders = ownedIds.map(() => '?').join(', ');
+  const rows = db
+    .prepare(
+      `SELECT id, profile_id, target_username, expires_at, consumed_at, created_at
+       FROM profile_bind_consents
+       WHERE profile_id IN (${placeholders})
+       ORDER BY created_at DESC`
+    )
+    .all(...ownedIds) as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    profileId: String(r.profile_id),
+    targetUsername: String(r.target_username),
+    expiresAt: String(r.expires_at),
+    consumedAt: r.consumed_at ? String(r.consumed_at) : null,
+    createdAt: String(r.created_at),
+  }));
+}
+
+export function revokeProfileBindConsent(actorToken: string | undefined, consentId: string): boolean {
+  const st = validateAndTouchSession(actorToken);
+  if (!st.authenticated || !st.accountId) {
+    throw new AuthError(401, 'AUTH_REQUIRED', 'Требуется авторизация.');
+  }
+  if (!hasBindConsentsTable()) return false;
+  const row = db
+    .prepare('SELECT id, profile_id, consumed_at FROM profile_bind_consents WHERE id = ?')
+    .get(consentId) as { id: string; profile_id: string; consumed_at: string | null } | undefined;
+  if (!row) return false;
+  if (!(st.allowedProfileIds || []).includes(String(row.profile_id))) {
+    throw new AuthError(
+      403,
+      'PROFILE_OWNER_REQUIRED',
+      'Отозвать согласие на привязку может только владелец этого профиля.'
+    );
+  }
+  if (row.consumed_at) return false;
+  const res = db.prepare('DELETE FROM profile_bind_consents WHERE id = ? AND consumed_at IS NULL').run(consentId);
+  return Number(res.changes || 0) > 0;
+}
+
 function hashInviteCode(rawCode: string): string {
   return crypto.createHash('sha256').update(`dp_inv:${rawCode.trim()}`, 'utf8').digest('hex');
 }
