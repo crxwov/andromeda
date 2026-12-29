@@ -148,6 +148,7 @@ import { migratePhase10 } from './migrations/phase10';
 import { migrateSessionHashing } from './migrations/sessionHashing';
 import { migrateAuthInvites } from './migrations/authInvites';
 import { migrateDataHygiene } from './migrations/dataHygiene';
+import { migrateGuideState } from './migrations/guideState';
 import {
   flushPendingFileDeletions,
   persistDeletionTombstones,
@@ -161,6 +162,7 @@ import { bridgeRouter, relationshipsRouter } from './modules/relationshipsBridge
 import { careExtendedRouter } from './modules/careEnhanced';
 import { universeRouter } from './modules/universe';
 import { insightsRouter } from './modules/insights';
+import { guideSyncRouter } from './modules/guideSync';
 import { apiV1Router } from './modules/apiV1';
 import { emailOtpRouter } from './modules/emailOtp';
 import { astrocortexRouter } from './modules/astrocortex';
@@ -183,6 +185,7 @@ migratePhase10(db);
 migrateSessionHashing(db);
 migrateAuthInvites(db);
 migrateDataHygiene(db);
+migrateGuideState(db);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {
@@ -304,6 +307,7 @@ app.use('/api/bridge', bridgeRouter);
 app.use('/api/care', careExtendedRouter);
 app.use('/api/universe', universeRouter);
 app.use('/api/insights', insightsRouter);
+app.use('/api/guide', guideSyncRouter);
 app.use('/v1/auth/otp', emailOtpRouter);
 app.use('/v1/graph', astrocortexRouter);
 app.get('/v1/ops/workers-status', (_req, res) => {

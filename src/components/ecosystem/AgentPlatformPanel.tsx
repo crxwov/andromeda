@@ -1,6 +1,7 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
 import { ADAPTIVE_UI_PRESETS, MEMORY_CATEGORIES_12 } from '../../../shared/v2Types';
 import { listLocalOfflineDrafts, removeLocalOfflineDraft, saveLocalOfflineDraft, v2Request } from '../../utils/v2Api';
+import { ConfirmDeleteButton } from '../ConfirmDeleteButton';
 
 export const AgentPlatformPanel: React.FC = () => {
   const [sub, setSub] = useState<'agent' | 'knowledge' | 'memory' | 'extensions' | 'offline' | 'ui'>('agent');
@@ -38,17 +39,22 @@ export const AgentPlatformPanel: React.FC = () => {
   }, [searchQ]);
 
   useEffect(() => {
-    void load().catch(() => {});
+    void load().catch((e) => setErr(e instanceof Error ? e.message : 'Ошибка загрузки данных платформы.'));
   }, [load]);
 
   const applyUiPrefs = async (next: typeof uiPrefs) => {
     setUiPrefs(next);
-    await v2Request('/ui-prefs', { method: 'PUT', body: JSON.stringify(next) });
-    document.documentElement.dataset.uiDensity = next.density;
-    document.documentElement.dataset.uiMotion = next.motionMode;
-    document.documentElement.dataset.highContrast = next.highContrast ? 'true' : 'false';
-    document.documentElement.style.fontSize = `${Math.round(next.fontScale * 16)}px`;
-    setMsg('Настройки адаптивного интерфейса сохранены.');
+    try {
+      setErr(null);
+      await v2Request('/ui-prefs', { method: 'PUT', body: JSON.stringify(next) });
+      document.documentElement.dataset.uiDensity = next.density;
+      document.documentElement.dataset.uiMotion = next.motionMode;
+      document.documentElement.dataset.highContrast = next.highContrast ? 'true' : 'false';
+      document.documentElement.style.fontSize = `${Math.round(next.fontScale * 16)}px`;
+      setMsg('Настройки адаптивного интерфейса сохранены.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Ошибка сохранения настроек интерфейса.');
+    }
   };
 
   return (
@@ -75,12 +81,16 @@ export const AgentPlatformPanel: React.FC = () => {
               </select>
               <button type="button" className="btn-primary" onClick={async () => {
                 if (!inputTitle.trim()) return;
-                await v2Request('/agent/tasks', { method: 'POST', body: JSON.stringify({ title: inputTitle.trim(), permissionLevel: permLevel, actionType: 'goal_create' }) });
-                setInputTitle('');
-                await load();
+                try {
+                  setErr(null);
+                  await v2Request('/agent/tasks', { method: 'POST', body: JSON.stringify({ title: inputTitle.trim(), permissionLevel: permLevel, actionType: 'goal_create' }) });
+                  setInputTitle('');
+                  await load();
+                } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка создания задачи.'); }
               }}>Создать</button>
             </div>
           </div>
+          {tasks.length === 0 && <div className="surface-card"><p className="muted-text">Задач Deep Agent пока нет.</p></div>}
           {tasks.map((t) => (
             <div key={t.id} className="surface-card" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div>
@@ -120,12 +130,18 @@ export const AgentPlatformPanel: React.FC = () => {
                     }}>Отменить</button>
                   </>
                 )}
-                <button type="button" className="btn-secondary" onClick={async () => {
-                  try {
-                    await v2Request(`/agent/tasks/${t.id}`, { method: 'DELETE' });
-                    await load();
-                  } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка удаления задачи.'); }
-                }}>Удалить</button>
+                <ConfirmDeleteButton
+                  className="btn-secondary"
+                  ariaLabel={`Удалить задачу ${t.title}`}
+                  label="Удалить"
+                  onConfirm={async () => {
+                    try {
+                      setErr(null);
+                      await v2Request(`/agent/tasks/${t.id}`, { method: 'DELETE' });
+                      await load();
+                    } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка удаления задачи.'); }
+                  }}
+                />
               </div>
             </div>
           ))}
@@ -136,8 +152,9 @@ export const AgentPlatformPanel: React.FC = () => {
         <div className="stack">
           <div className="surface-card" style={{ display: 'flex', gap: 8 }}>
             <input className="input" style={{ flex: 1 }} placeholder="Поиск по узлам Astrocortex, Digital Twin, Memory 2.0, сценариям..." value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
-            <button type="button" className="btn-secondary" onClick={() => void load()}>Найти</button>
+            <button type="button" className="btn-secondary" onClick={() => void load().catch((e) => setErr(e instanceof Error ? e.message : 'Ошибка поиска.'))}>Найти</button>
           </div>
+          {knowledge.length === 0 && <div className="surface-card"><p className="muted-text">Совпадений в базе знаний пока нет.</p></div>}
           {knowledge.slice(0, 30).map((k) => (
             <div key={`${k.type}-${k.id}`} className="surface-card">
               <span className="pill">{k.type}</span> <span className="pill">{k.provenance}</span> <strong>{k.title}</strong>
@@ -157,9 +174,12 @@ export const AgentPlatformPanel: React.FC = () => {
               <input className="input" style={{ flex: 1 }} placeholder="Новый элемент памяти (ИИ-обработка выкл. по умолчанию)" value={inputTitle} onChange={(e) => setInputTitle(e.target.value)} />
               <button type="button" className="btn-primary" onClick={async () => {
                 if (!inputTitle.trim()) return;
-                await v2Request('/memory', { method: 'POST', body: JSON.stringify({ memoryCategory: memCat, title: inputTitle.trim(), aiProcessingConsent: false }) });
-                setInputTitle('');
-                await load();
+                try {
+                  setErr(null);
+                  await v2Request('/memory', { method: 'POST', body: JSON.stringify({ memoryCategory: memCat, title: inputTitle.trim(), aiProcessingConsent: false }) });
+                  setInputTitle('');
+                  await load();
+                } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка сохранения в память.'); }
               }}>Сохранить</button>
             </div>
             <label className="muted-text" style={{ fontSize: 12 }}>
@@ -182,10 +202,22 @@ export const AgentPlatformPanel: React.FC = () => {
               }} />
             </label>
           </div>
+          {memories.length === 0 && <div className="surface-card"><p className="muted-text">Элементов в Memory 2.0 пока нет.</p></div>}
           {memories.map((m) => (
             <div key={m.id} className="surface-card" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div><span className="pill">{m.memoryCategory}</span> <span className="pill">{m.contentType}</span> <strong>{m.title}</strong></div>
-              <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/memory/${m.id}`, { method: 'DELETE' }); await load(); }}>Удалить из памяти ИИ</button>
+              <ConfirmDeleteButton
+                className="btn-secondary"
+                ariaLabel={`Удалить ${m.title} из памяти ИИ`}
+                label="Удалить из памяти ИИ"
+                onConfirm={async () => {
+                  try {
+                    setErr(null);
+                    await v2Request(`/memory/${m.id}`, { method: 'DELETE' });
+                    await load();
+                  } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка удаления из памяти ИИ.'); }
+                }}
+              />
             </div>
           ))}
         </div>
@@ -200,10 +232,27 @@ export const AgentPlatformPanel: React.FC = () => {
               <div key={e.id} style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
                 <span><strong>{e.name}</strong> v{e.version} ({e.permissions.join(', ') || 'no extra perms'})</span>
                 <div style={{ display: 'flex', gap: 6 }}>
-                  <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/extensions/${e.id}/toggle`, { method: 'PATCH', body: JSON.stringify({ enabled: !e.enabled }) }); await load(); }}>
+                  <button type="button" className="btn-secondary" onClick={async () => {
+                    try {
+                      setErr(null);
+                      await v2Request(`/extensions/${e.id}/toggle`, { method: 'PATCH', body: JSON.stringify({ enabled: !e.enabled }) });
+                      await load();
+                    } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка переключения расширения.'); }
+                  }}>
                     {e.enabled ? 'Отключить' : 'Включить'}
                   </button>
-                  <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/extensions/${e.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                  <ConfirmDeleteButton
+                    className="btn-secondary"
+                    ariaLabel={`Удалить расширение ${e.name}`}
+                    label="Удалить"
+                    onConfirm={async () => {
+                      try {
+                        setErr(null);
+                        await v2Request(`/extensions/${e.id}`, { method: 'DELETE' });
+                        await load();
+                      } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления расширения.'); }
+                    }}
+                  />
                 </div>
               </div>
             ))}
@@ -245,14 +294,32 @@ export const AgentPlatformPanel: React.FC = () => {
               }}>Синхронизировать черновики</button>
             </div>
           </div>
+          {queue.length === 0 && <div className="surface-card"><p className="muted-text">Серверная очередь синхронизации пуста.</p></div>}
           {queue.map((q) => (
             <div key={q.id} className="surface-card" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div><span className="pill">{q.status}</span> <strong>{q.entityType}</strong> · {q.conflictNote || q.clientOpId}</div>
               <div style={{ display: 'flex', gap: 6 }}>
                 {q.status === 'conflict' && (
-                  <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/offline/resolve/${q.id}`, { method: 'POST', body: JSON.stringify({ resolution: 'keep_server' }) }); await load(); }}>Оставить серверную</button>
+                  <button type="button" className="btn-secondary" onClick={async () => {
+                    try {
+                      setErr(null);
+                      await v2Request(`/offline/resolve/${q.id}`, { method: 'POST', body: JSON.stringify({ resolution: 'keep_server' }) });
+                      await load();
+                    } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка разрешения конфликта.'); }
+                  }}>Оставить серверную</button>
                 )}
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/offline/queue/${q.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <ConfirmDeleteButton
+                  className="btn-secondary"
+                  ariaLabel={`Удалить элемент очереди ${q.entityType}`}
+                  label="Удалить"
+                  onConfirm={async () => {
+                    try {
+                      setErr(null);
+                      await v2Request(`/offline/queue/${q.id}`, { method: 'DELETE' });
+                      await load();
+                    } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка удаления из очереди.'); }
+                  }}
+                />
               </div>
             </div>
           ))}

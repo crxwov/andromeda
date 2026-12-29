@@ -2,6 +2,7 @@ import test from 'node:test';
 import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -9,8 +10,15 @@ import { DatabaseSync } from 'node:sqlite';
 import { DATA_REGISTRY_TABLE_NAMES, replayDeletionJournal } from '../server/dataRegistry.ts';
 import { encryptSensitive } from '../server/crypto.ts';
 
-function freePort() {
-  return 4700 + Math.floor(Math.random() * 500);
+async function freePort() {
+  return new Promise((res, rej) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const a = s.address();
+      s.close(() => res(a.port));
+    });
+    s.on('error', rej);
+  });
 }
 
 async function waitForHealth(baseUrl) {
@@ -30,7 +38,7 @@ async function startServer(envOverrides = {}) {
   const keyPath = path.join(dir, '.encryption.key');
   const journalPath = path.join(dir, 'deletion-journal.jsonl');
   const voiceDir = path.join(dir, 'voice');
-  const port = freePort();
+  const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const proc = spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
     env: {

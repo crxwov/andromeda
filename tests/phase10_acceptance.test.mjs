@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { migrateEcosystemV2, rollbackEcosystemV2 } from '../server/migrations/ecosystemV2.ts';
 import { migratePhase10, rollbackPhase10 } from '../server/migrations/phase10.ts';
 import { buildAstrocortexIndex, extractLocalNeighborhood, querySpatialViewport } from '../src/utils/astrocortexEngine.ts';
 
@@ -30,28 +31,38 @@ function makePngWithTextChunk() {
   return Buffer.concat([sig, chunk('IHDR', ihdr), chunk('tEXt', text), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
 }
 
-test('Migration phase10_hardening: additive apply (4 tables), idempotency & lossless rollback on real backup', (t) => {
+test('Migration phase10_hardening: additive apply (4 tables), idempotency & lossless rollback', () => {
   const backupPath = path.resolve('server/backups/deep-profile-pre-phase10.sqlite');
-  if (!fs.existsSync(backupPath)) {
-    t.skip('Local gitignored SQLite backup fixture is not present in clean checkout');
-    return;
-  }
+  const useRealBackup = fs.existsSync(backupPath);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-p10-mig-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  fs.copyFileSync(backupPath, dbPath);
-  const d = new DatabaseSync(dbPath);
-  const before = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
-  assert.equal(before, 89);
+  const d = useRealBackup ? (fs.copyFileSync(backupPath, dbPath), new DatabaseSync(dbPath)) : new DatabaseSync(dbPath);
+  try {
+    if (!useRealBackup) {
+      d.exec(`
+        CREATE TABLE migration_history (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL, notes TEXT NOT NULL);
+        CREATE TABLE legacy_canary (id TEXT PRIMARY KEY, val TEXT NOT NULL);
+        INSERT INTO legacy_canary VALUES ('p10_c1', 'intact');
+      `);
+      assert.equal(migrateEcosystemV2(d).applied, true);
+    }
+    const before = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
+    if (useRealBackup) assert.equal(before, 89);
 
-  assert.equal(migratePhase10(d).applied, true);
-  assert.equal(d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c, 93);
-  assert.equal(migratePhase10(d).applied, false);
+    assert.equal(migratePhase10(d).applied, true);
+    assert.equal(d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c, before + 4);
+    assert.equal(migratePhase10(d).applied, false);
 
-  assert.equal(rollbackPhase10(d).rolledBack, true);
-  assert.equal(d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c, 89);
-  assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-  d.close();
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+    assert.equal(rollbackPhase10(d).rolledBack, true);
+    assert.equal(d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c, before);
+    if (!useRealBackup) {
+      assert.equal(d.prepare('SELECT val FROM legacy_canary WHERE id = ?').get('p10_c1')?.val, 'intact');
+    }
+    assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  } finally {
+    d.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+  }
 });
 
 test('Production mode blocks unauthenticated /v2/* requests (403 DEMO_MODE_DISABLED_IN_PRODUCTION)', async () => {

@@ -886,6 +886,9 @@ export function deleteAccountInTx(accountId: string): void {
   if (hasBindConsentsTable()) {
     db.prepare('DELETE FROM profile_bind_consents WHERE granted_by_account_id = ?').run(accountId);
   }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='guide_state_sync'").get()) {
+    db.prepare('DELETE FROM guide_state_sync WHERE owner_key = ?').run(`account:${accountId}`);
+  }
   db.prepare('DELETE FROM auth_accounts WHERE id = ?').run(accountId);
   const legacyUser = getServerSetting(AUTH_USER_KEY);
   if (legacyUser && legacyUser.toLowerCase() === acct.username.toLowerCase()) {

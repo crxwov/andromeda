@@ -825,27 +825,23 @@
 /* Mobile Bottom Sheets for Life Rings folders & add popover */
 @media (max-width: 760px) {
   .universe-toolbar {
-    flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    scrollbar-width: none;
-    padding: 0.55rem 0.7rem !important;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    padding: 0.5rem 0.65rem !important;
     gap: 0.35rem !important;
   }
 
-  .universe-toolbar::-webkit-scrollbar {
-    display: none;
-  }
-
   .universe-toolbar-group {
-    flex-wrap: nowrap !important;
-    flex-shrink: 0;
+    flex-wrap: wrap !important;
+    flex-shrink: 1;
+    gap: 0.32rem !important;
   }
 
   .universe-pill {
     white-space: nowrap;
     flex-shrink: 0;
-    padding: 0.32rem 0.62rem !important;
-    font-size: 0.72rem !important;
+    padding: 0.34rem 0.62rem !important;
+    font-size: 0.75rem !important;
   }
 
   .life-rings-folder {

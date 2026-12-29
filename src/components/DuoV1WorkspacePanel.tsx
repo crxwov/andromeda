@@ -11,6 +11,7 @@ import {
   type V1ThreadMessage,
 } from '../utils/v1Api';
 import { DuoV2InitiativesPanel } from './ecosystem/BridgeCareDuoV2Panels';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 interface DuoV1WorkspacePanelProps {
   profileId: string;
@@ -334,22 +335,23 @@ export const DuoV1WorkspacePanel: React.FC<DuoV1WorkspacePanelProps> = ({
             <div style={{ fontSize: '0.9rem', color: 'rgba(255,255,255,0.82)' }}>
               Общее пространство активно. Личные заметки и диалоги с ИИ остаются только у каждого из вас.
             </div>
-            <button
-              type="button"
+            <ConfirmDeleteButton
               className="btn-danger-ghost"
-              onClick={async () => {
-                if (!window.confirm('Завершить пару? Личные данные каждого полностью сохранятся.')) {
-                  return;
+              ariaLabel="Завершить связь DUO"
+              label="Завершить связь"
+              onConfirm={async () => {
+                try {
+                  setErrMsg(null);
+                  await v1Request<{ deletion_job: { scheduled_delete_at: string } }>(`/pairs/${pair.id}`, {
+                    method: 'DELETE',
+                  });
+                  setStatusMsg('Связь завершена. Твоё личное пространство полностью сохранено.');
+                  await loadState();
+                } catch (e) {
+                  setErrMsg(e instanceof Error ? e.message : 'Не удалось завершить связь DUO.');
                 }
-                await v1Request<{ deletion_job: { scheduled_delete_at: string } }>(`/pairs/${pair.id}`, {
-                  method: 'DELETE',
-                });
-                setStatusMsg('Связь завершена. Твоё личное пространство полностью сохранено.');
-                await loadState();
               }}
-            >
-              Завершить связь
-            </button>
+            />
           </div>
         )}
       </article>

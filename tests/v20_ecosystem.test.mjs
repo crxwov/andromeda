@@ -2,6 +2,7 @@ import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,44 +14,60 @@ import { migrateUpPhaseA } from '../server/migrations/phaseA.ts';
 import { migrateUniverseV1 } from '../server/migrations/universeV1.ts';
 import { initSchemaV4 } from '../server/modules/schemaV4.ts';
 
-function freePort() {
-  return 4700 + Math.floor(Math.random() * 600);
+async function freePort() {
+  return new Promise((res, rej) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const a = s.address();
+      s.close(() => res(a.port));
+    });
+    s.on('error', rej);
+  });
 }
 
-test('Migration ecosystem_v20: additive apply (20 tables), idempotency & lossless rollback', (t) => {
+test('Migration ecosystem_v20: additive apply (20 tables), idempotency & lossless rollback', () => {
   const backupPath = path.resolve('server/backups/deep-profile-pre-v2.0.sqlite');
-  if (!fs.existsSync(backupPath)) {
-    t.skip('Local gitignored SQLite backup fixture is not present in clean checkout');
-    return;
-  }
+  const useRealBackup = fs.existsSync(backupPath);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-v20-mig-'));
   const dbPath = path.join(dir, 'test.sqlite');
-  fs.copyFileSync(backupPath, dbPath);
-  const d = new DatabaseSync(dbPath);
-  const before = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
-  assert.equal(before, 69);
+  const d = useRealBackup ? (fs.copyFileSync(backupPath, dbPath), new DatabaseSync(dbPath)) : new DatabaseSync(dbPath);
+  try {
+    if (!useRealBackup) {
+      d.exec(`
+        CREATE TABLE migration_history (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL, notes TEXT NOT NULL);
+        CREATE TABLE legacy_canary (id TEXT PRIMARY KEY, val TEXT NOT NULL);
+        INSERT INTO legacy_canary VALUES ('v20_c1', 'intact');
+      `);
+    }
+    const before = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
+    if (useRealBackup) assert.equal(before, 69);
 
-  const first = migrateEcosystemV2(d);
-  assert.equal(first.applied, true);
-  const after = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
-  assert.equal(after, before + 20);
+    const first = migrateEcosystemV2(d);
+    assert.equal(first.applied, true);
+    const after = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
+    assert.equal(after, before + 20);
 
-  const second = migrateEcosystemV2(d);
-  assert.equal(second.applied, false);
+    const second = migrateEcosystemV2(d);
+    assert.equal(second.applied, false);
 
-  const rb = rollbackEcosystemV2(d);
-  assert.equal(rb.rolledBack, true);
-  const afterRb = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
-  assert.equal(afterRb, before);
-  assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
-  d.close();
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+    const rb = rollbackEcosystemV2(d);
+    assert.equal(rb.rolledBack, true);
+    const afterRb = d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c;
+    assert.equal(afterRb, before);
+    if (!useRealBackup) {
+      assert.equal(d.prepare('SELECT val FROM legacy_canary WHERE id = ?').get('v20_c1')?.val, 'intact');
+    }
+    assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  } finally {
+    d.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
+  }
 });
 
 test('DEEP PROFILE 2.0 Full Acceptance Suite (A-V): Twin, Time, WhatIf/Multiverse, Dreams, SelfLab, Agent L0-L5, Studio, Research, Knowledge, Memory 2.0, Social, Extensions, Offline, AdaptiveUI, DUO/CARE/BRIDGE 2.0', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-v20-e2e-'));
   const dbPath = path.join(dir, 'deep-profile.sqlite');
-  const port = freePort();
+  const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const proc = spawn(process.execPath, ['./node_modules/tsx/dist/cli.mjs', 'server/index.ts'], {
     env: {
