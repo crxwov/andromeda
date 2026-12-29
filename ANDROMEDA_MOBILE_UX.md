@@ -1,6 +1,14 @@
 # ANDROMEDA — Mobile-First UX Specification & Implementation
 
 Breakpoint: `max-width: 760px` (compact adjustments at `max-width: 400px` for `320–390px` handsets).
+Last updated: 2026-12-29 (UX-06, Stage E monochrome chips, Stage F empty/error/offline UX, Stage J 12-sphere dock).
+
+## Final Remediation Updates (2026-12-29)
+- **UX-06 (`>= 12px` typography floor)**: Audited live Chrome DOM on `320 / 390 / 430 / 1440 px` (previously **60** visible `<12px` labels on home/workspace). Raised `.obs-widget-head`, `.obs-mini-cal`, `.obs-orb-pill`, `.obs-mode-pill`, `.obs-btn-ghost`, `.obs-btn-white`, `.obs-card-icon`, `.obs-mono-label`, `.obs-footer-meta`, `.obs-hud-toggle`, `.obs-hud-title`, `.obs-entry-reset-pill`, `.universe-hud-chip`, `.life-rings-chip-count`, and `LandingView` / `LifeRingsOverlay` inline captions to `>= 12px` (`0.75rem`). Re-verified: **`sub12 = 0` on `320 / 390 / 430 / 1440 px`**, `overflow = 0` on all mobile viewports, Help button always accessible.
+- **Stage E (monochrome `localStorage` chips)**: Added `src/utils/lifeRingsMono.ts` (`normalizeLifeRingsList`, `normalizeRingColor`) wired into `LifeRingsOverlay.tsx`. Legacy pastel hex dots persisted in `dp:life-rings:v1` normalize smoothly to the silver-white monochrome ramp while preserving all user notes, IDs, `serverNodeId`, and extra fields (zero `localStorage` wiping). Verified in Chrome (`rgb(245, 247, 250)`, `rgb(221, 227, 236)`, `rgb(198, 206, 219)`).
+- **Stage F (errors, empty states, offline)**: Replaced `DEEP OFFLINE INTELLIGENCE` jargon with plain Russian offline/reconnect banner + `serverUnreachable` retry banner + `sessionExpired` notice in `src/App.tsx` / `src/utils/api.ts`. Fixed raw English `habits` topic key in `AssistantView.tsx` (`formatConversationTopicLabel`), added load-error retry, `!aiConfigured` banner, double-submit guards, and improved empty states in `TrackerView.tsx` and `CareModeView.tsx`.
+- **Stage J (12-sphere dock & GPU disposal)**: `.life-rings-dock` now stays a single horizontally scrollable row (`dockRows = 1`) on desktop even with 12 spheres (no orbit overlap). Fixed GPU disposal leak in `src/webgl/LifeRings3D.ts` (`dustGeo`, `hitMat`, `corePinGeo`, `miniCageEdges` disposed in `disposeEntry`; `orbitDust.geometry` rebuilt when ring shifts index).
+- **Visual Direction**: Comparative report written to `docs/VISUAL_VARIANTS_COMPARISON.md` (`V1`, `V2`, `V3` + hybrid `V2.5` recommendation). `src/` theme NOT replaced pending user choice.
 
 ## Changes Implemented
 1. **Bottom Navigation Bar (`src/components/Header.tsx` + `src/styles/obsidian.css`)**:

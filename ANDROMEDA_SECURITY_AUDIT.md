@@ -1,5 +1,21 @@
 # ANDROMEDA — Security & Privacy Audit
 
+Date: 2026-12-29 (Final Remediation Pass, Stages B, C, H, K)
+Scope: Auth, RBAC, invites, profile bind consents, CI least privilege, DUO/CARE separation, consent gating, media metadata stripping, headers, secret scan.
+
+## Controls Added / Verified in Final Remediation (2026-12-29)
+
+| Area | Evidence / File | Status |
+|---|---|---|
+| CI PR trigger & least privilege | `.github/workflows/ci.yml`: added `integrate/master-upgrade` to `push`/`pull_request` with `permissions: contents: read`. `deploy.yml` remains strictly isolated to `main` + `workflow_dispatch`. | IMPLEMENTED |
+| Bind-consent list & revoke endpoints | `server/auth.ts` (`listProfileBindConsents`, `revokeProfileBindConsent`) + `server/index.ts` (`GET/DELETE /api/auth/bind-consents`). Strictly scoped to `allowedProfileIds`; foreign profile returns `403 PROFILE_OWNER_REQUIRED`; consumed consent cannot be revoked or reused. | TESTED (`tests/final_remediation.test.mjs`) |
+| Owner invites & bind-consent UI | `src/components/OwnerAccessPanel.tsx` wired into `src/components/MemoryView.tsx`. One-time invite creation/list/revoke (`owner` only), one-time bind-consent grant/list/revoke (profile owner), account-bind form enforcing server-side `owner` + consent checks (`care_admin` blocked). | IMPLEMENTED / BUILD VERIFIED |
+| CARE-01 clinical review packet | `docs/CARE_SAFETY_CLINICAL_REVIEW.md` documents `server/safety.ts`, phrase table, limitations, FP/FN risks, non-anonymized LLM warning, and clinical review questions. `server/safety.ts` was NOT weakened. | READY FOR SPECIALIST REVIEW |
+| Secret / DB hygiene | Verified `.env`, keys, SQLite backups, and untracked `artifacts/` are excluded from git commits. | VERIFIED |
+
+> Note: Clinical accuracy of `CARE-01` is **NOT** claimed from automated tests; independent clinical specialist review is required. Production server (`yayca.duckdns.org`) was NOT touched.
+
+## Earlier Baseline (2026-12-28)
 Date: 2026-12-28
 Scope: Auth, RBAC, profile isolation, DUO/CARE separation, consent gating, media metadata stripping, headers, secret scan.
 

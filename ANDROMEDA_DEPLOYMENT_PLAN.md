@@ -2,7 +2,14 @@
 
 Target URL: `https://yayca.duckdns.org/`
 Status: **DEPLOY WORKFLOW COMMITTED (`deploy.yml`), PRODUCTION DEPLOYMENT NOT YET EXECUTED**
-Last updated for branch: `fix/audit-remediation` (base `fdb4da6`, runbook: `docs/FIRST_SERVER_UPDATE.md`)
+Last updated: 2026-12-29 (`fix/audit-remediation`, backup `backup/pre-final-remediation` at `2187c0b`; runbook: `docs/FIRST_SERVER_UPDATE.md`, friend runbook: `docs/FOR_FRIEND.md`)
+
+> Current branch/PR state (2026-12-29):
+> - **PR #3** (`fix/audit-remediation` -> `integrate/master-upgrade`, head `20a7c25`) was **MERGED** into `integrate/master-upgrade` at `2026-12-29T08:01:23Z` as `3de1922`.
+> - **PR #2** (`integrate/master-upgrade` -> `main`, head `3de1922`) remains **OPEN** (`MERGEABLE`, **NOT** merged).
+> - New final remediation commits on `fix/audit-remediation` (on top of `20a7c25`, including `830b4ae`, `3270c50`, `d69444b`, `2187c0b`, and Stages B–L) are being pushed to trigger CI on a follow-up PR into `integrate/master-upgrade`.
+> - `.github/workflows/ci.yml` now runs on `push` / `pull_request` to both `main` and `integrate/master-upgrade`. `.github/workflows/deploy.yml` stays strictly bound to `main` + `workflow_dispatch`.
+> - `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO`. No production DB, env, or encryption key was touched.
 
 > Note: Sections below originally documented the `2026-12-28` baseline (`2d08c1e`). Current `fix/audit-remediation` state supersedes the old `ci.yml ONLY` and key-co-location notes:
 > - `.github/workflows/deploy.yml` now exists (`main` push / `workflow_dispatch`), requires `DEPLOY_STOP_CMD` + `DEPLOY_START_CMD`, quiesces writes before `VACUUM INTO` + `PRAGMA integrity_check`, reads `.env` safely via Node `process.loadEnvFile`, restores DB + replays `deletion-journal.jsonl` on rollback, and **NEVER** copies `.encryption.key` next to DB backups.

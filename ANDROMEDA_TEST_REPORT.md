@@ -1,5 +1,28 @@
 # ANDROMEDA — Verification & Test Report
 
+Date: 2026-12-29 (Final Remediation Pass, Stages A–L)
+Commit baseline: `fix/audit-remediation` on top of `2187c0b` (local backup `backup/pre-final-remediation`)
+Prod status: `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO` (last observed prod `yayca.duckdns.org` was `2d08c1e`)
+
+## 0. Final Remediation Verification (2026-12-29)
+- **Build (`npm run build`)**: **PASS** (`vite build && tsc --noEmit`, `2.17s`, 0 TypeScript errors).
+- **Automated suite (`npm test`, 33 test files)**: **`70 passed, 0 failed, 2 skipped`**, `0` cancelled, `0` todo (`43.65s`).
+  - Previously flaky Windows `EPERM` temp-dir cleanup races eliminated cleanly via `tests/helpers/stopAndClean.mjs` (awaits child process exit/close + bounded `rmSync` retry; **zero assertions weakened, zero tests skipped**).
+  - New tests added in `tests/final_remediation.test.mjs`: Stage C (`invites` + `bind-consents` RBAC/list/revoke/single-use/`care_admin` block) and Stage E (`normalizeLifeRingsList` preserves user fields & buckets while converting legacy pastel hex colors to monochrome).
+  - 2 skipped tests remain unchanged: `phase10_hardening` / `ecosystem_v20` require gitignored local SQLite backup files absent from checkout.
+- **Stage G / D / E / J Walkthrough (`stage_g_walkthrough.mjs`, fresh temp DB + headless Chrome)**: **`35 / 35 PASS`**:
+  - Auth (`AUTH-01..08`): empty DB setup-token required, missing token `403 SETUP_TOKEN_REQUIRED`, owner create, closed reg `403 REGISTRATION_CLOSED`, invite create/register, bad password `401`, logout revokes token, re-login `200`.
+  - SOLO (`SOLO-01..05`): create branch/star, `PATCH` description, `GET /api/universe/nodes/:id` confirms `desc_match=true`, hard delete `200`. (Caught & fixed real bug in `AssistantView.tsx`: `"В звезду"` previously sent `summary` instead of `description`!)
+  - DUO 2-user (`DUO-01..05`): cross-profile `403`, `/v1/pair-invites` -> accept -> confirm, draft redacted for partner until consent, agreement consent + revoke, close pair revokes access (`404`).
+  - CARE (`CARE-01..02`): specialist blocked from reading (`403`) or wiping (`403 PROFILE_FORBIDDEN`) owner profile.
+  - Delete & Backup (`DEL-01..03`): wrong password `401 BAD_CREDENTIALS`, valid wipe `200`, read-only `verify_backup_decrypt.mjs --check` returned `integrity: "ok", decryptedOk: 40/40`.
+  - Responsive & `UX-06`: `UI-AUTH-320` (`overflow=0, hasHelp=true`); `UI-HOME-320/390/430/1440` (`overflow <= 0, hasHelp=true, sub12=0` — down from `60` sub-12px elements!).
+  - 3D Scene & Stage E (`3D-RINGS-0/1/2/3/6/12`): `canvas=true`, single-row dock (`dockRows=1`), `overflow=-15`, monochrome normalized RGB dots (`rgb(245, 247, 250)`, `rgb(221, 227, 236)`, `rgb(198, 206, 219)`) despite seeded `#ff6b6b`/`#5fa8ff`, `CONSOLE-CLEAN` (`webglOrJsErrs=0`).
+- **Not Verified in Browser**: physical iOS/Android notch & software keyboard behavior; interactive click-through of every owner invite form field on `MemoryView` (covered on backend by `tests/final_remediation.test.mjs`, built & type-checked in `OwnerAccessPanel.tsx`); clinical validity of `CARE-01` (`docs/CARE_SAFETY_CLINICAL_REVIEW.md` awaits specialist review).
+
+---
+
+## Historical Baseline (2026-12-28)
 Date: 2026-12-28
 Commit baseline: `2d08c1e` + Master Upgrade Pass (working tree)
 Servers: Vite dev client `http://127.0.0.1:5174/`, Express backend `http://127.0.0.1:3001/`.
