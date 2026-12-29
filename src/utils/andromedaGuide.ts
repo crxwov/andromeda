@@ -314,7 +314,8 @@ export function createDefaultGuideState(): GuideState {
     hintsDismissed: {},
     milestonesCompleted: {},
     featuresVisited: {},
-    updatedAt: new Date().toISOString(),
+    // Epoch zero ensures an untouched default state on a new device never beats real server state
+    updatedAt: new Date(0).toISOString(),
   };
 }
 
@@ -419,6 +420,40 @@ export function setGuideHintsEnabled(prev: GuideState, enabled: boolean): GuideS
     ...prev,
     hintsEnabled: enabled,
     updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Conflict-preserving merge between local and server ANDROMEDA GUIDE states:
+ * - Logical OR union for hintsDismissed, milestonesCompleted, featuresVisited (progress is never lost).
+ * - Newer updatedAt wins for status, tourStep, and hintsEnabled.
+ */
+export function mergeGuideStates(local: GuideState, remote: Partial<GuideState>): GuideState {
+  const validStatus: GuideStatus[] = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'SKIPPED'];
+  const remoteStatus = validStatus.includes(remote.status as GuideStatus) ? (remote.status as GuideStatus) : 'NOT_STARTED';
+  const localMs = Date.parse(local.updatedAt || '');
+  const remoteMs = Date.parse(remote.updatedAt || '');
+  const remoteIsNewer = Number.isFinite(remoteMs) && (!Number.isFinite(localMs) || remoteMs > localMs);
+
+  const union = <T extends string>(a: Partial<Record<T, boolean>>, b?: Partial<Record<T, boolean>>) => {
+    const out: Partial<Record<T, boolean>> = { ...a };
+    if (b && typeof b === 'object') {
+      for (const [k, v] of Object.entries(b)) {
+        if (v === true) out[k as T] = true;
+      }
+    }
+    return out;
+  };
+
+  return {
+    version: 1,
+    status: remoteIsNewer ? remoteStatus : local.status,
+    tourStep: remoteIsNewer && typeof remote.tourStep === 'number' ? Math.max(0, Math.min(5, Math.floor(remote.tourStep))) : local.tourStep,
+    hintsEnabled: remoteIsNewer && typeof remote.hintsEnabled === 'boolean' ? remote.hintsEnabled : local.hintsEnabled,
+    hintsDismissed: union(local.hintsDismissed, remote.hintsDismissed),
+    milestonesCompleted: union(local.milestonesCompleted, remote.milestonesCompleted),
+    featuresVisited: union(local.featuresVisited, remote.featuresVisited),
+    updatedAt: remoteIsNewer ? String(remote.updatedAt) : local.updatedAt,
   };
 }
 

@@ -2,13 +2,21 @@ import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { analyzeTextSafety, detectAbuseOrImmediateThreat, detectTextCrisis } from '../server/safety.ts';
 
-function freePort() {
-  return 4400 + Math.floor(Math.random() * 500);
+async function freePort() {
+  return new Promise((res, rej) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const a = s.address();
+      s.close(() => res(a.port));
+    });
+    s.on('error', rej);
+  });
 }
 
 async function waitForHealth(baseUrl) {
@@ -28,7 +36,7 @@ async function startServer(envOverrides = {}, { stripEnv = [] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-stage1-'));
   const dbPath = path.join(dir, 'deep-profile.sqlite');
   const keyPath = path.join(dir, '.encryption.key');
-  const port = freePort();
+  const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const childEnv = {
     ...process.env,

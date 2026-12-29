@@ -22,9 +22,11 @@ import {
   type UserProfile,
 } from '../shared/types';
 import { getAllAssessmentQuestions } from './data/assessmentBank';
+import { initNativeBackHandler } from './utils/nativeMobile';
 import {
   apiRequest,
   buildApiUrl,
+  clearSensitiveClientCacheOnLogout,
   getApiAuthToken,
   getApiProfileId,
   setApiAuthToken,
@@ -50,6 +52,7 @@ import {
   dismissGuideHint,
   loadGuideState,
   markGuideFeatureVisited,
+  mergeGuideStates,
   resolveLifeRingsStorageKey,
   saveGuideState,
   setGuideHintsEnabled,
@@ -637,7 +640,7 @@ export const App: React.FC = () => {
     setGuideTourOpen(false);
     setGuideHelpOpen(false);
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setApiAuthToken(null);
+    await clearSensitiveClientCacheOnLogout();
     try {
       localStorage.removeItem('dp:entered:v1');
     } catch {}
@@ -667,15 +670,57 @@ export const App: React.FC = () => {
   };
 
   // Load per-user guide state cleanly whenever account/profile changes (no cross-user overwrite race)
+  const [guideHydratedKey, setGuideHydratedKey] = useState<string | null>(null);
   useEffect(() => {
     setGuideSlice((curr) => (curr.key === guideUserKey ? curr : { key: guideUserKey, state: loadGuideState(guideUserKey) }));
+    setGuideHydratedKey(null);
   }, [guideUserKey]);
 
-  // Persist per-user guide state ONLY when loaded slice matches current guideUserKey
+  // Cross-device sync: hydrate ANDROMEDA GUIDE progress from server with conflict-preserving union merge
+  useEffect(() => {
+    if (entryStage !== 'workspace' && entryStage !== 'onboarding') return;
+    let cancelled = false;
+    const targetKey = guideUserKey;
+    void apiRequest<{ exists?: boolean; state?: Partial<GuideState> | null }>('/api/guide/state')
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.exists && res.state) {
+          setGuideSlice((curr) => {
+            const base = curr.key === targetKey ? curr.state : loadGuideState(targetKey);
+            return { key: targetKey, state: mergeGuideStates(base, res.state!) };
+          });
+        }
+        setGuideHydratedKey(targetKey);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGuideHydratedKey(targetKey);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entryStage, guideUserKey]);
+
+  // Persist per-user guide state locally AND debounce-sync to server (never stores personal diary text)
   useEffect(() => {
     if (guideSlice.key !== guideUserKey) return;
     saveGuideState(guideUserKey, guideSlice.state);
-  }, [guideUserKey, guideSlice]);
+    if (guideHydratedKey !== guideUserKey) return;
+    if (entryStage !== 'workspace' && entryStage !== 'onboarding') return;
+    const payload = guideSlice.state;
+    if (Date.parse(payload.updatedAt || '') <= 0) return;
+    const timer = window.setTimeout(() => {
+      const clientOpId = `${guideUserKey}:${payload.updatedAt}`;
+      void apiRequest('/api/guide/state', {
+        method: 'PUT',
+        body: JSON.stringify({ ...payload, clientOpId }),
+      }).catch(() => {
+        // Offline-safe: stays saved in localStorage and syncs on next reconnect/update
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [entryStage, guideHydratedKey, guideUserKey, guideSlice, isOnline]);
 
   // Keep guide state synchronized across browser tabs for the same account
   useEffect(() => {
@@ -696,6 +741,20 @@ export const App: React.FC = () => {
       setGuideHelpOpen(false);
     }
   }, [entryStage]);
+
+  // Android hardware back button: dismiss overlays cleanly before returning to landing
+  useEffect(() => {
+    return initNativeBackHandler(() => {
+      if (guideHelpOpen) { setGuideHelpOpen(false); return true; }
+      if (guideTourOpen) { setGuideTourOpen(false); return true; }
+      if (consentDialogOpen) { setPendingConsentAction(null); setConsentDialogOpen(false); return true; }
+      if (aiSettingsOpen) { setAiSettingsOpen(false); return true; }
+      if (deleteDialogOpen) { setDeleteDialogOpen(false); return true; }
+      if (answersDialogOpen) { setAnswersDialogOpen(false); return true; }
+      if (entryStage === 'workspace' && activeTab !== 'landing') { switchTab('landing'); return true; }
+      return false;
+    });
+  }, [activeTab, aiSettingsOpen, answersDialogOpen, consentDialogOpen, deleteDialogOpen, entryStage, guideHelpOpen, guideTourOpen, switchTab]);
 
   // Listen to real sphere/entry creations inside LifeRingsOverlay (scoped to current user's storage key)
   useEffect(() => {
@@ -1229,6 +1288,7 @@ export const App: React.FC = () => {
               consent={consent}
               answers={answers}
               authStatus={authStatus}
+              aiConfigured={health.configured}
               minorsCareEnabled={Boolean(health.minorsCareEnabled)}
               onSwitchProfile={handleSwitchProfile}
               onProfilesChanged={refreshProfiles}

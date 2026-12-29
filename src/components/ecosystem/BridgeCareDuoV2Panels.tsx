@@ -1,5 +1,6 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
 import { v2Request } from '../../utils/v2Api';
+import { ConfirmDeleteButton } from '../ConfirmDeleteButton';
 
 export const DuoV2InitiativesPanel: React.FC<{ pairId: string }> = ({ pairId }) => {
   const [items, setItems] = useState<Array<{
@@ -55,11 +56,16 @@ export const DuoV2InitiativesPanel: React.FC<{ pairId: string }> = ({ pairId }) 
       <textarea className="input" rows={2} placeholder="Содержание (для предпросмотра перед согласием)" value={desc} onChange={(e) => setDesc(e.target.value)} />
       <button type="button" className="btn-secondary" style={{ alignSelf: 'flex-start' }} onClick={async () => {
         if (!title.trim()) return;
-        await v2Request(`/duo/${pairId}/initiatives`, { method: 'POST', body: JSON.stringify({ kind, title: title.trim(), description: desc.trim() }) });
-        setTitle('');
-        setDesc('');
-        setMsg('Инициатива сохранена. Приватный контекст SOLO не передавался.');
-        await load();
+        try {
+          setErr(null);
+          await v2Request(`/duo/${pairId}/initiatives`, { method: 'POST', body: JSON.stringify({ kind, title: title.trim(), description: desc.trim() }) });
+          setTitle('');
+          setDesc('');
+          setMsg('Инициатива сохранена. Приватный контекст SOLO не передавался.');
+          await load();
+        } catch (e) {
+          setErr(e instanceof Error ? e.message : 'Ошибка создания инициативы.');
+        }
       }}>Создать инициативу</button>
       {items.map((it) => (
         <div key={it.id} style={{ borderTop: '1px solid var(--border-subtle, rgba(255,255,255,0.08))', paddingTop: 8 }}>
@@ -95,15 +101,21 @@ export const DuoV2InitiativesPanel: React.FC<{ pairId: string }> = ({ pairId }) 
                     <button type="button" className="btn-secondary" onClick={() => { setEditId(it.id); setEditTitle(it.title); setEditDesc(it.description); }}>Изменить</button>
                   )}
                   {(it.status === 'mutually_agreed' || it.isMine) && it.status !== 'terminated' && (
-                    <button type="button" className="btn-secondary" onClick={async () => {
-                      try {
-                        await v2Request(`/duo/${pairId}/initiatives/${it.id}`, { method: 'DELETE' });
-                        setMsg(it.status === 'mutually_agreed' ? 'Договорённость прекращена.' : 'Черновик удалён.');
-                        await load();
-                      } catch (e) {
-                        setErr(e instanceof Error ? e.message : 'Ошибка удаления/прекращения инициативы.');
-                      }
-                    }}>{it.status === 'mutually_agreed' ? 'Прекратить' : 'Удалить'}</button>
+                    <ConfirmDeleteButton
+                      className="btn-secondary"
+                      ariaLabel={`${it.status === 'mutually_agreed' ? 'Прекратить договорённость' : 'Удалить черновик'} ${it.title}`}
+                      label={it.status === 'mutually_agreed' ? 'Прекратить' : 'Удалить'}
+                      onConfirm={async () => {
+                        try {
+                          setErr(null);
+                          await v2Request(`/duo/${pairId}/initiatives/${it.id}`, { method: 'DELETE' });
+                          setMsg(it.status === 'mutually_agreed' ? 'Договорённость прекращена.' : 'Черновик удалён.');
+                          await load();
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : 'Ошибка удаления/прекращения инициативы.');
+                        }
+                      }}
+                    />
                   )}
                 </div>
               </div>
@@ -288,14 +300,20 @@ export const CareV2CasesPanel: React.FC = () => {
                   <option value="closed">closed</option>
                   <option value="archived">archived</option>
                 </select>
-                <button type="button" className="btn-secondary" onClick={async () => {
-                  try {
-                    await v2Request(`/care/cases/${c.id}`, { method: 'DELETE' });
-                    await load();
-                  } catch (ex) {
-                    setErr(ex instanceof Error ? ex.message : 'Ошибка удаления кейса.');
-                  }
-                }}>Удалить</button>
+                <ConfirmDeleteButton
+                  className="btn-secondary"
+                  ariaLabel={`Удалить кейс ${c.title}`}
+                  label="Удалить"
+                  onConfirm={async () => {
+                    try {
+                      setErr(null);
+                      await v2Request(`/care/cases/${c.id}`, { method: 'DELETE' });
+                      await load();
+                    } catch (ex) {
+                      setErr(ex instanceof Error ? ex.message : 'Ошибка удаления кейса.');
+                    }
+                  }}
+                />
               </div>
             </div>
           )}

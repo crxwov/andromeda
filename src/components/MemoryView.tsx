@@ -13,6 +13,9 @@ import type {
   UserProfile,
 } from '../../shared/types';
 import { apiDownloadBlob, apiRequest, getApiBaseUrl, setApiAuthToken, setApiBaseUrl } from '../utils/api';
+import { buildMobileCapabilities } from '../utils/androidDemoEnv';
+import { isNativeMobile } from '../utils/nativeMobile';
+import { getSavedPrivacyScreenPref, setAndroidPrivacyScreen } from '../utils/secureTokenVault';
 import { DownloadIcon, PlusIcon, TrashIcon } from './Icons';
 import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
 import { OwnerAccessPanel } from './OwnerAccessPanel';
@@ -25,6 +28,7 @@ interface MemoryViewProps {
   consent: AiConsentRecord;
   answers: AnswerEntry[];
   authStatus: AuthStatus | null;
+  aiConfigured?: boolean;
   minorsCareEnabled: boolean;
   onSwitchProfile: (profileId: string) => void;
   onProfilesChanged: () => void;
@@ -47,6 +51,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   consent,
   answers,
   authStatus,
+  aiConfigured = false,
   minorsCareEnabled,
   onSwitchProfile,
   onProfilesChanged,
@@ -80,6 +85,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [backendUrlDraft, setBackendUrlDraft] = useState<string>(() => getApiBaseUrl());
   const [urlSavedMsg, setUrlSavedMsg] = useState<string | null>(null);
+  const [privacyScreenOn, setPrivacyScreenOn] = useState<boolean>(() => getSavedPrivacyScreenPref());
+  const nativeAndroid = isNativeMobile();
+  const mobileCapabilities = buildMobileCapabilities({
+    aiConfigured,
+    minorsCareEnabled,
+    isDemoMode: false,
+  });
 
   useEffect(() => {
     setLockMins(authStatus?.autoLockMinutes || 30);
@@ -533,7 +545,11 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 type="button"
                 className="btn-secondary"
                 onClick={() => {
-                  setApiBaseUrl(backendUrlDraft);
+                  const res = setApiBaseUrl(backendUrlDraft);
+                  if (!res.ok) {
+                    setUrlSavedMsg(res.error || 'Некорректный URL сервера.');
+                    return;
+                  }
                   setUrlSavedMsg(
                     backendUrlDraft.trim()
                       ? `Адрес ядра сохранён: ${backendUrlDraft.trim()}`
@@ -545,6 +561,52 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
               </button>
             </div>
             {urlSavedMsg && <p className="muted-text" style={{ color: 'var(--accent)', marginTop: '0.35rem' }}>{urlSavedMsg}</p>}
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: '0.85rem', marginTop: '0.65rem', display: 'grid', gap: '0.65rem' }}>
+            <span className="card-kicker">Мобильный клиент ANDROMEDA (Android)</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <span className="muted-text">
+                {nativeAndroid
+                  ? 'Защита экрана в переключателе задач (FLAG_SECURE)'
+                  : 'FLAG_SECURE и Android Keystore активны только внутри установленного APK.'}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 40 }}
+                aria-pressed={privacyScreenOn}
+                onClick={() => {
+                  const next = !privacyScreenOn;
+                  setPrivacyScreenOn(next);
+                  void setAndroidPrivacyScreen(next);
+                }}
+              >
+                {privacyScreenOn ? 'Скрытие: вкл' : 'Скрытие: выкл'}
+              </button>
+            </div>
+            <div style={{ display: 'grid', gap: '0.45rem' }}>
+              {mobileCapabilities.map((cap) => (
+                <div
+                  key={cap.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: '0.6rem',
+                    paddingBottom: '0.35rem',
+                    borderBottom: '1px solid rgba(255,255,255,0.06)',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: '0.12rem', minWidth: 0 }}>
+                    <span>{cap.label}</span>
+                    <span className="muted-text" style={{ fontSize: '0.75rem', lineHeight: 1.35 }}>{cap.note}</span>
+                  </div>
+                  <span className="profile-badge-pill" style={{ flexShrink: 0 }}>{cap.mode}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </article>
       </section>

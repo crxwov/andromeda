@@ -61,6 +61,7 @@ const SOLO_PRIMARY_TABS: Array<{ id: WorkspaceTab; label: string }> = [
 ];
 
 const SOLO_MORE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
+  { id: 'tracker', label: 'Трекер' },
   { id: 'calendar', label: 'Календарь' },
   { id: 'goals', label: 'Цели' },
   { id: 'assessment', label: 'Исследование' },

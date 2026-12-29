@@ -11,6 +11,7 @@ import {
   type V1ThreadMessage,
 } from '../utils/v1Api';
 import { DuoV2InitiativesPanel } from './ecosystem/BridgeCareDuoV2Panels';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 
 interface DuoV1WorkspacePanelProps {
   profileId: string;
@@ -52,7 +53,7 @@ export const DuoV1WorkspacePanel: React.FC<DuoV1WorkspacePanelProps> = ({
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   // 2-step Invites
-  const [relType] = useState<'romance' | 'friendship'>('romance');
+  const [relType, setRelType] = useState<'romance' | 'friendship'>('romance');
   const [linkCopied, setLinkCopied] = useState(false);
 
   // Auto-pick ?invite=TOKEN from shareable URL
@@ -199,13 +200,31 @@ export const DuoV1WorkspacePanel: React.FC<DuoV1WorkspacePanelProps> = ({
   return (
     <section style={{ display: 'grid', gap: '1rem' }}>
       <article className="surface-card surface-card--elevated">
-        <span className="card-kicker">ДЛЯ ПАРЫ</span>
-        <h2 className="card-heading">{pair ? 'Вы связаны' : 'Пригласить партнёра по ссылке'}</h2>
+        <span className="card-kicker">ДЛЯ ДВОИХ · ПАРА ИЛИ ДРУЖБА</span>
+        <h2 className="card-heading">{pair ? 'Вы связаны' : 'Пригласить близкого по ссылке'}</h2>
         {statusMsg && <p style={{ color: 'var(--accent)', fontSize: '0.88rem' }}>{statusMsg}</p>}
         {errMsg && <p style={{ color: 'var(--danger)', fontSize: '0.88rem' }}>{errMsg}</p>}
 
         {!pair ? (
           <div style={{ display: 'grid', gap: '1rem', marginTop: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }} role="group" aria-label="Тип пространства DUO">
+              <button
+                type="button"
+                className={relType === 'romance' ? 'btn-accent' : 'btn-secondary'}
+                aria-pressed={relType === 'romance'}
+                onClick={() => setRelType('romance')}
+              >
+                Романтическая пара
+              </button>
+              <button
+                type="button"
+                className={relType === 'friendship' ? 'btn-accent' : 'btn-secondary'}
+                aria-pressed={relType === 'friendship'}
+                onClick={() => setRelType('friendship')}
+              >
+                Дружба
+              </button>
+            </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
               <button
                 type="button"
@@ -316,22 +335,23 @@ export const DuoV1WorkspacePanel: React.FC<DuoV1WorkspacePanelProps> = ({
             <div style={{ fontSize: '0.9rem', color: 'rgba(255,255,255,0.82)' }}>
               Общее пространство активно. Личные заметки и диалоги с ИИ остаются только у каждого из вас.
             </div>
-            <button
-              type="button"
+            <ConfirmDeleteButton
               className="btn-danger-ghost"
-              onClick={async () => {
-                if (!window.confirm('Завершить пару? Личные данные каждого полностью сохранятся.')) {
-                  return;
+              ariaLabel="Завершить связь DUO"
+              label="Завершить связь"
+              onConfirm={async () => {
+                try {
+                  setErrMsg(null);
+                  await v1Request<{ deletion_job: { scheduled_delete_at: string } }>(`/pairs/${pair.id}`, {
+                    method: 'DELETE',
+                  });
+                  setStatusMsg('Связь завершена. Твоё личное пространство полностью сохранено.');
+                  await loadState();
+                } catch (e) {
+                  setErrMsg(e instanceof Error ? e.message : 'Не удалось завершить связь DUO.');
                 }
-                await v1Request<{ deletion_job: { scheduled_delete_at: string } }>(`/pairs/${pair.id}`, {
-                  method: 'DELETE',
-                });
-                setStatusMsg('Связь завершена. Твоё личное пространство полностью сохранено.');
-                await loadState();
               }}
-            >
-              Завершить связь
-            </button>
+            />
           </div>
         )}
       </article>
