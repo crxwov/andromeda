@@ -12,7 +12,6 @@ on:
       - 'package-lock.json'
       - '.github/workflows/android-build.yml'
   pull_request:
-    branches: [main, integrate/master-upgrade, feat/andromeda-guide, feat/android-v1, feature/total-ecosystem-overhaul]
     paths:
       - 'android/**'
       - 'capacitor.config.ts'
