@@ -4,6 +4,20 @@ Date: 2026-12-29 (Final Remediation Pass, Stages A–L)
 Commit baseline: `fix/audit-remediation` on top of `2187c0b` (local backup `backup/pre-final-remediation`)
 Prod status: `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO` (last observed prod `yayca.duckdns.org` was `2d08c1e`)
 
+## 0a. Final Release Readiness & QC (2026-12-29, Stages 1–6)
+- **Build (`npm run build`)**: **PASS** (`2.25s`, 0 TypeScript errors).
+- **Automated suite (`npm test`)**: **`70 passed, 0 failed, 2 skipped`**, `0` cancelled, `0` todo (`44.17s`, 0 Windows `EPERM` flakes). The 2 skipped tests require gitignored local SQLite backup files absent from this checkout.
+- **Stage 1 — `OwnerAccessPanel.tsx` real Chrome E2E (`13 / 13 PASS`)**:
+  - Caught & fixed a **real synchronous double-submit bug**: rapid double-click bypassed async React `inviteBusy` state and created 2 invites. Added synchronous `useRef` locks (`inviteBusyRef`, `consentBusyRef`, `bindBusyRef`, `revokingInviteRef`, `revokingConsentRef`) across all 5 mutations.
+  - Re-verified end-to-end in headless Chrome (`390×844`): open panel, create invite (single record on rapid double-click), copy code feedback (`match=true`), single-use enforcement (`alice=200`, replay `403 INVALID_OR_EXPIRED_INVITE`), used & expired status rendering, revoke active invite, reload persistence with zero raw invite code leak, foreign profile bind blocked (`403`), non-owner member hides admin forms, grant & revoke own consent, single-use consent consumed atomically (replay `403`), simulated network error + retry recovery.
+- **Stage 2 — Mobile Readiness (`320 / 360 / 375 / 390 / 430 px` × `landing, universe, assistant, tracker, memory`)**: **`25 / 25`** (`overflow = 0`, compact `56px` header, `menu = true`, `help = true`, `smIn = 0` — every input/select/textarea `>= 16px` on mobile to prevent iOS Safari auto-zoom).
+  - Fixes applied: `interactive-widget=resizes-content` in `index.html` (Android Chrome virtual keyboard), `padding-top: env(safe-area-inset-top, 0px)` on mobile `.site-header`, scrollable `.auth-gate-shell`, `min-height: 44px` on `.field-select`.
+  - Virtual keyboard short-viewport sim (`390×480`): `.life-rings-folder` Bottom Sheet open & scrollable (`top: 120..418`, `overflowY: auto`, `inputFs: 16.0px`).
+  - Minor polish noted (not hidden): small secondary pill/close buttons `<36px` (`smBtn`: `8` on `landing`, `13` on `universe`, `6` on `assistant`, `1` on `tracker`/`memory`).
+  - **Physical iOS Safari & Android Chrome hardware**: **NOT VERIFIED** (emulated in Chromium only).
+- **Stage 3 — Visual Comparison**: Real side-by-side PNG boards rendered in artifacts `visual_stage3_final/` (`board_home_1440.png`, `board_universe_1440.png`, `board_dialog_1440.png`) comparing `V1`, `V2`, `V3`, and live CSS-overlay preview `V2.5` («Тёплый графит», `src/` untouched).
+- **Stage 4 — Live Production Read-Only Probe**: `https://yayca.duckdns.org/api/health` returned `schemaVersion: "data_hygiene_v1"`, `singleUserDemoMode: false`, bundle `main-BApOnAuY.js` (newer than prior `2d08c1e` / `main-NO3Fl7Bi.js` snapshot). `docs/FIRST_SERVER_UPDATE.md` and `ANDROMEDA_DEPLOYMENT_PLAN.md` updated accordingly.
+
 ## 0. Final Remediation Verification (2026-12-29)
 - **Build (`npm run build`)**: **PASS** (`vite build && tsc --noEmit`, `2.17s`, 0 TypeScript errors).
 - **Automated suite (`npm test`, 33 test files)**: **`70 passed, 0 failed, 2 skipped`**, `0` cancelled, `0` todo (`43.65s`).

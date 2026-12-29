@@ -23,7 +23,8 @@ df -h "$APP_DIR"
 - `deploy.yml` теперь сам читает `DEEP_PROFILE_DB_PATH`, `DEEP_PROFILE_DELETION_JOURNAL_PATH` и флаг наличия `DEEP_PROFILE_ENCRYPTION_KEY` из `.env` через Node `process.loadEnvFile` (без выполнения shell-кода и без вывода секретов).
 - Если база **пустая** (0 аккаунтов), обязательно задай одноразовый `DEEP_PROFILE_SETUP_TOKEN` (32+ случайных символа).
 - Публичная регистрация теперь закрыта по умолчанию независимо от `NODE_ENV`.
-- **Важно про Email OTP:** без SMTP в production вход по коду отключён (`503 OTP_DISABLED`). Не включай `EMAIL_OTP_ENABLED=true` без настройки SMTP и отдельной проверки политики регистрации (сейчас подтверждение нового email через OTP автоматически создаёт аккаунт `member` в обход закрытой регистрации).
+- **Важно про Email OTP:** без SMTP в production вход по коду отключён (`503 OTP_DISABLED`). При этом авто-создание аккаунта через Email OTP при закрытой регистрации уже **заблокировано** коммитом `20a7c25` (`403 REGISTRATION_CLOSED`). Не включай `EMAIL_OTP_ENABLED=true` без настройки SMTP и отдельной проверки доставки писем.
+- **Актуальная проверка `yayca.duckdns.org` (read-only, 2026-12-29):** живой `/api/health` вернул `schemaVersion: "data_hygiene_v1"`, `singleUserDemoMode: false`, бандл `main-BApOnAuY.js` (уже новее старого снимка `2d08c1e` / `main-NO3Fl7Bi.js`). Перед обновлением обязательно уточни фактический `git rev-parse --short HEAD` на сервере!
 
 ## 2. Остановка записи и согласованные копии БД и ключа
 
@@ -61,8 +62,11 @@ chmod 600 "$BK_DIR/deep-profile.sqlite"
 
 ## 3. Проверка и обновление
 
-1. Самопроверка механизма бэкапа/расшифровки и журнала удалений (гоняется на временной синтетической БД, реальную базу и ключ не трогает): `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs`.
-   (После запуска новой версии реальные зашифрованные строки проверяет `startupGuard.ts` в read-only режиме до любых миграций.)
+1. Проверка копии БД в режиме **только чтение** до запуска новой версии:
+   `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs --check "$BK_DIR/deep-profile.sqlite" server/data/.encryption.key`
+   (если ключ только в `DEEP_PROFILE_ENCRYPTION_KEY`, второй аргумент опусти). Без `"ok":true` — не обновляйся.
+   Для самопроверки механики бэкапа/расшифровки на временной синтетической БД: `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs`.
+   (После запуска новой версии реальные зашифрованные строки дополнительно проверяет `startupGuard.ts` в read-only режиме до любых миграций.)
 2. Задай GitHub Secrets перед включением автодеплоя:
    `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (если не 22), `DEPLOY_SSH_KEY`, `DEPLOY_APP_DIR`, `DEPLOY_STOP_CMD`, `DEPLOY_START_CMD`, опционально `DEPLOY_BACKUP_DIR`.
    Без `DEPLOY_STOP_CMD` и `DEPLOY_START_CMD` workflow специально завершится с ошибкой и ничего не тронет.

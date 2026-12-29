@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountRole, AuthStatus, UserProfile } from '../../shared/types';
 import { apiRequest } from '../utils/api';
 
@@ -75,6 +75,11 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
   const [consentMsg, setConsentMsg] = useState<string | null>(null);
   const [consentErr, setConsentErr] = useState<string | null>(null);
   const [revokingConsentId, setRevokingConsentId] = useState<string | null>(null);
+  const inviteBusyRef = useRef(false);
+  const consentBusyRef = useRef(false);
+  const bindBusyRef = useRef(false);
+  const revokingInviteRef = useRef<string | null>(null);
+  const revokingConsentRef = useRef<string | null>(null);
 
   const [bindUser, setBindUser] = useState('');
   const [bindPass, setBindPass] = useState('');
@@ -115,7 +120,8 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
 
   const handleCreateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isOwner || inviteBusy) return;
+    if (!isOwner || inviteBusyRef.current) return;
+    inviteBusyRef.current = true;
     setInviteBusy(true);
     setInviteErr(null);
     setInviteMsg(null);
@@ -134,12 +140,14 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
     } catch (err) {
       setInviteErr(err instanceof Error ? err.message : 'Не удалось создать приглашение.');
     } finally {
+      inviteBusyRef.current = false;
       setInviteBusy(false);
     }
   };
 
   const handleRevokeInvite = async (id: string) => {
-    if (revokingInviteId) return;
+    if (revokingInviteRef.current) return;
+    revokingInviteRef.current = id;
     setRevokingInviteId(id);
     setInviteErr(null);
     try {
@@ -149,6 +157,7 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
     } catch (err) {
       setInviteErr(err instanceof Error ? err.message : 'Не удалось отозвать приглашение.');
     } finally {
+      revokingInviteRef.current = null;
       setRevokingInviteId(null);
     }
   };
@@ -165,7 +174,8 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
 
   const handleGrantConsent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consentTarget.trim() || consentBusy) return;
+    if (!consentTarget.trim() || consentBusyRef.current) return;
+    consentBusyRef.current = true;
     setConsentBusy(true);
     setConsentErr(null);
     setConsentMsg(null);
@@ -184,12 +194,14 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
     } catch (err) {
       setConsentErr(err instanceof Error ? err.message : 'Не удалось выдать согласие.');
     } finally {
+      consentBusyRef.current = false;
       setConsentBusy(false);
     }
   };
 
   const handleRevokeConsent = async (id: string) => {
-    if (revokingConsentId) return;
+    if (revokingConsentRef.current) return;
+    revokingConsentRef.current = id;
     setRevokingConsentId(id);
     setConsentErr(null);
     try {
@@ -199,18 +211,20 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
     } catch (err) {
       setConsentErr(err instanceof Error ? err.message : 'Не удалось отозвать согласие.');
     } finally {
+      revokingConsentRef.current = null;
       setRevokingConsentId(null);
     }
   };
 
   const handleBindAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isOwner || bindBusy || !bindUser.trim() || bindPass.length < 8) return;
+    if (!isOwner || bindBusyRef.current || !bindUser.trim() || bindPass.length < 8) return;
     const targetProfileId = (bindCustomProfileId.trim() || bindProfileId).trim();
     if (!targetProfileId) {
       setBindErr('Выберите профиль или укажите его ID.');
       return;
     }
+    bindBusyRef.current = true;
     setBindBusy(true);
     setBindErr(null);
     setBindMsg(null);
@@ -232,6 +246,7 @@ export const OwnerAccessPanel: React.FC<OwnerAccessPanelProps> = ({
     } catch (err) {
       setBindErr(err instanceof Error ? err.message : 'Не удалось создать и привязать аккаунт.');
     } finally {
+      bindBusyRef.current = false;
       setBindBusy(false);
     }
   };

@@ -3573,3 +3573,35 @@ body {
     display: none !important;
   }
 }
+
+/* ==========================================================================
+   STAGE 2 MOBILE READINESS: iOS Safari anti-zoom, Dynamic Island/notch safe
+   areas, and virtual-keyboard-safe scrollable auth/sheet containers.
+   ========================================================================== */
+.auth-gate-shell,
+.cosmos-auth-shell {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  align-items: safe center;
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+@media (max-width: 760px) {
+  .site-header,
+  .site-header--dock {
+    padding-top: env(safe-area-inset-top, 0px) !important;
+  }
+
+  /* Prevent iOS Safari forced viewport zoom on focusing fields (< 16px) */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Ensure select controls and compact icon controls remain thumb-friendly */
+  .field-select {
+    min-height: 44px;
+  }
+}

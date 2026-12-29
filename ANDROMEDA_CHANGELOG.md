@@ -1,5 +1,10 @@
 # ANDROMEDA — Changelog
 
+## 2026-12-29 — Final Release Readiness & QC (`fix/audit-remediation`)
+- **Double-submit fix (`src/components/OwnerAccessPanel.tsx`)**: Added synchronous `useRef` locks across create/revoke invite, grant/revoke consent, and bind account handlers so rapid double-clicks cannot send duplicate requests (`13/13` Chrome E2E pass).
+- **Mobile iOS/Android readiness (`index.html`, `src/styles/obsidian.css`)**: Added `interactive-widget=resizes-content`, mobile `16px` input floor (stops iOS Safari focus zoom), `safe-area-inset-top` on mobile header, scrollable `.auth-gate-shell`, and `min-height: 44px` on `.field-select` (`25/25` checks across `320–430 px`).
+- **Docs & Release Readiness (`docs/FIRST_SERVER_UPDATE.md`, `docs/VISUAL_VARIANTS_COMPARISON.md`, `ANDROMEDA_DEPLOYMENT_PLAN.md`, `ANDROMEDA_MOBILE_UX.md`, `ANDROMEDA_TEST_REPORT.md`)**: Recorded live prod read-only check (`schemaVersion: "data_hygiene_v1"`, `main-BApOnAuY.js`), removed stale Email OTP auto-signup warning (fixed in `20a7c25`), added explicit pre-deployment checklist, and added 10-criteria table referencing rendered PNG comparison boards (`V1/V2/V3/V2.5`).
+
 ## 2026-12-29 — Final Remediation & Pre-Release Completion (`fix/audit-remediation`)
 - **CI (`.github/workflows/ci.yml`)**: Added `integrate/master-upgrade` branch trigger for `push` and `pull_request` with `permissions: contents: read`; kept `deploy.yml` strictly bound to `main` + `workflow_dispatch`.
 - **Owner Invites & Bind-Consent UI (`server/auth.ts`, `server/index.ts`, `src/components/OwnerAccessPanel.tsx`, `src/components/MemoryView.tsx`)**: Added strictly scoped `GET/DELETE /api/auth/bind-consents` endpoints and full monochrome UI for invites (create/copy/list/revoke, `owner`-only), single-use bind consents (grant/list/revoke by profile owner), and account-to-profile binding (server-enforced consent check). Wrapped `auto-lock` and `disable` handlers in `try/catch`.
