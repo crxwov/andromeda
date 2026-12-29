@@ -2,7 +2,7 @@ name: Android APK Build
 
 on:
   push:
-    branches: [main, feat/android-v1, integrate/master-upgrade]
+    branches: [main, integrate/master-upgrade]
     paths:
       - 'android/**'
       - 'capacitor.config.ts'
@@ -12,7 +12,7 @@ on:
       - 'package-lock.json'
       - '.github/workflows/android-build.yml'
   pull_request:
-    branches: [main, integrate/master-upgrade, feat/andromeda-guide]
+    branches: [main, integrate/master-upgrade, feat/andromeda-guide, feat/android-v1, feature/total-ecosystem-overhaul]
     paths:
       - 'android/**'
       - 'capacitor.config.ts'
@@ -58,7 +58,7 @@ jobs:
         run: npx cap sync android
 
       - name: Setup Java 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'

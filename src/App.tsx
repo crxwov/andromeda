@@ -52,6 +52,7 @@ import {
   dismissGuideHint,
   loadGuideState,
   markGuideFeatureVisited,
+  mergeGuideStates,
   resolveLifeRingsStorageKey,
   saveGuideState,
   setGuideHintsEnabled,
@@ -669,15 +670,57 @@ export const App: React.FC = () => {
   };
 
   // Load per-user guide state cleanly whenever account/profile changes (no cross-user overwrite race)
+  const [guideHydratedKey, setGuideHydratedKey] = useState<string | null>(null);
   useEffect(() => {
     setGuideSlice((curr) => (curr.key === guideUserKey ? curr : { key: guideUserKey, state: loadGuideState(guideUserKey) }));
+    setGuideHydratedKey(null);
   }, [guideUserKey]);
 
-  // Persist per-user guide state ONLY when loaded slice matches current guideUserKey
+  // Cross-device sync: hydrate ANDROMEDA GUIDE progress from server with conflict-preserving union merge
+  useEffect(() => {
+    if (entryStage !== 'workspace' && entryStage !== 'onboarding') return;
+    let cancelled = false;
+    const targetKey = guideUserKey;
+    void apiRequest<{ exists?: boolean; state?: Partial<GuideState> | null }>('/api/guide/state')
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.exists && res.state) {
+          setGuideSlice((curr) => {
+            const base = curr.key === targetKey ? curr.state : loadGuideState(targetKey);
+            return { key: targetKey, state: mergeGuideStates(base, res.state!) };
+          });
+        }
+        setGuideHydratedKey(targetKey);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGuideHydratedKey(targetKey);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [entryStage, guideUserKey]);
+
+  // Persist per-user guide state locally AND debounce-sync to server (never stores personal diary text)
   useEffect(() => {
     if (guideSlice.key !== guideUserKey) return;
     saveGuideState(guideUserKey, guideSlice.state);
-  }, [guideUserKey, guideSlice]);
+    if (guideHydratedKey !== guideUserKey) return;
+    if (entryStage !== 'workspace' && entryStage !== 'onboarding') return;
+    const payload = guideSlice.state;
+    if (Date.parse(payload.updatedAt || '') <= 0) return;
+    const timer = window.setTimeout(() => {
+      const clientOpId = `${guideUserKey}:${payload.updatedAt}`;
+      void apiRequest('/api/guide/state', {
+        method: 'PUT',
+        body: JSON.stringify({ ...payload, clientOpId }),
+      }).catch(() => {
+        // Offline-safe: stays saved in localStorage and syncs on next reconnect/update
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [entryStage, guideHydratedKey, guideUserKey, guideSlice, isOnline]);
 
   // Keep guide state synchronized across browser tabs for the same account
   useEffect(() => {

@@ -128,6 +128,7 @@ export const DATA_TABLE_REGISTRY: TableRegistryEntry[] = [
   { table: 'outbox_delivery_state', category: 'excluded', exportRule: 'Never exported', wipeRule: 'Orphaned rows cleaned on notification_outbox delete', reason: 'Internal worker lock state' },
   { table: 'pending_file_deletions', category: 'excluded', exportRule: 'Never exported', wipeRule: 'Written during wipe and cleared after file unlink succeeds', reason: 'Internal durable file cleanup queue' },
   { table: 'deletion_tombstones', category: 'excluded', exportRule: 'Never exported (internal deletion replay ledger)', wipeRule: 'Appended on wipe (metadata only, zero personal text)', reason: 'Post-restore deletion replay journal' },
+  { table: 'guide_state_sync', category: 'excluded', exportRule: 'Allowlisted onboarding metadata only (never diary/messages); accessible via GET /api/guide/state', wipeRule: 'Deleted on account wipe (profile:/account: metadata only)', reason: 'Cross-device UI onboarding state' },
 ];
 
 export const DATA_REGISTRY_TABLE_NAMES = new Set(DATA_TABLE_REGISTRY.map((e) => e.table));
@@ -381,7 +382,10 @@ export function wipeProfileDataInTx(
     deletedRows += Number(db.prepare('DELETE FROM relationship_members WHERE profile_id = ?').run(profileId).changes || 0);
   }
 
-  // 4. Clean per-profile bind consents and settings (never delete global secrets!)
+  // 4. Clean per-profile bind consents, guide sync metadata, and settings (never delete global secrets!)
+  if (tableExists(db, 'guide_state_sync')) {
+    deletedRows += Number(db.prepare('DELETE FROM guide_state_sync WHERE owner_key = ?').run(`profile:${profileId}`).changes || 0);
+  }
   if (tableExists(db, 'profile_bind_consents')) {
     deletedRows += Number(db.prepare('DELETE FROM profile_bind_consents WHERE profile_id = ?').run(profileId).changes || 0);
   }

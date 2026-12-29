@@ -6,9 +6,11 @@ import { getHudStrings } from '../utils/i18n';
 import { MONO_CHIP_PALETTE, normalizeLifeRingsList, normalizeRingColor } from '../utils/lifeRingsMono';
 import {
   LIFE_RING_BUCKET_META as BUCKET_META,
+  clearDeletedNoteKey,
   createEmptyBuckets,
   formatBucketsAsNotes,
-  mergeServerRingsWithLocal,
+  mergeServerRingsWithLocalDetailed,
+  recordDeletedNoteKey,
   type LifeRingBucketKey,
   type LifeRingItem,
   type LifeRingNote,
@@ -45,6 +47,27 @@ function loadLifeRings(storageKey: string): LifeRingItem[] {
 function saveLifeRings(storageKey: string, rings: LifeRingItem[]): void {
   try {
     localStorage.setItem(storageKey, JSON.stringify(rings));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function loadDeletedServerNodeIds(storageKey: string): string[] {
+  try {
+    const raw = localStorage.getItem(`${storageKey}:deleted`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDeletedServerNodeIds(storageKey: string, ids: string[]): void {
+  try {
+    const unique = Array.from(new Set(ids)).slice(-200);
+    if (unique.length === 0) localStorage.removeItem(`${storageKey}:deleted`);
+    else localStorage.setItem(`${storageKey}:deleted`, JSON.stringify(unique));
   } catch {
     // Ignore storage quota issues
   }
@@ -90,7 +113,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
   const [activeRingId, setActiveRingId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [webglUnavailable, setWebglUnavailable] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<'idle' | 'syncing' | 'synced' | 'local'>('idle');
+  const [syncNotice, setSyncNotice] = useState<'idle' | 'syncing' | 'synced' | 'merged' | 'local'>('idle');
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 760 : false
   );
@@ -116,31 +139,65 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     saveLifeRings(storageKey, ringsSlice.items);
   }, [storageKey, ringsSlice]);
 
-  // Cross-device sync: hydrate `life-ring` branch nodes from backend without losing unsynced local rings
+  const ringsRef = useRef<LifeRingItem[]>(rings);
+  ringsRef.current = rings;
+  const syncRunIdRef = useRef(0);
+
+  // Cross-device sync: flush pending offline deletes, then hydrate `life-ring` branch nodes safely
   useEffect(() => {
+    const runId = ++syncRunIdRef.current;
     let cancelled = false;
-    setSyncNotice('syncing');
-    void apiRequest<{ nodes?: ServerUniverseNodeLike[] }>('/api/universe/graph?includeArchived=false&limit=250')
-      .then((res) => {
-        if (cancelled) return;
+    const pullFromServer = async () => {
+      setSyncNotice('syncing');
+      const pendingDeletes = loadDeletedServerNodeIds(storageKey);
+      const stillPending: string[] = [];
+      for (const delId of pendingDeletes) {
+        try {
+          await apiRequest(`/api/universe/nodes/${delId}`, { method: 'DELETE' });
+        } catch (err) {
+          const status = (err as { status?: number })?.status;
+          if (status !== 404) stillPending.push(delId);
+        }
+      }
+      if (cancelled || runId !== syncRunIdRef.current) return;
+      if (stillPending.length !== pendingDeletes.length) {
+        saveDeletedServerNodeIds(storageKey, stillPending);
+      }
+
+      try {
+        const res = await apiRequest<{ nodes?: ServerUniverseNodeLike[] }>('/api/universe/graph?includeArchived=false&limit=250');
+        if (cancelled || runId !== syncRunIdRef.current) return;
         const nodes = Array.isArray(res?.nodes) ? res.nodes : [];
+        const deletedSet = new Set(stillPending);
         const hasServerRings = nodes.some(
-          (n) => !n.archived && n.nodeKind === 'branch' && Array.isArray(n.tags) && n.tags.includes('life-ring') && Boolean(n.title?.trim())
+          (n) =>
+            !deletedSet.has(n.id) &&
+            !n.archived &&
+            n.nodeKind === 'branch' &&
+            Array.isArray(n.tags) &&
+            n.tags.includes('life-ring') &&
+            Boolean(n.title?.trim())
         );
+        const baseNow = loadLifeRings(storageKey);
+        const preview = mergeServerRingsWithLocalDetailed(baseNow, nodes, stillPending);
         setRingsSlice((curr) => {
           const base = curr.key === storageKey ? curr.items : loadLifeRings(storageKey);
-          return { key: storageKey, items: mergeServerRingsWithLocal(base, nodes) };
+          return { key: storageKey, items: mergeServerRingsWithLocalDetailed(base, nodes, stillPending).items };
         });
-        setSyncNotice('synced');
+        setSyncNotice(preview.mergedConflicts > 0 ? 'merged' : 'synced');
         if (hasServerRings) {
           onInitialize();
         }
-      })
-      .catch(() => {
-        if (!cancelled) setSyncNotice('local');
-      });
+      } catch {
+        if (!cancelled && runId === syncRunIdRef.current) setSyncNotice('local');
+      }
+    };
+    void pullFromServer();
+    const onOnline = () => void pullFromServer();
+    window.addEventListener('online', onOnline);
     return () => {
       cancelled = true;
+      window.removeEventListener('online', onOnline);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
@@ -215,9 +272,19 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     })
       .then((created) => {
         if (!created?.id) return;
+        const liveMatch = ringsRef.current.find((r) => r.id === nextRing.id);
         setRings((prev) =>
           prev.map((r) => (r.id === nextRing.id ? { ...r, serverNodeId: created.id } : r))
         );
+        if (liveMatch) {
+          const notesStr = formatBucketsAsNotes(liveMatch.buckets);
+          if (notesStr) {
+            void apiRequest(`/api/universe/nodes/${created.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ notes: notesStr }),
+            }).catch(() => setSyncNotice('local'));
+          }
+        }
         setSyncNotice('synced');
       })
       .catch(() => {
@@ -230,7 +297,26 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     setRings((prev) => prev.filter((r) => r.id !== ringId));
     if (activeRingId === ringId) setActiveRingId(null);
     if (target?.serverNodeId) {
-      void apiRequest(`/api/universe/nodes/${target.serverNodeId}`, { method: 'DELETE' }).catch(() => {});
+      const nodeId = target.serverNodeId;
+      saveDeletedServerNodeIds(storageKey, [...loadDeletedServerNodeIds(storageKey), nodeId]);
+      void apiRequest(`/api/universe/nodes/${nodeId}`, { method: 'DELETE' })
+        .then(() => {
+          saveDeletedServerNodeIds(
+            storageKey,
+            loadDeletedServerNodeIds(storageKey).filter((id) => id !== nodeId)
+          );
+        })
+        .catch((err) => {
+          const status = (err as { status?: number })?.status;
+          if (status === 404) {
+            saveDeletedServerNodeIds(
+              storageKey,
+              loadDeletedServerNodeIds(storageKey).filter((id) => id !== nodeId)
+            );
+          } else {
+            setSyncNotice('local');
+          }
+        });
     }
   };
 
@@ -259,6 +345,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
         const updated: LifeRingItem = {
           ...r,
           buckets: { ...r.buckets, [bucket]: [note, ...(r.buckets[bucket] || [])] },
+          deletedNoteKeys: clearDeletedNoteKey(r.deletedNoteKeys, bucket, text),
         };
         syncRingNotes(updated);
         return updated;
@@ -272,12 +359,16 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     setRings((prev) =>
       prev.map((r) => {
         if (r.id !== ringId) return r;
+        const removed = (r.buckets[bucket] || []).find((n) => n.id === noteId);
         const updated: LifeRingItem = {
           ...r,
           buckets: {
             ...r.buckets,
             [bucket]: (r.buckets[bucket] || []).filter((n) => n.id !== noteId),
           },
+          deletedNoteKeys: removed
+            ? recordDeletedNoteKey(r.deletedNoteKeys, bucket, removed.text)
+            : r.deletedNoteKeys,
         };
         syncRingNotes(updated);
         return updated;
@@ -313,7 +404,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
           <span className="muted-text" style={{ fontSize: '0.8rem' }}>{strings.webglFallbackText}</span>
         </div>
       )}
-      {(syncNotice === 'local' || syncNotice === 'syncing') && initialized && (
+      {(syncNotice === 'local' || syncNotice === 'syncing' || syncNotice === 'merged') && initialized && (
         <span
           aria-live="polite"
           style={{
@@ -324,11 +415,15 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
             fontFamily: 'var(--font-mono)',
             fontSize: '0.75rem',
             letterSpacing: '0.04em',
-            color: 'rgba(255,255,255,0.68)',
+            color: 'rgba(255,255,255,0.72)',
             pointerEvents: 'none',
           }}
         >
-          {syncNotice === 'syncing' ? 'Синхронизация...' : 'Сохранено локально'}
+          {syncNotice === 'syncing'
+            ? 'Синхронизация...'
+            : syncNotice === 'merged'
+              ? 'Заметки объединены'
+              : 'Сохранено локально'}
         </span>
       )}
 
