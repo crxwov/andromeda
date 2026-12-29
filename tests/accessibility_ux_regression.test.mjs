@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
@@ -179,9 +180,7 @@ test('PART 3: 10-viewport responsive sweep, keyboard Tab/Shift+Tab navigation, 2
     assert.equal(cdp.consoleErrors.length, 0);
   } finally {
     cdp?.close();
-    chrome.kill();
-    server.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(chrome, tmpDir, { skipRm: true });
+    await stopProcessAndRemoveDir(server, tmpDir);
   }
 });

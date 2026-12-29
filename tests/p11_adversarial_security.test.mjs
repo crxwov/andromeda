@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -100,8 +101,6 @@ test('PROMPT 11: Adversarial Security & Privacy Suite (Auth, IDOR, MIME spoof, P
     const tampered = ct.slice(0, -2) + (ct.endsWith('AA') ? 'BB' : 'AA');
     assert.equal(cryptoMod.decryptSensitive(tampered), null);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

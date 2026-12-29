@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -100,8 +101,6 @@ test('PROMPT 06: DEEP CARE 5-account RBAC matrix (Client A/B, Specialist A/B, Ca
     assert.equal((await api('/v2/care/cases', specAH)).status, 403);
     assert.equal((await api('/v2/care/cases', specAH, 'POST', { title: 'After revoke' })).status, 403);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

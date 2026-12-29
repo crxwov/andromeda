@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,9 +33,7 @@ async function startServer(envOverrides = {}) {
     await new Promise((r) => setTimeout(r, 150));
   }
   const stop = async () => {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   };
   return { base, stop };
 }
@@ -207,6 +206,26 @@ test('SEC-WIPE-AUTHZ: delegated specialist CANNOT wipe a ward CARE profile', asy
     });
     assert.equal(wipeRes.status, 403);
     assert.equal((await wipeRes.json()).code, 'PROFILE_OWNER_REQUIRED');
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('UI-SETUP-01: /api/auth/status reports setupTokenRequired/Configured booleans on empty DB without leaking token', async () => {
+  const secretToken = 'super-secret-setup-token-9876543210';
+  const srv = await startServer({
+    NODE_ENV: 'production',
+    DEEP_PROFILE_DEV_MODE: '0',
+    DEEP_PROFILE_SETUP_TOKEN: secretToken,
+  });
+  try {
+    const raw = await fetch(`${srv.base}/api/auth/status`).then((r) => r.text());
+    assert.ok(!raw.includes(secretToken), 'status response must never leak setup token value');
+    const st = JSON.parse(raw);
+    assert.equal(st.hasAccount, false);
+    assert.equal(st.authenticated, false);
+    assert.equal(st.setupTokenRequired, true);
+    assert.equal(st.setupTokenConfigured, true);
   } finally {
     await srv.stop();
   }

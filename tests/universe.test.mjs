@@ -141,7 +141,7 @@ after(() => {
   if (serverProc && !serverProc.killed) serverProc.kill('SIGTERM');
   if (mockAiServer) mockAiServer.close();
   try {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   } catch {
     // Windows cleanup best effort
   }

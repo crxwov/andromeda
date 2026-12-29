@@ -2,9 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, integrate/master-upgrade]
   pull_request:
-    branches: [main]
+    branches: [main, integrate/master-upgrade]
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}

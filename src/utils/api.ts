@@ -16,7 +16,7 @@ let activeAuthToken: string | null =
   typeof window !== 'undefined' ? window.sessionStorage.getItem('dp_auth_token') : null;
 let customBackendUrl: string =
   typeof window !== 'undefined' ? window.localStorage.getItem('dp_backend_url') || '' : '';
-let authRequiredListener: (() => void) | null = null;
+let authRequiredListener: ((expired: boolean) => void) | null = null;
 
 export function setApiBaseUrl(url: string): void {
   const cleaned = url.trim().replace(/\/+$/, '');
@@ -63,7 +63,7 @@ export function getApiAuthToken(): string | null {
   return activeAuthToken;
 }
 
-export function setOnAuthRequired(cb: (() => void) | null): void {
+export function setOnAuthRequired(cb: ((expired: boolean) => void) | null): void {
   authRequiredListener = cb;
 }
 
@@ -86,9 +86,9 @@ export async function apiRequest<T>(
   } catch {
     throw new ApiClientError(
       'NETWORK_ERROR',
-      'Сервер приложения не отвечает.',
+      'Не удалось связаться с сервером.',
       0,
-      'Убедитесь, что локальный сервер DEEP PROFILE запущен.'
+      'Проверь подключение к сети и попробуй ещё раз.'
     );
   }
 
@@ -104,8 +104,9 @@ export async function apiRequest<T>(
 
   if (!res.ok) {
     if (res.status === 401 && String(parsed?.code || '') === 'AUTH_REQUIRED') {
+      const hadToken = Boolean(activeAuthToken);
       setApiAuthToken(null);
-      authRequiredListener?.();
+      authRequiredListener?.(hadToken);
     }
     throw new ApiClientError(
       String(parsed?.code || `HTTP_${res.status}`),

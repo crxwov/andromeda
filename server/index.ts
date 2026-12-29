@@ -52,11 +52,13 @@ import {
   listActiveSessions,
   listAuthAccounts,
   listAuthInvites,
+  listProfileBindConsents,
   loginAccount,
   logoutSession,
   registerAccount,
   revokeAllSessionsForAccount,
   revokeAuthInvite,
+  revokeProfileBindConsent,
   revokeSessionByPublicId,
   setAutoLockMinutes,
   validateAndTouchSession,
@@ -412,6 +414,14 @@ app.delete('/api/auth/invites/:id', (req, res) => {
   }
 });
 
+app.get('/api/auth/bind-consents', (req, res) => {
+  try {
+    res.json({ items: listProfileBindConsents(getAuthToken(req)) });
+  } catch (err) {
+    sendError(res, err, 'Не удалось получить список согласий на привязку.');
+  }
+});
+
 app.post('/api/auth/bind-consents', (req, res) => {
   try {
     const { profileId, targetUsername, ttlHours } = (req.body || {}) as {
@@ -423,6 +433,19 @@ app.post('/api/auth/bind-consents', (req, res) => {
     res.status(201).json(consent);
   } catch (err) {
     sendError(res, err, 'Не удалось выдать согласие на привязку профиля.');
+  }
+});
+
+app.delete('/api/auth/bind-consents/:id', (req, res) => {
+  try {
+    const removed = revokeProfileBindConsent(getAuthToken(req), String(req.params.id || ''));
+    if (!removed) {
+      res.status(404).json({ code: 'CONSENT_NOT_FOUND', message: 'Согласие не найдено или уже использовано.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    sendError(res, err, 'Не удалось отозвать согласие на привязку.');
   }
 });
 

@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -127,8 +128,6 @@ test('PROMPT 08 & 09: AI Core orchestration guards & Deep Agent approval/replay/
     assert.equal((await api(`/v2/agent/tasks/${cancelTask.json.id}/execute`, aH, 'POST', { approvalId: cancelApr.json.approvalId })).status, 409);
     assert.equal((await api(`/v2/agent/tasks/${cancelTask.json.id}/approve`, aH, 'POST', {})).status, 409);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

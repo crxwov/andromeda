@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -43,7 +44,7 @@ test('Migration ecosystem_v20: additive apply (20 tables), idempotency & lossles
   assert.equal(afterRb, before);
   assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   d.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
 });
 
 test('DEEP PROFILE 2.0 Full Acceptance Suite (A-V): Twin, Time, WhatIf/Multiverse, Dreams, SelfLab, Agent L0-L5, Studio, Research, Knowledge, Memory 2.0, Social, Extensions, Offline, AdaptiveUI, DUO/CARE/BRIDGE 2.0', async () => {
@@ -261,8 +262,6 @@ test('DEEP PROFILE 2.0 Full Acceptance Suite (A-V): Twin, Time, WhatIf/Multivers
     assert.equal(rev.json.status, 'revoked');
     assert.ok(rev.json.consentEpoch > br.json.consentEpoch);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

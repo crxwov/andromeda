@@ -162,12 +162,25 @@
   transform: translateX(-50%);
   z-index: 18;
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-wrap: nowrap;
+  justify-content: safe center;
   align-items: center;
   gap: 0.4rem;
-  max-width: min(92vw, 760px);
+  max-width: min(94vw, 960px);
+  overflow-x: auto;
+  padding: 2px 4px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
   pointer-events: auto;
+}
+
+.life-rings-dock::-webkit-scrollbar {
+  height: 4px;
+}
+
+.life-rings-dock::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
 }
 
 .life-rings-chip,
@@ -175,15 +188,35 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.36rem 0.72rem;
+  padding: 0.48rem 0.85rem;
+  min-height: 44px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(9, 10, 14, 0.82);
   backdrop-filter: blur(10px);
-  color: rgba(235, 238, 244, 0.88);
-  font-size: 0.74rem;
+  color: rgba(235, 238, 244, 0.90);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+@media (max-width: 760px) {
+  .life-rings-dock {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    max-width: calc(100vw - 24px);
+    width: calc(100vw - 24px);
+    bottom: 1rem;
+    padding: 2px 4px 6px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .life-rings-dock::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .life-rings-chip:hover,
@@ -211,8 +244,8 @@
 
 .life-rings-chip-count {
   font-family: var(--font-mono);
-  font-size: 0.62rem;
-  color: rgba(255, 255, 255, 0.46);
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.62);
 }
 
 .life-rings-popover {

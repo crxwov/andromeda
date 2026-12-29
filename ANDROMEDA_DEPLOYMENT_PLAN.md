@@ -2,12 +2,31 @@
 
 Target URL: `https://yayca.duckdns.org/`
 Status: **DEPLOY WORKFLOW COMMITTED (`deploy.yml`), PRODUCTION DEPLOYMENT NOT YET EXECUTED**
-Last updated for branch: `fix/audit-remediation` (base `fdb4da6`, runbook: `docs/FIRST_SERVER_UPDATE.md`)
+Last updated: 2026-12-29 (`fix/audit-remediation`, backup `backup/pre-final-remediation` at `2187c0b`; runbook: `docs/FIRST_SERVER_UPDATE.md`, friend runbook: `docs/FOR_FRIEND.md`)
+
+> Current branch/PR state (2026-12-29):
+> - **PR #3** (`fix/audit-remediation` -> `integrate/master-upgrade`, head `20a7c25`) was **MERGED** into `integrate/master-upgrade` at `2026-12-29T08:01:23Z` as `3de1922`.
+> - **PR #2** (`integrate/master-upgrade` -> `main`, head `3de1922`) remains **OPEN** (`MERGEABLE`, **NOT** merged).
+> - New final remediation commits on `fix/audit-remediation` (on top of `20a7c25`, including `830b4ae`, `3270c50`, `d69444b`, `2187c0b`, and Stages B–L) are being pushed to trigger CI on a follow-up PR into `integrate/master-upgrade`.
+> - `.github/workflows/ci.yml` now runs on `push` / `pull_request` to both `main` and `integrate/master-upgrade`. `.github/workflows/deploy.yml` stays strictly bound to `main` + `workflow_dispatch`.
+> - `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO`. No production DB, env, or encryption key was touched.
 
 > Note: Sections below originally documented the `2026-12-28` baseline (`2d08c1e`). Current `fix/audit-remediation` state supersedes the old `ci.yml ONLY` and key-co-location notes:
 > - `.github/workflows/deploy.yml` now exists (`main` push / `workflow_dispatch`), requires `DEPLOY_STOP_CMD` + `DEPLOY_START_CMD`, quiesces writes before `VACUUM INTO` + `PRAGMA integrity_check`, reads `.env` safely via Node `process.loadEnvFile`, restores DB + replays `deletion-journal.jsonl` on rollback, and **NEVER** copies `.encryption.key` next to DB backups.
 > - Detailed step-by-step first-time update and manual rollback runbook: `docs/FIRST_SERVER_UPDATE.md`.
 > - Local vs GitHub vs Production: audit fixes are local + being pushed via PR; `MERGED: NO`, `DEPLOYED: NO`, `VERIFIED_IN_PRODUCTION: NO`.
+
+## Pre-Deployment Checklist (2026-12-29 — Final Release Readiness)
+- [ ] Confirm **actual** `git rev-parse --short HEAD` on `yayca.duckdns.org` (read-only health check on `2026-12-29` showed **`schemaVersion: "data_hygiene_v1"`** and bundle **`main-BApOnAuY.js`**, newer than the old `2d08c1e` / `main-NO3Fl7Bi.js` snapshot!).
+- [ ] Record `.last_good_commit` and check disk space (`df -h`) + which process manager runs the app (no secrets pasted in chat).
+- [ ] Stop writes (`DEPLOY_STOP_CMD` / manual stop) BEFORE taking SQLite backup.
+- [ ] Create `VACUUM INTO` backup **outside** git checkout (`chmod 700` dir, `chmod 600` file).
+- [ ] Store encryption key copy **separately** from DB backups (never co-locate `.encryption.key` with `deep-profile.sqlite`, never regenerate or move it).
+- [ ] Run read-only `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs --check "$BK_DIR/deep-profile.sqlite" [keyFile]` and confirm `"ok":true`.
+- [ ] Verify `.env` `DEEP_PROFILE_DB_PATH` and `DEEP_PROFILE_ENCRYPTION_KEY` match the real database (`startupGuard.ts` now loads `.env` before `db.ts`/`crypto.ts` and refuses to boot on mismatch or empty DB without `DEEP_PROFILE_ALLOW_NEW_DB=1`).
+- [ ] Confirm `DEEP_PROFILE_SETUP_TOKEN` is set if DB has 0 accounts.
+- [ ] Check GitHub Secrets (configured by repo owner, NOT requested in chat): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT`, `DEPLOY_SSH_KEY`, `DEPLOY_APP_DIR`, `DEPLOY_STOP_CMD`, `DEPLOY_START_CMD`, optional `DEPLOY_BACKUP_DIR`.
+- [ ] After deploy, verify `/api/health`, `/api/auth/status` (`username: null` logged out), `403 REGISTRATION_CLOSED` without invite, owner login + old encrypted entries readable, `Помощь` button visible, and rollback readiness (`mv failed`, restore backup, replay `deletion-journal.jsonl`, checkout `.last_good_commit`, rebuild, start).
 
 ## 1. Observed Production Infrastructure
 - Public endpoint: `https://yayca.duckdns.org/` returns `HTTP 200`, `Server: nginx`.

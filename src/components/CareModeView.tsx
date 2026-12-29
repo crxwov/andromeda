@@ -337,7 +337,7 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
             ))}
 
             {helpRequests.length === 0 && alerts.length === 0 && (
-              <p className="muted-text">Обращений и критических сигналов в этом профиле пока нет.</p>
+              <p className="muted-text">Обращений и критических сигналов пока нет. Кнопка «Помощь» всегда доступна в верхней панели.</p>
             )}
           </div>
         </article>

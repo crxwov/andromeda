@@ -456,7 +456,7 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       <section className="surface-card">
         <h2 className="card-heading">История записей трекера ({checkins.length})</h2>
         {checkins.length === 0 ? (
-          <p className="muted-text">Записей пока нет.</p>
+          <p className="muted-text">Записей пока нет. Сделай короткую отметку выше — здесь появится история состояния.</p>
         ) : (
           <div style={{ display: 'grid', gap: '0.75rem' }}>
             {checkins.map((c) => (

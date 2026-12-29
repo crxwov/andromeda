@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -131,8 +132,6 @@ test('PROMPT 04: ASTROCORTEX 15 star types, move/merge/branch/archive/restore/de
     assert.equal(hard.status, 200);
     assert.equal(hard.json.hardDeleted, true);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

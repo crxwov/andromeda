@@ -15,6 +15,7 @@ import type {
 import { apiDownloadBlob, apiRequest, getApiBaseUrl, setApiAuthToken, setApiBaseUrl } from '../utils/api';
 import { DownloadIcon, PlusIcon, TrashIcon } from './Icons';
 import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
+import { OwnerAccessPanel } from './OwnerAccessPanel';
 
 interface MemoryViewProps {
   profiles: UserProfile[];
@@ -62,6 +63,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   // Auth setup state
   const [regUser, setRegUser] = useState('');
   const [regPass, setRegPass] = useState('');
+  const [regSetupToken, setRegSetupToken] = useState('');
   const [lockMins, setLockMins] = useState<number>(authStatus?.autoLockMinutes || 30);
   const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [backendUrlDraft, setBackendUrlDraft] = useState<string>(() => getApiBaseUrl());
@@ -377,6 +379,25 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
             <span className="card-kicker">Пароль и автоблокировка доступа</span>
             {!authStatus?.hasAccount ? (
               <div style={{ display: 'grid', gap: '0.55rem', marginTop: '0.4rem' }}>
+                {authStatus?.setupTokenRequired !== false && (
+                  <div style={{ display: 'grid', gap: '0.35rem' }}>
+                    <label className="field-label" htmlFor="memory-setup-token">Setup-токен сервера (DEEP_PROFILE_SETUP_TOKEN)</label>
+                    <input
+                      id="memory-setup-token"
+                      type="password"
+                      className="field-input"
+                      autoComplete="off"
+                      value={regSetupToken}
+                      onChange={(e) => setRegSetupToken(e.target.value)}
+                      placeholder="Одноразовый setup-токен..."
+                    />
+                    {authStatus?.setupTokenConfigured === false && (
+                      <p className="question-hint" style={{ margin: 0 }}>
+                        На сервере не задан DEEP_PROFILE_SETUP_TOKEN — задайте его и перезапустите сервер (или используйте DEEP_PROFILE_DEV_MODE=1 локально).
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="grid-2">
                   <input
                     type="text"
@@ -396,15 +417,25 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={!regUser.trim() || regPass.length < 8}
+                  disabled={
+                    !regUser.trim() ||
+                    regPass.length < 8 ||
+                    (authStatus?.setupTokenRequired !== false && !regSetupToken.trim())
+                  }
                   onClick={async () => {
                     try {
                       const out = await apiRequest<{ token: string; status: AuthStatus }>('/api/auth/register', {
                         method: 'POST',
-                        body: JSON.stringify({ username: regUser.trim(), password: regPass, autoLockMinutes: lockMins }),
+                        body: JSON.stringify({
+                          username: regUser.trim(),
+                          password: regPass,
+                          autoLockMinutes: lockMins,
+                          setupToken: regSetupToken.trim() || undefined,
+                        }),
                       });
                       setApiAuthToken(out.token);
                       setRegPass('');
+                      setRegSetupToken('');
                       setAuthMsg('Защита паролем включена.');
                       onAuthChanged(out.status);
                     } catch (err) {
@@ -428,11 +459,16 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     onChange={async (e) => {
                       const mins = Number(e.target.value);
                       setLockMins(mins);
-                      const st = await apiRequest<AuthStatus>('/api/auth/auto-lock', {
-                        method: 'PATCH',
-                        body: JSON.stringify({ minutes: mins }),
-                      });
-                      onAuthChanged(st);
+                      try {
+                        const st = await apiRequest<AuthStatus>('/api/auth/auto-lock', {
+                          method: 'PATCH',
+                          body: JSON.stringify({ minutes: mins }),
+                        });
+                        onAuthChanged(st);
+                        setAuthMsg(`Автоблокировка: ${mins} мин.`);
+                      } catch (err) {
+                        setAuthMsg(err instanceof Error ? err.message : 'Не удалось изменить автоблокировку.');
+                      }
                     }}
                   >
                     <option value={5}>Блокировка: 5 мин</option>
@@ -444,11 +480,15 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                     type="button"
                     className="btn-danger-ghost"
                     onClick={async () => {
-                      await apiRequest('/api/auth/disable', { method: 'POST' });
-                      setApiAuthToken(null);
-                      const st = await apiRequest<AuthStatus>('/api/auth/status');
-                      setAuthMsg('Вход по паролю отключён.');
-                      onAuthChanged(st);
+                      try {
+                        await apiRequest('/api/auth/disable', { method: 'POST' });
+                        setApiAuthToken(null);
+                        const st = await apiRequest<AuthStatus>('/api/auth/status');
+                        setAuthMsg('Вход по паролю отключён.');
+                        onAuthChanged(st);
+                      } catch (err) {
+                        setAuthMsg(err instanceof Error ? err.message : 'Не удалось отключить пароль.');
+                      }
                     }}
                   >
                     Отключить пароль
@@ -457,6 +497,13 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
               </div>
             )}
             {authMsg && <p className="muted-text" style={{ color: 'var(--accent)', marginTop: '0.4rem' }}>{authMsg}</p>}
+            {authStatus?.hasAccount && authStatus?.authenticated && (
+              <OwnerAccessPanel
+                authStatus={authStatus}
+                activeProfile={activeProfile}
+                profiles={profiles}
+              />
+            )}
           </div>
 
           <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: '0.85rem', marginTop: '0.65rem' }}>

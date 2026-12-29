@@ -203,6 +203,8 @@ export const App: React.FC = () => {
   const [answersDialogOpen, setAnswersDialogOpen] = useState(false);
   const [universeFocusNodeId, setUniverseFocusNodeId] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+  const [serverUnreachable, setServerUnreachable] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [offlineSyncNotice, setOfflineSyncNotice] = useState<string | null>(null);
 
   useEffect(() => subscribeThemeChanges(setTheme), []);
@@ -250,7 +252,14 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshHealth = useCallback(() => {
-    apiRequest<HealthResponse>('/api/health').then(setHealth).catch(() => {});
+    apiRequest<HealthResponse>('/api/health')
+      .then((h) => {
+        setHealth(h);
+        setServerUnreachable(false);
+      })
+      .catch(() => {
+        setServerUnreachable(true);
+      });
   }, []);
 
   const refreshAuthStatus = useCallback(() => {
@@ -326,13 +335,18 @@ export const App: React.FC = () => {
       setCheckins(chks);
       setReviews(revs);
       setReminders(rems);
-    } catch {
+      setServerUnreachable(false);
+    } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'NETWORK_ERROR') {
+        setServerUnreachable(true);
+      }
       // Keep graceful defaults if server is locked or temporarily restarting
     }
   }, []);
 
   useEffect(() => {
-    setOnAuthRequired(() => {
+    setOnAuthRequired((expired) => {
+      if (expired) setSessionExpired(true);
       void refreshAuthStatus();
     });
     return () => setOnAuthRequired(null);
@@ -597,7 +611,7 @@ export const App: React.FC = () => {
   };
 
   const handleStartOnboarding = () => {
-    if (authStatus?.hasAccount && !authStatus.authenticated) {
+    if (authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode)) {
       setEntryStage('auth');
       return;
     }
@@ -627,9 +641,9 @@ export const App: React.FC = () => {
     switchTab('universe');
   };
 
-  const lockedOut = Boolean(authStatus?.hasAccount && !authStatus.authenticated);
+  const lockedOut = Boolean(authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode));
 
-  if (entryStage === 'auth' || (lockedOut && entryStage === 'workspace')) {
+  if (entryStage === 'auth' || (lockedOut && entryStage !== 'welcome')) {
     if (authHelpOpen) {
       return (
         <CrisisScreen
@@ -672,7 +686,7 @@ export const App: React.FC = () => {
         hasAccount={Boolean(authStatus?.hasAccount)}
         onStartOnboarding={handleStartOnboarding}
         onSignIn={() => {
-          if (authStatus?.hasAccount && !authStatus.authenticated) {
+          if (authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode)) {
             setEntryStage('auth');
           } else {
             let onboarded = false;
@@ -723,12 +737,34 @@ export const App: React.FC = () => {
       />
 
       {!isOnline && (
-        <div role="status" aria-live="polite" style={{ background: 'rgba(245, 158, 11, 0.14)', borderBottom: '1px solid rgba(245, 158, 11, 0.35)', padding: '8px 16px', textAlign: 'center', fontSize: 13 }}>
-          Нет подключения к сети. Локальные черновики не перезаписывают серверные версии без проверки конфликтов (DEEP OFFLINE INTELLIGENCE).
+        <div role="status" aria-live="polite" style={{ background: 'rgba(255, 255, 255, 0.08)', borderBottom: '1px solid rgba(255, 255, 255, 0.2)', padding: '8px 16px', textAlign: 'center', fontSize: 13 }}>
+          Нет подключения к сети. Черновики сохранятся локально и отправятся, когда связь вернётся.
         </div>
       )}
-      {isOnline && offlineSyncNotice && (
-        <div role="status" aria-live="polite" style={{ background: 'rgba(56, 189, 248, 0.12)', borderBottom: '1px solid rgba(56, 189, 248, 0.3)', padding: '6px 16px', textAlign: 'center', fontSize: 13 }}>
+      {isOnline && serverUnreachable && (
+        <div role="alert" style={{ background: 'rgba(255, 255, 255, 0.07)', borderBottom: '1px solid rgba(255, 255, 255, 0.22)', padding: '8px 16px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+          <span>Сервер временно недоступен. Данные в безопасности — попробуй обновить через минуту.</span>
+          <button
+            type="button"
+            className="icon-pill-btn"
+            style={{ minHeight: 34 }}
+            onClick={() => {
+              refreshHealth();
+              refreshAuthStatus();
+              refreshProfiles();
+            }}
+          >
+            Повторить
+          </button>
+        </div>
+      )}
+      {sessionExpired && !authStatus?.authenticated && (
+        <div role="status" aria-live="polite" style={{ background: 'rgba(255, 255, 255, 0.08)', borderBottom: '1px solid rgba(255, 255, 255, 0.22)', padding: '8px 16px', textAlign: 'center', fontSize: 13 }}>
+          Сессия истекла — войди снова, чтобы продолжить.
+        </div>
+      )}
+      {isOnline && !serverUnreachable && offlineSyncNotice && (
+        <div role="status" aria-live="polite" style={{ background: 'rgba(255, 255, 255, 0.06)', borderBottom: '1px solid rgba(255, 255, 255, 0.18)', padding: '6px 16px', textAlign: 'center', fontSize: 13 }}>
           {offlineSyncNotice}
         </div>
       )}

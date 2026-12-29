@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -67,9 +68,7 @@ test('Phase 12 RC — Offline Server-Restart Persistence, Idempotency & No-Dupli
     const qAfter = await api('/v2/offline/queue', { headers: hdr2 });
     assert.equal(qAfter.json.items.filter((i) => i.clientOpId === 'restart_op_1').length, 1);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });
 
@@ -124,8 +123,6 @@ test('Phase 12 RC — CARE Delegation Expiry, Full Hard-Delete Lifecycle, AI Cor
     assert.equal((await api('/v1/pairs/current', { headers: oH })).status, 200);
     assert.equal((await api('/v2/ui-prefs', { headers: oH })).status, 200);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

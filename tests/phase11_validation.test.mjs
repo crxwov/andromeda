@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -115,9 +116,7 @@ test('Phase 11 — Deep Agent Adversarial Suite (A-J): Replay, Payload/Target/Ac
     const execAfterCancel = await api(`/v2/agent/tasks/${tCan.json.id}/execute`, { method: 'POST', headers: aH, body: JSON.stringify({ approvalId: aprCan.json.approvalId }) });
     assert.equal(execAfterCancel.status, 409, `Cancelled task MUST refuse execution, got ${execAfterCancel.status}`);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });
 
@@ -209,8 +208,6 @@ test('Phase 11 — CARE Multi-Client & Multi-Specialist Isolation + Delegation R
       assert.equal((await api(rPath, { headers: { 'x-auth-token': 'bad' } })).status, 401, `Invalid token must get 401 on ${rPath}`);
     }
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

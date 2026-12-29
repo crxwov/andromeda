@@ -175,6 +175,6 @@ test('CI Cycle 1 Maturation: Offline conflicts (universe_node/digital_twin), CAR
   } finally {
     proc2.kill('SIGTERM');
     await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   }
 });
