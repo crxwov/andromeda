@@ -1,6 +1,7 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
 import type { V2ScenarioRecord } from '../../../shared/v2Types';
 import { v2Request } from '../../utils/v2Api';
+import { ConfirmDeleteButton } from '../ConfirmDeleteButton';
 
 interface TimelineItem {
   id: string;
@@ -48,6 +49,7 @@ export const FuturesTimePanel: React.FC = () => {
   const [antDate, setAntDate] = useState('');
   const [antExp, setAntExp] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     const [tm, sc, an] = await Promise.all([
@@ -61,7 +63,7 @@ export const FuturesTimePanel: React.FC = () => {
   }, [timeMode]);
 
   useEffect(() => {
-    void loadAll().catch(() => {});
+    void loadAll().catch((ex) => setErr(ex instanceof Error ? ex.message : 'Ошибка загрузки временной ленты и сценариев.'));
   }, [loadAll]);
 
   const runTimeCompare = async () => {
@@ -136,6 +138,7 @@ export const FuturesTimePanel: React.FC = () => {
         <button type="button" className={sub === 'anticipation' ? 'btn-primary' : 'btn-secondary'} onClick={() => setSub('anticipation')}>DEEP ANTICIPATION</button>
       </div>
       {msg && <p className="muted-text">{msg}</p>}
+      {err && <p className="muted-text" style={{ color: 'var(--color-danger, #f87171)' }}>{err}</p>}
 
       {sub === 'time' && (
         <div className="stack">
@@ -212,7 +215,7 @@ export const FuturesTimePanel: React.FC = () => {
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button type="button" className="btn-secondary" onClick={() => branchScenario(s.id, s.title)}>Создать ветку</button>
                   <button type="button" className="btn-secondary" onClick={() => mergeToGoal(s.id)}>В цель</button>
-                  <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/scenarios/${s.id}`, { method: 'DELETE' }); await loadAll(); }}>Удалить</button>
+                  <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить сценарий ${s.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/scenarios/${s.id}`, { method: 'DELETE' }); await loadAll(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления сценария.'); } }} />
                 </div>
               </div>
               {s.initialConditions && <p className="muted-text" style={{ marginTop: 6 }}>{s.initialConditions}</p>}
@@ -238,7 +241,7 @@ export const FuturesTimePanel: React.FC = () => {
                 <h4 style={{ marginTop: 6 }}>{a.title}</h4>
                 <p className="muted-text" style={{ fontSize: 12 }}>Ожидания: {a.expectations.length} · Рефлексия: {a.postReflection ? 'заполнена' : 'ожидается'}</p>
               </div>
-              <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/anticipations/${a.id}`, { method: 'DELETE' }); await loadAll(); }}>Удалить</button>
+              <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить подготовку ${a.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/anticipations/${a.id}`, { method: 'DELETE' }); await loadAll(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления.'); } }} />
             </div>
           ))}
         </div>

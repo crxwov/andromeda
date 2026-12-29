@@ -233,7 +233,7 @@ app.use((req, res, next) => {
       (!ct && body !== null && (typeof body === 'string' || (typeof body === 'object' && !Buffer.isBuffer(body))));
     if (!isCompressibleType || body === undefined || body === null) return origSend(body);
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
-    if (buf.length < 1024) return origSend(body);
+    if (buf.length < 1024 || buf.length > 2 * 1024 * 1024) return origSend(body);
     res.setHeader('Content-Encoding', 'gzip');
     res.setHeader('Vary', 'Accept-Encoding');
     res.removeHeader('Content-Length');
@@ -244,7 +244,16 @@ app.use((req, res, next) => {
   }) as typeof res.send;
   next();
 });
-app.use(express.json({ limit: '15mb' }));
+const standardJsonParser = express.json({ limit: '512kb' });
+const uploadJsonParser = express.json({ limit: '15mb' });
+const LARGE_JSON_POST_RE = /^\/(?:v2\/memory\/upload|v1\/pairs\/[^/]+\/moments|api\/voice|v1\/solo\/restore)\/?$/;
+app.use((req, res, next) => {
+  if (req.method === 'POST' && LARGE_JSON_POST_RE.test(req.path)) {
+    uploadJsonParser(req, res, next);
+    return;
+  }
+  standardJsonParser(req, res, next);
+});
 
 // Security Headers + CORS for Capacitor Android WebView & local development
 app.use((req, res, next) => {
@@ -252,6 +261,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), geolocation=(), microphone=(self), payment=()');
   if (prod) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
@@ -261,7 +271,7 @@ app.use((req, res, next) => {
     : "connect-src 'self' http://127.0.0.1:* http://localhost:* capacitor://localhost";
   res.setHeader(
     'Content-Security-Policy',
-    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; ${connectSrc}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; ${connectSrc}; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
   );
   if (req.path.startsWith('/api/') || req.path.startsWith('/v1/') || req.path.startsWith('/v2/')) {
     res.setHeader('Cache-Control', 'no-store');
@@ -1516,6 +1526,17 @@ app.use((err: unknown, _req: express.Request, res: express.Response, next: expre
   if (res.headersSent) {
     next(err);
     return;
+  }
+  if (err && typeof err === 'object') {
+    const bpType = (err as { type?: string }).type;
+    if (bpType === 'entity.too.large') {
+      res.status(413).json({ code: 'PAYLOAD_TOO_LARGE', message: 'Размер запроса превышает допустимый лимит.' });
+      return;
+    }
+    if (bpType === 'entity.parse.failed') {
+      res.status(400).json({ code: 'INVALID_JSON', message: 'Некорректный формат JSON в теле запроса.' });
+      return;
+    }
   }
   if (err instanceof AuthError || err instanceof AiServiceError || (err instanceof Error && 'statusCode' in err)) {
     sendError(res, err);

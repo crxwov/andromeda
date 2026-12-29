@@ -1,0 +1,12 @@
+# Remediation Report (`feature/release-readiness-audit`)
+
+| ID | Severity | Module | Problem | Fix | Test |
+|---|---|---|---|---|---|
+| SEC-RRA-01 | P1 | `server/index.ts` | Global `express.json({ limit: '15mb' })` exposed standard/auth endpoints to oversized JSON DoS; `body-parser` errors fell through as Express 500 | Scoped default parser to `512kb` (`15mb` only on `POST` `/v2/memory/upload`, `/v1/pairs/:id/moments`, `/api/voice`, `/v1/solo/restore`) and returned clean JSON `413 PAYLOAD_TOO_LARGE` / `400 INVALID_JSON` | `tests/release_readiness.test.mjs` |
+| SEC-RRA-02 | P2 | `server/index.ts` | CSP lacked `form-action 'self'`; missing `Permissions-Policy` header | Added `form-action 'self'` and `Permissions-Policy: camera=(), geolocation=(), microphone=(self), payment=()` | `tests/release_readiness.test.mjs` |
+| PERF-RRA-01 | P2 | `server/index.ts` | Unbounded `zlib.gzipSync(buf)` could stall event loop on large JSON exports | Capped sync gzip at `2 MB` | Code review + `npm test` |
+| UX-RRA-01 | P1 | `src/components/MemoryView.tsx` | Misleading copy «обезличенного контекста» for freeform AI-bound user text | Updated to accurately disclose texts may contain names and personal details | `tests/release_readiness.test.mjs` |
+| UX-RRA-02 | P1 | `src/styles/universe.css` | On `320×568` iPhone SE, 3-row toolbar pushed `Создать первую сферу` behind bottom nav | Added `display: contents` on `.universe-toolbar-group` (`<=760px`) + lifted `.lr3d-seed-cta` (`max-height: 680px` hides secondary hint) | `release_audit_e2e.mjs` + visual screenshot |
+| UX-RRA-03 | P1 | `CreativeResearchPanel`, `DevelopmentPanel`, `DigitalTwinPanel`, `FuturesTimePanel` | Instant deletes and silent `catch {}` / unhandled promise rejections | Upgraded all 4 panels to `ConfirmDeleteButton` + explicit `err` banners | `tests/release_readiness.test.mjs` + `npm run build` |
+| QA-RRA-01 | P1 | `accessibility_ux_regression.test.mjs`, `astrocortex_webgl_stress.test.mjs`, `duo_realworld_e2e.test.mjs` | `waitJson` 9s CDP cold-start timeout caused Linux CI flake on `main` (`52623557063`) | Raised `waitJson` budget from `60 * 150ms` (`9s`) to `160 * 150ms` (`24s`) without weakening assertions | Full `npm test` + PR CI |
+| DOC-RRA-01 | P3 | `docs/DEEP_DUO_INTEGRATION_CORRECTION_REPORT.md:4` | Pre-existing trailing whitespace flagged by `git diff --check` | Trimmed trailing 2 spaces | `git diff --check` |

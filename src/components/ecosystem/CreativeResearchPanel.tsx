@@ -1,5 +1,6 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
 import { v2Request } from '../../utils/v2Api';
+import { ConfirmDeleteButton } from '../ConfirmDeleteButton';
 
 export const CreativeResearchPanel: React.FC = () => {
   const [sub, setSub] = useState<'creative' | 'research' | 'social'>('creative');
@@ -113,7 +114,7 @@ export const CreativeResearchPanel: React.FC = () => {
               <div><span className="pill">{c.kind}</span> <span className="pill">{c.status}</span> <strong>{c.title}</strong>{c.description && <p className="muted-text">{c.description}</p>}</div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" className="btn-secondary" onClick={() => { setEditId(c.id); setEditTitle(c.title); setEditDetail(c.description || ''); setEditStatus(c.status); }}>Изменить</button>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/creative/${c.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить проект ${c.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/creative/${c.id}`, { method: 'DELETE' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления проекта.'); } }} />
               </div>
             </div>
           )}
@@ -138,7 +139,7 @@ export const CreativeResearchPanel: React.FC = () => {
               <div><span className="pill">{r.status}</span> <strong>{r.title}</strong>{r.question && <p className="muted-text">{r.question}</p>}</div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" className="btn-secondary" onClick={() => { setEditId(r.id); setEditTitle(r.title); setEditDetail(r.question || ''); setEditStatus(r.status); }}>Изменить</button>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/research/${r.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить исследование ${r.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/research/${r.id}`, { method: 'DELETE' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления исследования.'); } }} />
               </div>
             </div>
           )}
@@ -160,7 +161,7 @@ export const CreativeResearchPanel: React.FC = () => {
               <div><span className="pill">{s.connectionKind}</span> <strong>{s.displayLabel}</strong>{s.communicationPreferences && <p className="muted-text">{s.communicationPreferences}</p>}</div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button type="button" className="btn-secondary" onClick={() => { setEditId(s.id); setEditTitle(s.displayLabel); setEditDetail(s.communicationPreferences || ''); }}>Изменить</button>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/social/${s.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить контакт ${s.displayLabel}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/social/${s.id}`, { method: 'DELETE' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления контакта.'); } }} />
               </div>
             </div>
           )}

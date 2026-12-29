@@ -350,7 +350,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           <span className="card-kicker">Согласие и серверная безопасность</span>
           <h2 className="card-heading">Управление доступом ИИ к данным</h2>
           <p className="muted-text">
-            Согласие на передачу обезличенного контекста модели ИИ:{' '}
+            Согласие на передачу выбранных текстов ИИ-провайдеру (сообщения могут содержать имена и личные детали):{' '}
             <strong>{consent.granted ? 'Разрешено' : 'Не предоставлено / Отозвано'}</strong>
           </p>
 
