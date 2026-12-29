@@ -84,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme: _onToggleTheme,
   onOpenAiSettings: _onOpenAiSettings,
   onLockSession,
-  onOpenGuide: _onOpenGuide,
+  onOpenGuide: onOpenGuide,
   onOpenHelp,
   onSignOutToWelcome,
 }) => {
@@ -202,6 +202,18 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <span>Напоминания</span>
           </button>
+
+          {onOpenGuide && (
+            <button
+              type="button"
+              className="icon-pill-btn"
+              onClick={onOpenGuide}
+              aria-label="Гид и центр помощи ANDROMEDA"
+              title="Гид и центр помощи"
+            >
+              <span>Гид</span>
+            </button>
+          )}
 
           {onOpenHelp && (
             <button
@@ -350,6 +362,9 @@ export const Header: React.FC<HeaderProps> = ({
               )}
               <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('reminders'); }}>Напоминания</button>
               <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onSelectTab('memory'); }}>Настройки</button>
+              {onOpenGuide && (
+                <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onOpenGuide(); }}>Гид и справка</button>
+              )}
               {authStatus?.hasAccount && authStatus.authenticated ? (
                 <button type="button" className="mobile-more-sheet__item" onClick={() => { setMobileMenuOpen(false); onLockSession(); }}>Выйти</button>
               ) : (

@@ -15,12 +15,15 @@ import {
   type StudioHudConfig,
 } from '../webgl/types';
 import { getHudStrings, HUD_THEME_LABELS_RU } from '../utils/i18n';
+import { ContextualHint } from './guide/ContextualHint';
 
 interface StudioHudInspectorProps {
   activeScene: HeroSceneIndex;
   focusedNode: HubNodeMeta | null;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  inspectorHintDismissed?: boolean;
+  onDismissInspectorHint?: () => void;
   onSelectScene: (scene: HeroSceneIndex) => void;
   onResetComplete?: () => void;
 }
@@ -82,6 +85,8 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
   focusedNode,
   open: controlledOpen,
   onOpenChange,
+  inspectorHintDismissed,
+  onDismissInspectorHint,
   onSelectScene,
   onResetComplete,
 }) => {
@@ -194,6 +199,15 @@ export const StudioHudInspector: React.FC<StudioHudInspectorProps> = ({
       </div>
 
       {/* PRESETS */}
+      {onDismissInspectorHint && !inspectorHintDismissed && (
+        <div style={{ marginBottom: '0.55rem' }}>
+          <ContextualHint
+            hintId="inspector_intro"
+            dismissed={false}
+            onDismiss={() => onDismissInspectorHint()}
+          />
+        </div>
+      )}
       <div className="obs-hud-section">
         <div className="obs-hud-section-label">{s.groupPresets}</div>
         <div className="obs-hud-themes" role="group" aria-label={s.groupPresets}>

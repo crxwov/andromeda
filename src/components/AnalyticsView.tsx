@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { shiftLocalIsoDate } from '../utils/date';
+import { SmartEmptyState } from './guide/SmartEmptyState';
 import type {
   AnalyticalReport,
   CalendarEventItem,
@@ -18,6 +19,7 @@ interface AnalyticsViewProps {
   habitCravings: HabitCravingLog[];
   reports: AnalyticalReport[];
   reviews: PeriodReview[];
+  onOpenTracker?: () => void;
 }
 
 type AnalyticsPeriod = '7d' | '30d' | '90d' | '6m' | 'all';
@@ -38,6 +40,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   habitCravings,
   reports,
   reviews,
+  onOpenTracker,
 }) => {
   const [period, setPeriod] = useState<AnalyticsPeriod>('30d');
 
@@ -172,7 +175,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <h2 className="card-heading">График за период ({PERIOD_LABELS.find((p) => p.id === period)?.label})</h2>
 
           {filteredCheckins.length === 0 ? (
-            <p className="muted-text">Нет записей за выбранный период. Сделайте контрольную запись в разделе «Трекер».</p>
+            <SmartEmptyState
+              kicker="Динамика"
+              title="Пока нет записей за этот период"
+              body="Отметки состояния появляются здесь по мере заполнения трекера. Пропущенные дни не оцениваются."
+              primaryLabel={onOpenTracker ? 'Открыть трекер' : undefined}
+              onPrimaryAction={onOpenTracker}
+            />
           ) : (
             <>
               <svg viewBox={`0 0 ${svgW} ${svgH}`} width="100%" style={{ height: 'auto' }} role="img" aria-label="Динамика настроения, сна и стресса от 1 до 5">

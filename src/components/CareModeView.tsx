@@ -9,6 +9,8 @@ interface CareModeViewProps {
   profile: UserProfile;
   onProfileUpdated: () => void;
   onCrisisTriggered: (source: string) => void;
+  guideHintDismissed?: boolean;
+  onDismissGuideHint?: () => void;
 }
 
 const ROLE_LABELS: Record<NonNullable<UserProfile['careRole']>, string> = {
@@ -21,6 +23,8 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
   profile,
   onProfileUpdated,
   onCrisisTriggered,
+  guideHintDismissed,
+  onDismissGuideHint,
 }) => {
   const [helpRequests, setHelpRequests] = useState<CareHelpRequest[]>([]);
   const [alerts, setAlerts] = useState<ClinicalAlertRecord[]>([]);
@@ -96,13 +100,14 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
     }
   };
 
-  const [showCareIntro, setShowCareIntro] = useState<boolean>(() => {
+  const [localCareIntroDismissed, setLocalCareIntroDismissed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('dp:intro-seen:care:v1') !== '1';
+      return localStorage.getItem('dp:intro-seen:care:v1') === '1';
     } catch {
-      return true;
+      return false;
     }
   });
+  const showCareIntro = onDismissGuideHint ? !guideHintDismissed : !localCareIntroDismissed;
 
   return (
     <main className="page-shell stage-enter animate-enter">
@@ -125,8 +130,12 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
             className="btn-secondary"
             style={{ minHeight: 44 }}
             onClick={() => {
-              try { localStorage.setItem('dp:intro-seen:care:v1', '1'); } catch {}
-              setShowCareIntro(false);
+              if (onDismissGuideHint) {
+                onDismissGuideHint();
+              } else {
+                try { localStorage.setItem('dp:intro-seen:care:v1', '1'); } catch {}
+                setLocalCareIntroDismissed(true);
+              }
             }}
           >
             Понятно

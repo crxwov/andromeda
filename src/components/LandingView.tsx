@@ -22,6 +22,8 @@ interface LandingViewProps {
   onOpenDuo: () => void;
   userName?: string;
   onOpenGuide?: () => void;
+  inspectorHintDismissed?: boolean;
+  onDismissInspectorHint?: () => void;
 }
 
 type HeroAtmosphere = 'rings' | 'web' | 'vortex' | 'tree' | 'nebula' | 'galaxy';
@@ -42,6 +44,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
   onOpenUniverse,
   onOpenDuo,
   onOpenGuide: _onOpenGuide,
+  inspectorHintDismissed,
+  onDismissInspectorHint,
 }) => {
   const hasProgress = answeredCount > 0;
   const [atmosphere, setAtmosphere] = useState<HeroAtmosphere>('rings');
@@ -132,6 +136,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
             focusedNode={focusedNode}
             open={hudOpen}
             onOpenChange={setHudOpen}
+            inspectorHintDismissed={inspectorHintDismissed}
+            onDismissInspectorHint={onDismissInspectorHint}
             onSelectScene={(scene) => {
               const map: HeroAtmosphere[] = ['rings', 'web', 'vortex', 'tree'];
               setAtmosphere(map[scene] ?? 'rings');

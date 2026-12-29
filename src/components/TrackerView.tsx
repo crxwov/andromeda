@@ -3,6 +3,9 @@ import type { CheckinCadence, PeriodReview, ReminderSettings, StateCheckin } fro
 import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { ContextualHint } from './guide/ContextualHint';
+import { SmartEmptyState } from './guide/SmartEmptyState';
+import type { GuideHintId } from '../utils/andromedaGuide';
 
 interface TrackerViewProps {
   checkins: StateCheckin[];
@@ -14,6 +17,8 @@ interface TrackerViewProps {
   onCadenceChanged: (cadence: CheckinCadence) => void;
   onCrisisDetected: (source: string) => void;
   onRequestConsent: () => void;
+  guideHintDismissed?: boolean;
+  onDismissGuideHint?: (id: GuideHintId) => void;
 }
 
 const MOOD_CHOICES: Array<{ level: 1 | 2 | 3 | 4 | 5; label: string }> = [
@@ -49,6 +54,8 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
   onCadenceChanged,
   onCrisisDetected,
   onRequestConsent,
+  guideHintDismissed,
+  onDismissGuideHint,
 }) => {
   const [formMode, setFormMode] = useState<'daily' | 'every_two_days'>('daily');
   const [date, setDate] = useState(() => toLocalIsoDate());
@@ -170,6 +177,14 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
           </select>
         </div>
       </div>
+
+      {onDismissGuideHint && (
+        <ContextualHint
+          hintId="tracker_intro"
+          dismissed={Boolean(guideHintDismissed)}
+          onDismiss={onDismissGuideHint}
+        />
+      )}
 
       <section className="surface-card">
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
@@ -456,7 +471,11 @@ export const TrackerView: React.FC<TrackerViewProps> = ({
       <section className="surface-card">
         <h2 className="card-heading">История записей трекера ({checkins.length})</h2>
         {checkins.length === 0 ? (
-          <p className="muted-text">Записей пока нет. Сделай короткую отметку выше — здесь появится история состояния.</p>
+          <SmartEmptyState
+            title="Пока нет записей состояния"
+            body="Здесь появятся твои короткие отметки и мягкая динамика со временем. Пропущенный день не является неудачей."
+            example="Достаточно выбрать настроение и одну строчку о том, что повлияло на день."
+          />
         ) : (
           <div style={{ display: 'grid', gap: '0.75rem' }}>
             {checkins.map((c) => (
