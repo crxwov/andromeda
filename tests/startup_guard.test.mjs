@@ -47,7 +47,7 @@ test('startup-guard: invalid DEEP_PROFILE_ENCRYPTION_KEY fails fast without leak
     assert.ok(!res.stderr.includes(badKey), 'stderr must never leak key material');
     assert.ok(!res.stdout.includes(badKey), 'stdout must never leak key material');
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   }
 });
 
@@ -90,7 +90,7 @@ test('startup-guard: wrong key for existing encrypted DB fails before migrations
     afterRo.close();
     assert.deepEqual(afterTables, beforeTables);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   }
 });
 
@@ -110,7 +110,7 @@ test('startup-guard: new empty DEEP_PROFILE_DB_PATH next to existing default DB 
     assert.equal(fs.existsSync(path.join(dir, 'accidental-empty.sqlite')), false, 'must not create empty DB file');
   } finally {
     if (prevDev !== undefined) process.env.DEEP_PROFILE_DEV_MODE = prevDev;
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   }
 });
 
@@ -169,6 +169,6 @@ test('verify_backup_decrypt --check: strictly read-only check passes with valid 
     assert.ok(badRes.stderr.includes('Decryption failed'));
     assert.ok(!badRes.stderr.includes(badKeyHex) && !badRes.stderr.includes('BACKUP_SECRET_TEXT'));
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   }
 });

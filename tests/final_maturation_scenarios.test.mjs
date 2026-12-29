@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
@@ -142,8 +143,6 @@ test('Final Maturation Scenarios A-J (API+DB integration; live LLM explicitly NO
     assert.equal((await api(`/api/universe/nodes/${n1.json.id}?hard=true`, aH, 'DELETE')).status, 200);
     assert.equal((await api('/v2/knowledge/search?q=' + encodeURIComponent('Только для Алисы'), aH)).json.items.length, 0);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

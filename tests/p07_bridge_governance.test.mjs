@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -101,8 +102,6 @@ test('PROMPT 07: DEEP BRIDGE all 6 directions, invalid direction rejection, cons
     assert.equal(staleApprove.status, 409);
     assert.equal(staleApprove.json.code, 'CONSENT_EPOCH_STALE');
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

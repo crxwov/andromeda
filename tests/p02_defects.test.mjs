@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -61,8 +62,6 @@ test('PROMPT 02 Regression — DEF-P01-02 (JSON 404 for unknown API paths) & DEF
       assert.equal((await api(`${ep}/${created.json.id}`, { method: 'DELETE', headers: aH })).status, 404);
     }
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

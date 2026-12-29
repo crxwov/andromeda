@@ -1,4 +1,5 @@
 import net from 'node:net';
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -127,8 +128,6 @@ test('PROMPT 05: DEEP DUO full 3-user lifecycle (invite -> confirm -> thread -> 
     assert.equal(newList.status, 200);
     assert.equal(newList.json.items.length, 0, 'New pair must NOT auto-restore old shared history');
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

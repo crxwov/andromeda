@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import net from 'node:net';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -124,8 +125,6 @@ test('PROMPT 10: Full Ecosystem Cross-Module Integration Suite (Flows 1-10)', as
     const apr = await api(`/v2/agent/tasks/${agt.json.id}/approve`, aH, 'POST', {});
     assert.equal((await api(`/v2/agent/tasks/${agt.json.id}/execute`, aH, 'POST', { approvalId: apr.json.approvalId })).status, 200);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });

@@ -56,7 +56,7 @@ before(async () => {
 after(() => {
   if (serverProc && !serverProc.killed) serverProc.kill('SIGTERM');
   try {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
   } catch {
     // Windows file handles cleanup best effort
   }

@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -50,7 +51,7 @@ test('Migration phase10_hardening: additive apply (4 tables), idempotency & loss
   assert.equal(d.prepare("SELECT count(*) AS c FROM sqlite_master WHERE type='table'").get().c, 89);
   assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
   d.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 200 });
 });
 
 test('Production mode blocks unauthenticated /v2/* requests (403 DEMO_MODE_DISABLED_IN_PRODUCTION)', async () => {
@@ -78,9 +79,7 @@ test('Production mode blocks unauthenticated /v2/* requests (403 DEMO_MODE_DISAB
       assert.equal(j.code, 'DEMO_MODE_DISABLED_IN_PRODUCTION');
     }
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });
 
@@ -198,9 +197,7 @@ test('Phase 10 Security Matrix & Integrated Journeys 1-7 + Real Multimodal Media
     await api(`/v2/memory/${upRes.json.id}`, { method: 'DELETE', headers: aH });
     assert.equal((await api(`/v2/memory/${upRes.json.id}/media`, { headers: aH })).status, 404);
   } finally {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   }
 });
 

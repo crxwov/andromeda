@@ -1,3 +1,4 @@
+import { stopProcessAndRemoveDir } from './helpers/stopAndClean.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -47,8 +48,7 @@ async function startServer(envOverrides = {}, { stripEnv = [] } = {}) {
   });
   const ok = await waitForHealth(base);
   if (!ok) {
-    proc.kill('SIGTERM');
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
     throw new Error('Test server failed to start');
   }
   const api = async (urlPath, opts = {}) => {
@@ -66,9 +66,7 @@ async function startServer(envOverrides = {}, { stripEnv = [] } = {}) {
     return { status: r.status, json, text };
   };
   const stop = async () => {
-    proc.kill('SIGTERM');
-    await new Promise((r) => setTimeout(r, 250));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await stopProcessAndRemoveDir(proc, dir);
   };
   return { base, dbPath, api, stop };
 }
