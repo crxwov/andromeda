@@ -58,8 +58,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses & install required platform
+        run: |
+          SDK_BIN="${ANDROID_HOME}/cmdline-tools/latest/bin"
+          if [ ! -x "$SDK_BIN/sdkmanager" ]; then
+            SDK_BIN="$(dirname "$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager | head -n 1)")"
+          fi
+          yes | "$SDK_BIN/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_BIN/sdkmanager" --list | grep -E "platforms;android-3[5-7]|build-tools;3[5-7]" | head -n 20 || true
+          "$SDK_BIN/sdkmanager" "platform-tools" "platforms;android-37" "build-tools;37.0.0" || "$SDK_BIN/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
 
       - name: Verify security invariants before Gradle build
         run: |
