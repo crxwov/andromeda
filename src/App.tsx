@@ -597,7 +597,7 @@ export const App: React.FC = () => {
   };
 
   const handleStartOnboarding = () => {
-    if (authStatus?.hasAccount && !authStatus.authenticated) {
+    if (authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode)) {
       setEntryStage('auth');
       return;
     }
@@ -627,9 +627,9 @@ export const App: React.FC = () => {
     switchTab('universe');
   };
 
-  const lockedOut = Boolean(authStatus?.hasAccount && !authStatus.authenticated);
+  const lockedOut = Boolean(authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode));
 
-  if (entryStage === 'auth' || (lockedOut && entryStage === 'workspace')) {
+  if (entryStage === 'auth' || (lockedOut && entryStage !== 'welcome')) {
     if (authHelpOpen) {
       return (
         <CrisisScreen
@@ -672,7 +672,7 @@ export const App: React.FC = () => {
         hasAccount={Boolean(authStatus?.hasAccount)}
         onStartOnboarding={handleStartOnboarding}
         onSignIn={() => {
-          if (authStatus?.hasAccount && !authStatus.authenticated) {
+          if (authStatus && !authStatus.authenticated && (authStatus.hasAccount || !authStatus.singleUserDemoMode)) {
             setEntryStage('auth');
           } else {
             let onboarded = false;

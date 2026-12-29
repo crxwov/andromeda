@@ -583,6 +583,7 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
 
   if (count === 0) {
     const prodMode = isProductionEnvironment();
+    const setupConfigured = Boolean(process.env.DEEP_PROFILE_SETUP_TOKEN?.trim());
     return {
       hasAccount: false,
       accountCount: 0,
@@ -592,6 +593,8 @@ export function validateAndTouchSession(token: string | undefined): AuthStatus {
       accountRole: null,
       allowedProfileIds: [],
       singleUserDemoMode: !prodMode,
+      setupTokenRequired: setupConfigured || !isExplicitDevMode(),
+      setupTokenConfigured: setupConfigured,
       securityWarning: prodMode
         ? 'Демо-режим отключён в production-среде. Зарегистрируйте учётную запись владельца.'
         : SINGLE_USER_DEMO_WARNING,

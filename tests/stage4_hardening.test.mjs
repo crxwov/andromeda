@@ -212,6 +212,26 @@ test('SEC-WIPE-AUTHZ: delegated specialist CANNOT wipe a ward CARE profile', asy
   }
 });
 
+test('UI-SETUP-01: /api/auth/status reports setupTokenRequired/Configured booleans on empty DB without leaking token', async () => {
+  const secretToken = 'super-secret-setup-token-9876543210';
+  const srv = await startServer({
+    NODE_ENV: 'production',
+    DEEP_PROFILE_DEV_MODE: '0',
+    DEEP_PROFILE_SETUP_TOKEN: secretToken,
+  });
+  try {
+    const raw = await fetch(`${srv.base}/api/auth/status`).then((r) => r.text());
+    assert.ok(!raw.includes(secretToken), 'status response must never leak setup token value');
+    const st = JSON.parse(raw);
+    assert.equal(st.hasAccount, false);
+    assert.equal(st.authenticated, false);
+    assert.equal(st.setupTokenRequired, true);
+    assert.equal(st.setupTokenConfigured, true);
+  } finally {
+    await srv.stop();
+  }
+});
+
 test('DUP-01: concurrent goal creates generate unique UUIDs and Idempotency-Key deduplicates retries', async () => {
   const srv = await startServer();
   try {

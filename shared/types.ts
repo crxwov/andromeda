@@ -30,6 +30,8 @@ export interface AuthStatus {
   accountRole?: AccountRole | null;
   allowedProfileIds?: string[];
   singleUserDemoMode?: boolean;
+  setupTokenRequired?: boolean;
+  setupTokenConfigured?: boolean;
   securityWarning?: string | null;
   autoLockMinutes: number;
   expiresAt: string | null;
