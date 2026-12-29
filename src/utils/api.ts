@@ -1,3 +1,10 @@
+import {
+  clearVaultAndNativeCache,
+  hydrateAuthToken,
+  persistAuthToken,
+  validateBackendUrl,
+} from './secureTokenVault';
+
 export class ApiClientError extends Error {
   code: string;
   hint?: string;
@@ -18,16 +25,23 @@ let customBackendUrl: string =
   typeof window !== 'undefined' ? window.localStorage.getItem('dp_backend_url') || '' : '';
 let authRequiredListener: ((expired: boolean) => void) | null = null;
 
-export function setApiBaseUrl(url: string): void {
-  const cleaned = url.trim().replace(/\/+$/, '');
+export function setApiBaseUrl(url: string): { ok: boolean; error?: string } {
+  const checked = validateBackendUrl(url);
+  if (!checked.ok) {
+    return { ok: false, error: checked.error };
+  }
+  const cleaned = checked.normalized;
   customBackendUrl = cleaned;
   if (typeof window !== 'undefined') {
-    if (cleaned) {
-      window.localStorage.setItem('dp_backend_url', cleaned);
-    } else {
-      window.localStorage.removeItem('dp_backend_url');
-    }
+    try {
+      if (cleaned) {
+        window.localStorage.setItem('dp_backend_url', cleaned);
+      } else {
+        window.localStorage.removeItem('dp_backend_url');
+      }
+    } catch {}
   }
+  return { ok: true };
 }
 
 export function getApiBaseUrl(): string {
@@ -50,13 +64,20 @@ export function getApiProfileId(): string {
 
 export function setApiAuthToken(token: string | null): void {
   activeAuthToken = token;
-  if (typeof window !== 'undefined') {
-    if (token) {
-      window.sessionStorage.setItem('dp_auth_token', token);
-    } else {
-      window.sessionStorage.removeItem('dp_auth_token');
-    }
+  void persistAuthToken(token);
+}
+
+export async function bootstrapNativeApiAuth(): Promise<string | null> {
+  const hydrated = await hydrateAuthToken();
+  if (hydrated) {
+    activeAuthToken = hydrated;
   }
+  return hydrated;
+}
+
+export async function clearSensitiveClientCacheOnLogout(): Promise<void> {
+  activeAuthToken = null;
+  await clearVaultAndNativeCache();
 }
 
 export function getApiAuthToken(): string | null {
