@@ -113,3 +113,62 @@ test('startup-guard: new empty DEEP_PROFILE_DB_PATH next to existing default DB 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('verify_backup_decrypt --check: strictly read-only check passes with valid key and fails cleanly with wrong key', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-bk-check-'));
+  const dbPath = path.join(dir, 'backup.sqlite');
+  const goodKeyPath = path.join(dir, 'good.key');
+  const badKeyPath = path.join(dir, 'bad.key');
+  const goodKeyHex = crypto.randomBytes(32).toString('hex');
+  const badKeyHex = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(goodKeyPath, goodKeyHex, { mode: 0o600 });
+  fs.writeFileSync(badKeyPath, badKeyHex, { mode: 0o600 });
+  try {
+    const encHex = (keyHex, plain) => {
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), iv);
+      const ct = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+      return `enc:v1:${iv.toString('base64')}:${cipher.getAuthTag().toString('base64')}:${ct.toString('base64')}`;
+    };
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE mind_nodes (id TEXT PRIMARY KEY, payload_enc TEXT NOT NULL);');
+    db.prepare('INSERT INTO mind_nodes VALUES (?, ?)').run('m1', encHex(goodKeyHex, 'BACKUP_SECRET_TEXT'));
+    db.close();
+    const statBefore = fs.statSync(dbPath);
+
+    const runCheck = (keyFile) =>
+      new Promise((resolve) => {
+        let stdout = '';
+        let stderr = '';
+        const proc = spawn(
+          process.execPath,
+          [path.resolve('node_modules/tsx/dist/cli.mjs'), path.resolve('tools/verify_backup_decrypt.mjs'), '--check', dbPath, keyFile],
+          { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] }
+        );
+        proc.stdout.on('data', (d) => { stdout += String(d); });
+        proc.stderr.on('data', (d) => { stderr += String(d); });
+        proc.on('close', (code) => resolve({ code, stdout, stderr }));
+      });
+
+    const okRes = await runCheck(goodKeyPath);
+    assert.equal(okRes.code, 0, okRes.stderr);
+    const parsed = JSON.parse(okRes.stdout.trim());
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.mode, 'check');
+    assert.equal(parsed.readOnly, true);
+    assert.equal(parsed.integrity, 'ok');
+    assert.equal(parsed.decryptedOk, 1);
+    assert.ok(!okRes.stdout.includes(goodKeyHex) && !okRes.stdout.includes('BACKUP_SECRET_TEXT'));
+    assert.equal(fs.existsSync(`${dbPath}-wal`), false, 'read-only check must not create WAL file');
+    const statAfter = fs.statSync(dbPath);
+    assert.equal(statAfter.size, statBefore.size);
+    assert.equal(statAfter.mtimeMs, statBefore.mtimeMs);
+
+    const badRes = await runCheck(badKeyPath);
+    assert.notEqual(badRes.code, 0);
+    assert.ok(badRes.stderr.includes('Decryption failed'));
+    assert.ok(!badRes.stderr.includes(badKeyHex) && !badRes.stderr.includes('BACKUP_SECRET_TEXT'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

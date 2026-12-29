@@ -215,9 +215,35 @@ test('Background Workers (NotificationOutboxWorker, PairDeletionWorker, BackupRo
   // 5th wrong attempt locks challenge (429)
   assert.equal((await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: 'locktest@example.org', code: '000000' }) })).status, 429);
 
-  // Valid OTP creates real authenticated session
-  const validCh = issueEmailOtpChallenge('valid@example.org');
-  const okOtp = await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: 'valid@example.org', code: validCh.code }) });
+  // Valid OTP for an UNKNOWN email MUST be blocked when registration is closed (no auto-provisioning!)
+  const beforeAccounts = new DatabaseSync(dbPath, { readOnly: true });
+  const countBeforeOtp = beforeAccounts.prepare('SELECT COUNT(*) AS c FROM auth_accounts').get().c;
+  beforeAccounts.close();
+
+  const unknownCh = issueEmailOtpChallenge('newcomer@example.org');
+  const blockedOtp = await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: 'newcomer@example.org', code: unknownCh.code }) });
+  assert.equal(blockedOtp.status, 403);
+  assert.equal(blockedOtp.json.code, 'REGISTRATION_CLOSED');
+
+  const afterAccounts = new DatabaseSync(dbPath, { readOnly: true });
+  const countAfterOtp = afterAccounts.prepare('SELECT COUNT(*) AS c FROM auth_accounts').get().c;
+  afterAccounts.close();
+  assert.equal(countAfterOtp, countBeforeOtp, 'Email OTP must not create a new account when registration is closed');
+
+  // Valid OTP for an EXISTING email-linked account issues a real authenticated session
+  const { blindIndex } = await import('../server/crypto.ts');
+  const { hashPassword } = await import('../server/auth.ts');
+  const existingEmail = 'valid@example.org';
+  const acctKey = `email_${blindIndex(existingEmail).slice(0, 16)}`;
+  const seedDb = new DatabaseSync(dbPath);
+  seedDb.prepare(`
+    INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
+    VALUES (?, ?, ?, 'member', '["personal-default"]', 30, ?)
+  `).run('acct_otp_existing_test', acctKey, hashPassword('UnusedRandomPass123!'), new Date().toISOString());
+  seedDb.close();
+
+  const validCh = issueEmailOtpChallenge(existingEmail);
+  const okOtp = await api('/v1/auth/otp/verify', { method: 'POST', body: JSON.stringify({ email: existingEmail, code: validCh.code }) });
   assert.equal(okOtp.status, 200);
   assert.ok(okOtp.json.token);
   assert.equal(okOtp.json.status.authenticated, true);

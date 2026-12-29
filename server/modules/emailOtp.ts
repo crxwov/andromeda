@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { createAuthSessionForAccount, findAccountByUsername, hashPassword } from '../auth';
+import { createAuthSessionForAccount, findAccountByUsername, getAccountCount, isPublicRegistrationOpen } from '../auth';
 import { blindIndex } from '../crypto';
-import { createProfile, db, logAudit } from '../db';
+import { db, logAudit } from '../db';
 import { createRateLimiter, sendError } from '../middleware';
 import { isProductionEnvironment } from '../security/core';
 
@@ -209,21 +209,22 @@ emailOtpRouter.post('/verify', otpRateLimit, (req, res) => {
     const now = new Date().toISOString();
     db.prepare("UPDATE email_otp_challenges SET status = 'consumed', consumed_at = ? WHERE id = ?").run(now, ch.id);
 
-    // Find or provision account using deterministic email-derived username (zero plaintext email stored in logs)
+    // Find existing account using deterministic email-derived username (zero plaintext email stored in logs)
     const acctKey = `email_${emailHmac.slice(0, 16)}`;
-    let acct = findAccountByUsername(acctKey);
+    const acct = findAccountByUsername(acctKey);
     if (!acct) {
-      const prof = createProfile({ displayName: 'Личный профиль', mode: 'personal', ageGroup: 'adult' });
-      const acctId = `acct_otp_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
-      const randomPassHash = hashPassword(crypto.randomBytes(24).toString('hex'));
-      db.prepare(`
-        INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
-        VALUES (?, ?, ?, 'member', ?, 30, ?)
-      `).run(acctId, acctKey, randomPassHash, JSON.stringify([prof.id]), now);
-      acct = findAccountByUsername(acctKey);
-    }
-    if (!acct) {
-      res.status(500).json({ code: 'ACCOUNT_PROVISION_FAILED', message: 'Не удалось создать сессию.' });
+      // Never auto-provision accounts via email OTP when public registration is closed or DB has no owner yet
+      if (getAccountCount() === 0 || !isPublicRegistrationOpen()) {
+        res.status(403).json({
+          code: 'REGISTRATION_CLOSED',
+          message: 'Публичная регистрация отключена. Вход по email доступен только для уже существующих аккаунтов.',
+        });
+        return;
+      }
+      res.status(403).json({
+        code: 'INVITE_REQUIRED',
+        message: 'Для создания нового аккаунта используйте регистрацию по одноразовому приглашению от владельца.',
+      });
       return;
     }
 
