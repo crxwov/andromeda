@@ -10,6 +10,7 @@ import './styles/platform.css';
 import './styles/cosmic.css';
 import './styles/obsidian.css';
 import './styles/universe.css';
+import './styles/guide.css';
 import './styles/print.css';
 import { App } from './App';
 

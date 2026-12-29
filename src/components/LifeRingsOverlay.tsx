@@ -166,6 +166,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
     setShowAdd(false);
     setActiveRingId(nextRing.id);
     onRingAdded?.();
+    try { window.dispatchEvent(new CustomEvent('dp:guide-activity', { detail: { kind: 'sphere' } })); } catch {}
 
     void apiRequest<{ id: string }>('/api/universe/nodes', {
       method: 'POST',
@@ -231,6 +232,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       })
     );
     setDrafts((prev) => ({ ...prev, [draftKey]: '' }));
+    try { window.dispatchEvent(new CustomEvent('dp:guide-activity', { detail: { kind: 'entry' } })); } catch {}
   };
 
   const removeNote = (ringId: string, bucket: LifeRingBucketKey, noteId: string) => {

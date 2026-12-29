@@ -16,6 +16,8 @@ import { apiDownloadBlob, apiRequest, getApiBaseUrl, setApiAuthToken, setApiBase
 import { DownloadIcon, PlusIcon, TrashIcon } from './Icons';
 import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
 import { OwnerAccessPanel } from './OwnerAccessPanel';
+import { GuideProgressMap } from './guide/GuideProgressMap';
+import type { GuideState, GuideTargetTab } from '../utils/andromedaGuide';
 
 interface MemoryViewProps {
   profiles: UserProfile[];
@@ -32,6 +34,10 @@ interface MemoryViewProps {
   onOpenAiSettings: () => void;
   onOpenCareTab: () => void;
   onOpenDeleteConfirm: () => void;
+  guideState?: GuideState;
+  onNavigateGuideTab?: (tab: GuideTargetTab) => void;
+  onOpenHelpCenter?: () => void;
+  onReplayTour?: () => void;
 }
 
 export const MemoryView: React.FC<MemoryViewProps> = ({
@@ -49,6 +55,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   onOpenAiSettings,
   onOpenCareTab,
   onOpenDeleteConfirm,
+  guideState,
+  onNavigateGuideTab,
+  onOpenHelpCenter,
+  onReplayTour,
 }) => {
   const [newName, setNewName] = useState('');
   const [newMode, setNewMode] = useState<ProfileMode>('personal');
@@ -619,6 +629,24 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
       </section>
 
       <BridgeV2Panel />
+
+      {guideState && onNavigateGuideTab && (
+        <section className="surface-card" aria-label="Карта знакомства с ANDROMEDA">
+          <GuideProgressMap state={guideState} onNavigate={onNavigateGuideTab} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', marginTop: '0.7rem' }}>
+            {onOpenHelpCenter && (
+              <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={onOpenHelpCenter}>
+                Открыть центр помощи
+              </button>
+            )}
+            {onReplayTour && (
+              <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={onReplayTour}>
+                Повторить знакомство
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="surface-card">
         <span className="card-kicker">Архив старых записей</span>

@@ -9,6 +9,9 @@ import type {
 import { apiRequest } from '../utils/api';
 import { CalendarIcon, PlusIcon } from './Icons';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { ContextualHint } from './guide/ContextualHint';
+import { SmartEmptyState } from './guide/SmartEmptyState';
+import type { GuideHintId } from '../utils/andromedaGuide';
 
 interface AssistantViewProps {
   profile: UserProfile;
@@ -27,6 +30,9 @@ interface AssistantViewProps {
   onCrisisDetected: (source: string) => void;
   initialPrompt?: string | null;
   onConsumeInitialPrompt?: () => void;
+  guideHintDismissed?: boolean;
+  onDismissGuideHint?: (id: GuideHintId) => void;
+  onOpenHelpTopic?: (topicId: string) => void;
 }
 
 const TOPICS: Array<{ id: AssistantTopic; label: string }> = [
@@ -77,6 +83,9 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   onCrisisDetected,
   initialPrompt,
   onConsumeInitialPrompt,
+  guideHintDismissed,
+  onDismissGuideHint,
+  onOpenHelpTopic,
 }) => {
   const [activeConvId, setActiveConvId] = useState<string>(() => conversations[0]?.id || '');
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
@@ -293,7 +302,15 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
         <aside className="threads-panel" aria-label="История диалогов">
           <span className="card-kicker">Диалоги ({conversations.length})</span>
           {conversations.length === 0 ? (
-            <p className="muted-text">Начните первый разговор справа или выберите готовую тему.</p>
+            <SmartEmptyState
+              title="Пока нет диалогов"
+              body="Здесь можно продолжить размышления или начать новый разговор."
+              example="Например: «Хочу разобраться в ситуации» или «Сформулировать небольшую цель»."
+              primaryLabel="Начать диалог"
+              onPrimaryAction={() => void handleNewConversation('free_dialog')}
+              secondaryLabel="Как работает AI"
+              onSecondaryAction={onOpenHelpTopic ? () => onOpenHelpTopic('ai') : undefined}
+            />
           ) : (
             conversations.map((conv) => (
               <div
@@ -323,6 +340,13 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
 
         <section className="chat-panel" aria-label="Окно диалога с помощником">
           <div className="chat-messages">
+            {onDismissGuideHint && (
+              <ContextualHint
+                hintId="ai_intro"
+                dismissed={Boolean(guideHintDismissed)}
+                onDismiss={onDismissGuideHint}
+              />
+            )}
             {loadMsgsError && (
               <div className="answer-review-item" role="alert" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
                 <span style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{loadMsgsError}</span>

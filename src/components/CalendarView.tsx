@@ -3,6 +3,8 @@ import type { CalendarEventItem, CalendarItemKind, PersonalGoal, RecurrenceRule 
 import { apiDownloadBlob, apiRequest } from '../utils/api';
 import { addDays, startOfWeek, toLocalIsoDate } from '../utils/date';
 import { ArrowLeftIcon, ArrowRightIcon, DownloadIcon, PlusIcon } from './Icons';
+import { ContextualHint } from './guide/ContextualHint';
+import type { GuideHintId } from '../utils/andromedaGuide';
 
 interface CalendarViewProps {
   events: CalendarEventItem[];
@@ -10,6 +12,8 @@ interface CalendarViewProps {
   consentGranted: boolean;
   onEventsChanged: () => void;
   onRequestConsent: () => void;
+  guideHintDismissed?: boolean;
+  onDismissGuideHint?: (id: GuideHintId) => void;
 }
 
 function occursOnDate(item: CalendarEventItem, targetDate: string): boolean {
@@ -33,6 +37,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   consentGranted,
   onEventsChanged,
   onRequestConsent,
+  guideHintDismissed,
+  onDismissGuideHint,
 }) => {
   const todayStr = useMemo(() => toLocalIsoDate(), []);
   const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('week');
@@ -209,6 +215,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </button>
         </div>
       </div>
+
+      {onDismissGuideHint && (
+        <ContextualHint
+          hintId="calendar_intro"
+          dismissed={Boolean(guideHintDismissed)}
+          onDismiss={onDismissGuideHint}
+        />
+      )}
 
       <section className="surface-card surface-card--elevated">
         <span className="card-kicker">Добавить задачу, упражнение или событие</span>
