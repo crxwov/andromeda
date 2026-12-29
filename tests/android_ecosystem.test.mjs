@@ -77,6 +77,20 @@ test('Android native hardening invariants: TLS-only release, no backup, Keystore
   assert.match(plugin, /AES\/GCM\/NoPadding/);
   assert.match(plugin, /setPrivacyScreen/);
   assert.match(plugin, /clearWebViewCache/);
+  assert.match(plugin, /prefs\(\)\.edit\(\)\.clear\(\)\.commit\(\)/);
+
+  const proguard = fs.readFileSync(path.join(ROOT, 'android/app/proguard-rules.pro'), 'utf8');
+  assert.match(proguard, /AndromedaSecurePlugin/);
+  assert.match(proguard, /@com\.getcapacitor\.annotation\.CapacitorPlugin/);
+  assert.match(proguard, /@com\.getcapacitor\.PluginMethod/);
+
+  const apiClient = fs.readFileSync(path.join(ROOT, 'src/utils/api.ts'), 'utf8');
+  assert.match(apiClient, /loadInitialBackendUrl/);
+  assert.match(apiClient, /validateBackendUrl\(raw\)/);
+
+  const manifestWeb = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/manifest.webmanifest'), 'utf8'));
+  assert.equal(manifestWeb.name, 'ANDROMEDA');
+  assert.equal(manifestWeb.background_color, '#050507');
 });
 
 test('Server CORS allowlist accepts exact Capacitor origins (incl. https://localhost) and blocks prefix spoofs', () => {
@@ -85,4 +99,12 @@ test('Server CORS allowlist accepts exact Capacitor origins (incl. https://local
   assert.match(srv, /'capacitor:\/\/localhost'/);
   assert.match(srv, /\/\^http:\\\/\\\/\(127\\\.0\\\.0\\\.1\|localhost\)\(:\\d\{1,5\}\)\?\$\//);
   assert.ok(!srv.includes("origin.startsWith('http://localhost')"));
+
+  // Runtime verification of the exact allowlist regex against spoofed origins
+  const localDevRe = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?$/;
+  assert.equal(localDevRe.test('http://localhost:5173'), true);
+  assert.equal(localDevRe.test('http://127.0.0.1:3001'), true);
+  assert.equal(localDevRe.test('http://localhost.evil.com'), false);
+  assert.equal(localDevRe.test('http://127.0.0.1.attacker.test'), false);
+  assert.equal(localDevRe.test('https://evil.example'), false);
 });

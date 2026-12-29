@@ -18,11 +18,26 @@ export class ApiClientError extends Error {
   }
 }
 
+function loadInitialBackendUrl(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = window.localStorage.getItem('dp_backend_url') || '';
+    if (!raw) return '';
+    const checked = validateBackendUrl(raw);
+    if (!checked.ok) {
+      window.localStorage.removeItem('dp_backend_url');
+      return '';
+    }
+    return checked.normalized;
+  } catch {
+    return '';
+  }
+}
+
 let activeProfileId = 'personal-default';
 let activeAuthToken: string | null =
   typeof window !== 'undefined' ? window.sessionStorage.getItem('dp_auth_token') : null;
-let customBackendUrl: string =
-  typeof window !== 'undefined' ? window.localStorage.getItem('dp_backend_url') || '' : '';
+let customBackendUrl: string = loadInitialBackendUrl();
 let authRequiredListener: ((expired: boolean) => void) | null = null;
 
 export function setApiBaseUrl(url: string): { ok: boolean; error?: string } {

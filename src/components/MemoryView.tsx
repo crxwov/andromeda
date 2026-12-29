@@ -585,11 +585,25 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 {privacyScreenOn ? 'Скрытие: вкл' : 'Скрытие: выкл'}
               </button>
             </div>
-            <div style={{ display: 'grid', gap: '0.35rem' }}>
-              {mobileCapabilities.slice(0, 6).map((cap) => (
-                <div key={cap.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem' }}>
-                  <span>{cap.label}</span>
-                  <span className="profile-badge-pill">{cap.mode}</span>
+            <div style={{ display: 'grid', gap: '0.45rem' }}>
+              {mobileCapabilities.map((cap) => (
+                <div
+                  key={cap.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: '0.6rem',
+                    paddingBottom: '0.35rem',
+                    borderBottom: '1px solid rgba(255,255,255,0.06)',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: '0.12rem', minWidth: 0 }}>
+                    <span>{cap.label}</span>
+                    <span className="muted-text" style={{ fontSize: '0.75rem', lineHeight: 1.35 }}>{cap.note}</span>
+                  </div>
+                  <span className="profile-badge-pill" style={{ flexShrink: 0 }}>{cap.mode}</span>
                 </div>
               ))}
             </div>

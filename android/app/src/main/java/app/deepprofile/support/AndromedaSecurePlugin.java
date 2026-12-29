@@ -108,7 +108,7 @@ public class AndromedaSecurePlugin extends Plugin {
         try {
             byte[] combined = Base64.decode(encoded, Base64.NO_WRAP);
             if (combined.length <= IV_BYTES) {
-                prefs().edit().remove(trimmed).apply();
+                prefs().edit().remove(trimmed).commit();
                 JSObject ret = new JSObject();
                 ret.put("value", JSObject.NULL);
                 call.resolve(ret);
@@ -127,7 +127,7 @@ public class AndromedaSecurePlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             // Corrupted or invalidated keystore entry: remove safely and force clean re-auth
-            prefs().edit().remove(trimmed).apply();
+            prefs().edit().remove(trimmed).commit();
             JSObject ret = new JSObject();
             ret.put("value", JSObject.NULL);
             call.resolve(ret);
@@ -138,7 +138,7 @@ public class AndromedaSecurePlugin extends Plugin {
     public void deleteSecret(PluginCall call) {
         String key = call.getString("key");
         if (key != null && !key.trim().isEmpty()) {
-            prefs().edit().remove(key.trim()).apply();
+            prefs().edit().remove(key.trim()).commit();
         }
         JSObject ret = new JSObject();
         ret.put("ok", true);
@@ -147,7 +147,7 @@ public class AndromedaSecurePlugin extends Plugin {
 
     @PluginMethod
     public void clearAllSecrets(PluginCall call) {
-        prefs().edit().clear().apply();
+        prefs().edit().clear().commit();
         JSObject ret = new JSObject();
         ret.put("ok", true);
         call.resolve(ret);
