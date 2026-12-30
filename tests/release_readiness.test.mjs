@@ -86,6 +86,19 @@ test('Release Readiness Security: scoped JSON body limits, CSP form-action, Perm
     assert.equal(badJson.status, 400);
     assert.equal((await badJson.json()).code, 'INVALID_JSON');
 
+    // 2b. Missing body & unsupported Content-Type return clean 4xx JSON (never 500)
+    const emptyBody = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    assert.ok(emptyBody.status >= 400 && emptyBody.status < 500, `Empty body must return 4xx, got ${emptyBody.status}`);
+    const plainCt = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: 'not json at all',
+    });
+    assert.ok(plainCt.status >= 400 && plainCt.status < 500, `text/plain Content-Type must return 4xx, got ${plainCt.status}`);
+
     // 3. Register Alice (owner) & Bob (member)
     const alice = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
@@ -106,13 +119,83 @@ test('Release Readiness Security: scoped JSON body limits, CSP form-action, Perm
     }).then((r) => r.json());
     const bobPid = bob.status.allowedProfileIds[0];
 
-    // 4. Upload endpoint still accepts > 512kb JSON body (reaches handler validation, NOT 413)
-    const uploadLarge = await fetch(`${base}/v2/memory/upload`, {
+    // 4. Body parser order & limits: unauthenticated 15mb route rejects with 401 BEFORE parsing;
+    //    all 4 allowed upload routes accept >512kb when authenticated; >15mb returns 413; <512kb works.
+    const unauthUpload = await fetch(`${base}/v2/memory/upload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'u', filename: 'x.txt', mimeType: 'text/plain', dataBase64: 'A'.repeat(700 * 1024) }),
+    });
+    assert.equal(unauthUpload.status, 401, 'Auth must run BEFORE 15mb body parser on upload routes');
+
+    const validSmall = await fetch(`${base}/api/guide/state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-auth-token': alice.token },
+      body: JSON.stringify({ status: 'SKIPPED', updatedAt: '2026-12-30T10:00:00.000Z' }),
+    });
+    assert.equal(validSmall.status, 200, 'Valid JSON < 512kb must succeed');
+
+    const pad700k = 'A'.repeat(700 * 1024);
+    for (const [route, payload] of [
+      ['/v2/memory/upload', { title: 'big', filename: 'x.txt', mimeType: 'text/plain', dataBase64: pad700k }],
+      ['/v1/pairs/nonexistent_pair/moments', { text: 'hi', image_base64: pad700k, declared_mime: 'image/jpeg' }],
+      ['/api/voice', { title: 'v', mimeType: 'audio/webm', audioBase64: pad700k }],
+      ['/v1/solo/restore', { snapshot: { padding: pad700k } }],
+    ]) {
+      const r = await fetch(`${base}${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-auth-token': alice.token, 'x-profile-id': alicePid },
+        body: JSON.stringify(payload),
+      });
+      assert.notEqual(r.status, 413, `${route} must allow >512kb JSON body`);
+    }
+
+    const over15mb = await fetch(`${base}/v2/memory/upload`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-auth-token': alice.token, 'x-profile-id': alicePid },
-      body: JSON.stringify({ title: 'big', filename: 'x.txt', mimeType: 'text/plain', dataBase64: 'A'.repeat(700 * 1024) }),
+      body: JSON.stringify({ title: 'huge', filename: 'x.txt', mimeType: 'text/plain', dataBase64: 'A'.repeat(16 * 1024 * 1024) }),
     });
-    assert.notEqual(uploadLarge.status, 413, 'Upload route must keep 15mb parser limit');
+    assert.equal(over15mb.status, 413, 'Upload route must enforce 15mb ceiling');
+    assert.equal((await over15mb.json()).code, 'PAYLOAD_TOO_LARGE');
+
+    // 4b. gzipSync 2 MB boundary: small (>1KB) gets gzip; large (>2MB) skips sync gzip & arrives 100% intact
+    const smallGraphRes = await fetch(`${base}/api/universe/graph?limit=50`, {
+      headers: { 'x-auth-token': alice.token, 'x-profile-id': alicePid, 'Accept-Encoding': 'gzip' },
+    });
+    assert.equal(smallGraphRes.status, 200);
+    assert.equal((await smallGraphRes.json()).nodes !== undefined, true);
+
+    const chunk350k = 'Z'.repeat(350_000);
+    for (let i = 0; i < 7; i++) {
+      const nr = await fetch(`${base}/api/universe/nodes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-auth-token': alice.token, 'x-profile-id': alicePid },
+        body: JSON.stringify({ title: `GZIP_BIG_${i}`, nodeKind: 'star', notes: chunk350k }),
+      });
+      assert.equal(nr.status, 201);
+    }
+    const bigGraphRes = await fetch(`${base}/api/universe/graph?limit=250`, {
+      headers: { 'x-auth-token': alice.token, 'x-profile-id': alicePid, 'Accept-Encoding': 'gzip' },
+    });
+    assert.equal(bigGraphRes.status, 200);
+    assert.equal(bigGraphRes.headers.get('content-encoding'), null, 'Responses > 2 MB must skip synchronous gzipSync');
+    const bigGraphRaw = await bigGraphRes.text();
+    assert.ok(Buffer.byteLength(bigGraphRaw, 'utf8') > 2 * 1024 * 1024, 'Graph response must actually exceed 2 MB');
+    const bigGraphParsed = JSON.parse(bigGraphRaw);
+    const bigTitles = new Set((bigGraphParsed.nodes || []).map((n) => n.title));
+    for (let i = 0; i < 7; i++) assert.ok(bigTitles.has(`GZIP_BIG_${i}`), `Node GZIP_BIG_${i} must not be truncated`);
+
+    // 4c. Unsupported Content-Type on authenticated write route never throws 500
+    const badCtAuth = await fetch(`${base}/api/guide/state`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/plain', 'x-auth-token': alice.token },
+      body: 'plain text',
+    });
+    assert.ok(badCtAuth.status >= 200 && badCtAuth.status < 500, `Expected non-5xx on text/plain, got ${badCtAuth.status}`);
+
+    // 4d. aiClient sanitizes upstream error body before returning AiServiceError
+    const aiClientSrc = fs.readFileSync(path.join(ROOT, 'server/aiClient.ts'), 'utf8');
+    assert.match(aiClientSrc, /sanitizeSensitiveText\(errText\)/);
 
     // 5. Non-owner blocked from ops endpoints
     const bobBackup = await fetch(`${base}/v1/ops/backup`, {

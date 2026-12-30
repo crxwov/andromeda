@@ -232,8 +232,15 @@ app.use((req, res, next) => {
       /^(application\/(json|javascript)|text\/(plain|html|css|javascript|csv)|image\/svg\+xml)/i.test(ct) ||
       (!ct && body !== null && (typeof body === 'string' || (typeof body === 'object' && !Buffer.isBuffer(body))));
     if (!isCompressibleType || body === undefined || body === null) return origSend(body);
+    const MAX_SYNC_GZIP_BYTES = 2 * 1024 * 1024;
+    if (typeof body === 'string') {
+      const byteLen = Buffer.byteLength(body, 'utf8');
+      if (byteLen < 1024 || byteLen > MAX_SYNC_GZIP_BYTES) return origSend(body);
+    } else if (Buffer.isBuffer(body)) {
+      if (body.length < 1024 || body.length > MAX_SYNC_GZIP_BYTES) return origSend(body);
+    }
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8');
-    if (buf.length < 1024 || buf.length > 2 * 1024 * 1024) return origSend(body);
+    if (buf.length < 1024 || buf.length > MAX_SYNC_GZIP_BYTES) return origSend(body);
     res.setHeader('Content-Encoding', 'gzip');
     res.setHeader('Vary', 'Accept-Encoding');
     res.removeHeader('Content-Length');
@@ -243,16 +250,6 @@ app.use((req, res, next) => {
     return origSend(zlib.gzipSync(buf));
   }) as typeof res.send;
   next();
-});
-const standardJsonParser = express.json({ limit: '512kb' });
-const uploadJsonParser = express.json({ limit: '15mb' });
-const LARGE_JSON_POST_RE = /^\/(?:v2\/memory\/upload|v1\/pairs\/[^/]+\/moments|api\/voice|v1\/solo\/restore)\/?$/;
-app.use((req, res, next) => {
-  if (req.method === 'POST' && LARGE_JSON_POST_RE.test(req.path)) {
-    uploadJsonParser(req, res, next);
-    return;
-  }
-  standardJsonParser(req, res, next);
 });
 
 // Security Headers + CORS for Capacitor Android WebView & local development
@@ -304,6 +301,17 @@ const aiRateLimit = createRateLimiter(90, 60_000, 'ai');
 
 app.use(requireAuthIfEnabled);
 app.use(authorizeAndResolveProfile);
+// Scope JSON parsing AFTER auth & profile isolation so unauthenticated/unauthorized callers cannot force 15 MB buffering
+const standardJsonParser = express.json({ limit: '512kb' });
+const uploadJsonParser = express.json({ limit: '15mb' });
+const LARGE_JSON_POST_RE = /^\/(?:v2\/memory\/upload|v1\/pairs\/[^/]+\/moments|api\/voice|v1\/solo\/restore)\/?$/i;
+app.use((req, res, next) => {
+  if (req.method === 'POST' && LARGE_JSON_POST_RE.test(req.path)) {
+    uploadJsonParser(req, res, next);
+    return;
+  }
+  standardJsonParser(req, res, next);
+});
 app.use('/api', governanceRouter);
 
 app.use('/api/mind', mindRouter);
