@@ -1,7 +1,7 @@
 # Инструкция для ручного обновления production-сервера `https://yayca.duckdns.org/`
 
 > **Назначение:** пошаговая инструкция для администратора сервера (без необходимости разбираться в коде ANDROMEDA).
-> **Текущий целевой релиз кода (web + PWA + backend + Android):** `main` коммит `32d4289a8566982ae16f8f54730c39d04e27e03a` (`32d4289`, Merge PR #12). Если этот документ попал в следующий docs-only merge-коммит — см. точный финальный `main` SHA / git-тег `handoff-ready-v1.0.0` в архиве передачи (`HANDOFF_MANIFEST.json`).
+> **Текущий целевой релиз кода (web + PWA + backend + Android):** после ревью и слияния стека PR #14 → #15 → #16 → #17 → #18 (RC) в `main` — развёртывать **актуальный `HEAD` ветки `main`** (проверить `git rev-parse main` перед выкладкой; предыдущая база до RC-стека: `c222f2d` / тег `handoff-ready-v1.0.0`, а Android debug pre-release собран с `32d4289`). Подробный чек-лист передачи см. в `docs/phase5/PHASE_5_DEPLOYMENT_HANDOFF_FINAL.md`.
 > **Read-only проверка прода на 2026-12-30:** `https://yayca.duckdns.org/api/health` вернул `schemaVersion: "data_hygiene_v1"`, `encryptionEnabled: true`, `storageReady: true`, `minorsCareEnabled: false`, `singleUserDemoMode: false`. `/api/auth/status` вернул `hasAccount: false, accountCount: 0` (при этом в SQLite могут уже лежать старые профили — **`DEEP_PROFILE_SETUP_TOKEN` обязателен!**).
 
 ## Главные правила безопасности
