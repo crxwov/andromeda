@@ -62,6 +62,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   const [customFearInput, setCustomFearInput] = useState('');
   const [draftText, setDraftText] = useState('');
   const [savingChoice, setSavingChoice] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const activeDomain = DOMAINS.find((d) => d.id === activeDomainId) ?? DOMAINS[0];
   const domainQuestions = useMemo(
@@ -316,14 +317,28 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
             actionsTaken: '',
           },
         ];
+    const prev = fears;
     onFearsSaved(next);
-    await apiRequest('/api/fears', { method: 'PUT', body: JSON.stringify({ fears: next }) }).catch(() => {});
+    setSaveError(null);
+    try {
+      await apiRequest('/api/fears', { method: 'PUT', body: JSON.stringify({ fears: next }) });
+    } catch (err) {
+      onFearsSaved(prev);
+      setSaveError(err instanceof Error ? err.message : 'Не удалось сохранить изменения списка страхов.');
+    }
   };
 
   const updateFearField = async (id: string, patch: Partial<FearEntry>) => {
+    const prev = fears;
     const next = fears.map((f) => (f.id === id ? { ...f, ...patch } : f));
     onFearsSaved(next);
-    await apiRequest('/api/fears', { method: 'PUT', body: JSON.stringify({ fears: next }) }).catch(() => {});
+    setSaveError(null);
+    try {
+      await apiRequest('/api/fears', { method: 'PUT', body: JSON.stringify({ fears: next }) });
+    } catch (err) {
+      onFearsSaved(prev);
+      setSaveError(err instanceof Error ? err.message : 'Не удалось сохранить описание страха.');
+    }
   };
 
   const existingAnswer = currentQuestion ? answerMap.get(currentQuestion.id) : undefined;
@@ -357,6 +372,11 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
         <div className="progress-track" role="progressbar" aria-label="Прогресс исследования" aria-valuenow={Math.round(progressRatio * 100)} aria-valuemin={0} aria-valuemax={100}>
           <div className="progress-fill" style={{ transform: `scaleX(${progressRatio})` }} />
         </div>
+        {saveError && (
+          <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.84rem', marginTop: '0.5rem', marginBottom: 0 }}>
+            {saveError}
+          </p>
+        )}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.65rem', marginTop: '0.85rem' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>

@@ -336,6 +336,13 @@ db.exec(`
     created_at TEXT NOT NULL,
     acknowledged INTEGER NOT NULL DEFAULT 0
   );
+
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_profile_created ON audit_logs(profile_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_ai_conversations_profile_updated ON ai_conversations(profile_id, updated_at);
+  CREATE INDEX IF NOT EXISTS idx_ai_messages_profile_conv_created ON ai_messages(profile_id, conversation_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_goals_profile_updated ON goals(profile_id, updated_at);
+  CREATE INDEX IF NOT EXISTS idx_calendar_events_profile_date ON calendar_events(profile_id, date);
+  CREATE INDEX IF NOT EXISTS idx_state_checkins_profile_date ON state_checkins(profile_id, date);
 `);
 
 function ensureColumn(tableName: string, columnName: string, columnDef: string): void {
@@ -895,7 +902,15 @@ export function upsertGoal(goal: PersonalGoal): PersonalGoal {
 }
 
 export function deleteGoal(profileId: string, goalId: string): void {
-  db.prepare('DELETE FROM goals WHERE profile_id = ? AND id = ?').run(profileId, goalId);
+  db.exec('BEGIN IMMEDIATE;');
+  try {
+    db.prepare('UPDATE calendar_events SET goal_id = NULL WHERE profile_id = ? AND goal_id = ?').run(profileId, goalId);
+    db.prepare('DELETE FROM goals WHERE profile_id = ? AND id = ?').run(profileId, goalId);
+    db.exec('COMMIT;');
+  } catch (err) {
+    try { db.exec('ROLLBACK;'); } catch {}
+    throw err;
+  }
 }
 
 export function listCalendarEvents(profileId: string): CalendarEventItem[] {

@@ -555,8 +555,11 @@ universeRouter.delete('/nodes/:id', (req, res) => {
       return;
     }
     if (hard) {
+      const now = new Date().toISOString();
       runInSqliteTx(() => {
         db.prepare('DELETE FROM universe_edges WHERE profile_id = ? AND (source_id = ? OR target_id = ?)').run(profile.id, req.params.id, req.params.id);
+        db.prepare('UPDATE universe_antinomies SET pole_a_node_id = NULL, updated_at = ? WHERE profile_id = ? AND pole_a_node_id = ?').run(now, profile.id, req.params.id);
+        db.prepare('UPDATE universe_antinomies SET pole_b_node_id = NULL, updated_at = ? WHERE profile_id = ? AND pole_b_node_id = ?').run(now, profile.id, req.params.id);
         db.prepare('DELETE FROM universe_nodes WHERE id = ? AND profile_id = ?').run(req.params.id, profile.id);
       });
       logAudit(profile.id, 'web', 'UNIVERSE_NODE_DELETED', `Удалён объект ${req.params.id}`);
@@ -587,7 +590,14 @@ universeRouter.post('/nodes/:id/restore', (req, res) => {
       res.status(404).json({ code: 'NOT_FOUND', message: 'Объект вселенной не найден.' });
       return;
     }
-    db.prepare('UPDATE universe_edges SET archived = 0, updated_at = ? WHERE profile_id = ? AND (source_id = ? OR target_id = ?)').run(now, profile.id, req.params.id, req.params.id);
+    db.prepare(`
+      UPDATE universe_edges
+      SET archived = 0, updated_at = ?
+      WHERE profile_id = ?
+        AND (source_id = ? OR target_id = ?)
+        AND source_id IN (SELECT id FROM universe_nodes WHERE profile_id = ? AND archived = 0)
+        AND target_id IN (SELECT id FROM universe_nodes WHERE profile_id = ? AND archived = 0)
+    `).run(now, profile.id, req.params.id, req.params.id, profile.id, profile.id);
     const restored = db.prepare('SELECT * FROM universe_nodes WHERE id = ? AND profile_id = ?').get(req.params.id, profile.id) as Record<string, unknown>;
     logAudit(profile.id, 'web', 'UNIVERSE_NODE_RESTORED', `Восстановлен объект ${req.params.id}`);
     res.json(mapNodeRow(restored));
