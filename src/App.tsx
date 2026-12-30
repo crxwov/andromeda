@@ -424,13 +424,39 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const clearPrivateReactState = useCallback(() => {
+    setProfiles([DEFAULT_PROFILE]);
+    setActiveProfileId('personal-default');
+    setApiProfileId('personal-default');
+    setConsent({ granted: false, grantedAt: null, revokedAt: null });
+    setAnswers([]);
+    setFears([]);
+    setHabitAnswers([]);
+    setHabitCravings([]);
+    setHabitPlans([]);
+    setReports([]);
+    setConversations([]);
+    setGoals([]);
+    setCalendarEvents([]);
+    setCheckins([]);
+    setReviews([]);
+    setReminders(DEFAULT_REMINDERS);
+    setUniverseFocusNodeId(null);
+    setGuideTourOpen(false);
+    setGuideHelpOpen(false);
+    try {
+      localStorage.removeItem('deep-profile:active-profile');
+    } catch {}
+  }, []);
+
   useEffect(() => {
     setOnAuthRequired((expired) => {
+      clearPrivateReactState();
       if (expired) setSessionExpired(true);
       void refreshAuthStatus();
     });
     return () => setOnAuthRequired(null);
-  }, [refreshAuthStatus]);
+  }, [clearPrivateReactState, refreshAuthStatus]);
 
   useEffect(() => {
     refreshHealth();
@@ -708,6 +734,7 @@ export const App: React.FC = () => {
     setGuideHelpOpen(false);
     await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
     await clearSensitiveClientCacheOnLogout();
+    clearPrivateReactState();
     try {
       localStorage.removeItem('dp:entered:v1');
     } catch {}

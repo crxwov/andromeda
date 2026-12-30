@@ -444,6 +444,8 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                     const out = await apiRequest<{ code: string }>('/api/telegram/link-code', { method: 'POST' });
                     setTgMsg(`Одноразовый код /link ${out.code} создан (действует 15 минут).`);
                     await refreshTelegram();
+                  } catch (err) {
+                    setTgMsg(err instanceof Error ? err.message : 'Не удалось создать код привязки.');
                   } finally {
                     setTgBusy(false);
                   }
@@ -457,9 +459,14 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                   type="button"
                   className="btn-danger-ghost"
                   onClick={async () => {
-                    await apiRequest('/api/telegram/link', { method: 'DELETE' });
-                    setTgMsg('Привязка Telegram удалена.');
-                    await refreshTelegram();
+                    setTgMsg(null);
+                    try {
+                      await apiRequest('/api/telegram/link', { method: 'DELETE' });
+                      setTgMsg('Привязка Telegram удалена.');
+                      await refreshTelegram();
+                    } catch (err) {
+                      setTgMsg(err instanceof Error ? err.message : 'Не удалось отвязать Telegram.');
+                    }
                   }}
                 >
                   Отвязать

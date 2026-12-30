@@ -38,11 +38,16 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
 
   const createGoal = async (t: string, cat: string, desc: string) => {
     if (!t.trim()) return;
-    await apiRequest('/api/goals', {
-      method: 'POST',
-      body: JSON.stringify({ title: t.trim(), category: cat, description: desc.trim() }),
-    });
-    onGoalsChanged();
+    setErrorMsg(null);
+    try {
+      await apiRequest('/api/goals', {
+        method: 'POST',
+        body: JSON.stringify({ title: t.trim(), category: cat, description: desc.trim() }),
+      });
+      onGoalsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось сохранить цель.');
+    }
   };
 
   const handleDecompose = async (goalId: string) => {
@@ -63,26 +68,41 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
   };
 
   const toggleSubtask = async (goal: PersonalGoal, subId: string) => {
-    const updatedSubtasks = goal.subtasks.map((s) => (s.id === subId ? { ...s, done: !s.done } : s));
-    await apiRequest('/api/goals', {
-      method: 'POST',
-      body: JSON.stringify({ ...goal, subtasks: updatedSubtasks }),
-    });
-    onGoalsChanged();
+    setErrorMsg(null);
+    try {
+      const updatedSubtasks = goal.subtasks.map((s) => (s.id === subId ? { ...s, done: !s.done } : s));
+      await apiRequest('/api/goals', {
+        method: 'POST',
+        body: JSON.stringify({ ...goal, subtasks: updatedSubtasks }),
+      });
+      onGoalsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось обновить шаг цели.');
+    }
   };
 
   const toggleGoalStatus = async (goal: PersonalGoal) => {
-    const next = goal.status === 'active' ? 'completed' : 'active';
-    await apiRequest('/api/goals', {
-      method: 'POST',
-      body: JSON.stringify({ ...goal, status: next }),
-    });
-    onGoalsChanged();
+    setErrorMsg(null);
+    try {
+      const next = goal.status === 'active' ? 'completed' : 'active';
+      await apiRequest('/api/goals', {
+        method: 'POST',
+        body: JSON.stringify({ ...goal, status: next }),
+      });
+      onGoalsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось изменить статус цели.');
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await apiRequest(`/api/goals/${id}`, { method: 'DELETE' });
-    onGoalsChanged();
+    setErrorMsg(null);
+    try {
+      await apiRequest(`/api/goals/${id}`, { method: 'DELETE' });
+      onGoalsChanged();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось удалить цель.');
+    }
   };
 
   return (
