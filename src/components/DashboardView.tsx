@@ -10,6 +10,8 @@ import type {
   StateCheckin,
 } from '../../shared/types';
 import { toLocalIsoDate } from '../utils/date';
+import { getGuidanceScenarioById, type GuidanceScenarioId } from '../data/guidanceRegistry';
+import { getScenarioPercent, type GuideState } from '../utils/andromedaGuide';
 import { ArrowRightIcon } from './Icons';
 
 interface DashboardViewProps {
@@ -23,8 +25,11 @@ interface DashboardViewProps {
   habitCravings: HabitCravingLog[];
   answeredCount: number;
   totalQuestions: number;
+  guideState?: GuideState;
+  onOpenScenario?: (scenarioId: GuidanceScenarioId, version: number) => void;
   onNavigate: (
     tab:
+      | 'universe'
       | 'assessment'
       | 'habits'
       | 'assistant'
@@ -48,6 +53,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   habitCravings,
   answeredCount,
   totalQuestions,
+  guideState,
+  onOpenScenario,
   onNavigate,
 }) => {
   const today = toLocalIsoDate();
@@ -55,6 +62,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const latestReport = reports[0];
   const activeGoals = goals.filter((g) => g.status === 'active');
   const upcomingEvents = events.filter((e) => !e.completed && e.date >= today).slice(0, 4);
+
+  const unfinishedScenario = (() => {
+    const map = guideState?.scenarioProgress;
+    if (!map) return null;
+    for (const [id, prog] of Object.entries(map)) {
+      if (prog && prog.status === 'IN_PROGRESS') {
+        const def = getGuidanceScenarioById(id);
+        if (def && prog.version === def.version) {
+          return { def, pct: getScenarioPercent(prog, def.steps.length) };
+        }
+      }
+    }
+    return null;
+  })();
+
+  const isBrandNew = checkins.length === 0 && answeredCount === 0 && goals.length === 0;
+  const hasPartialAssessment = answeredCount > 0 && answeredCount < totalQuestions;
 
   return (
     <main className="page-shell stage-enter animate-enter">
@@ -72,6 +96,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <ArrowRightIcon />
         </button>
       </div>
+
+      <section className="surface-card p7-fux-strip" aria-label="Следующий спокойный шаг">
+        <div>
+          <span className="card-kicker">
+            {unfinishedScenario
+              ? `Продолжить · ${unfinishedScenario.pct}%`
+              : hasPartialAssessment
+                ? 'Незавершённое исследование'
+                : isBrandNew
+                  ? 'С чего начать'
+                  : 'С возвращением'}
+          </span>
+          <h2 className="card-heading" style={{ margin: '0.2rem 0 0.25rem' }}>
+            {unfinishedScenario
+              ? unfinishedScenario.def.title
+              : hasPartialAssessment
+                ? `Сохранено ${answeredCount} из ${totalQuestions} ответов`
+                : isBrandNew
+                  ? 'Один спокойный шаг — без обязательного плана'
+                  : 'Твоё пространство готово к продолжению'}
+          </h2>
+          <p className="muted-text" style={{ margin: 0 }}>
+            {unfinishedScenario
+              ? 'Можно вернуться ровно к тому шагу, где остановился, или пропустить.'
+              : hasPartialAssessment
+                ? 'Опросник не требует проходить всё за один раз — продолжишь в своём темпе.'
+                : isBrandNew
+                  ? 'Создай первую сферу во Вселенной или запиши короткую отметку дня. Остальные разделы можно открывать позже.'
+                  : latestCheckin
+                    ? `Последняя отметка: ${latestCheckin.date} (${latestCheckin.moodLabel}).`
+                    : 'Выбирай любой раздел по настроению — пропущенные дни не считаются неудачей.'}
+          </p>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', alignItems: 'center' }}>
+          {unfinishedScenario && onOpenScenario ? (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => onOpenScenario(unfinishedScenario.def.id, unfinishedScenario.def.version)}
+            >
+              Продолжить гид
+            </button>
+          ) : hasPartialAssessment ? (
+            <button type="button" className="btn-primary" onClick={() => onNavigate('assessment')}>
+              Продолжить ответы
+            </button>
+          ) : isBrandNew ? (
+            <button type="button" className="btn-primary" onClick={() => onNavigate('universe')}>
+              Открыть Вселенную
+            </button>
+          ) : (
+            <button type="button" className="btn-primary" onClick={() => onNavigate('tracker')}>
+              Отметить день
+            </button>
+          )}
+        </div>
+      </section>
 
       <section className="grid-3">
         <article className="surface-card">

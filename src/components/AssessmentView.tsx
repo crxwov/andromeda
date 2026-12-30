@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type {
   AdaptiveProbe,
   AnswerEntry,
@@ -10,6 +10,7 @@ import type {
 } from '../../shared/types';
 import { DOMAINS, FEAR_CATALOG, getAllAssessmentQuestions } from '../data/assessmentBank';
 import { apiRequest } from '../utils/api';
+import { loadProfileDraft, saveProfileDraft } from '../utils/draftStore';
 import { ArrowLeftIcon, ArrowRightIcon, ListIcon, PlusIcon, TrashIcon } from './Icons';
 import { QuestionHelpDrawer } from './guide/QuestionHelpDrawer';
 
@@ -48,8 +49,14 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   const allQuestions = useMemo(() => getAllAssessmentQuestions(profile.ageGroup), [profile.ageGroup]);
   const answerMap = useMemo(() => new Map(answers.map((a) => [a.questionId, a])), [answers]);
 
-  const [activeDomainId, setActiveDomainId] = useState<DomainId>('A_depression');
-  const [questionIndex, setQuestionIndex] = useState<number>(0);
+  const [activeDomainId, setActiveDomainId] = useState<DomainId>(() => {
+    const saved = loadProfileDraft(profile.id, 'assessment_domain') as DomainId;
+    return DOMAINS.some((d) => d.id === saved) ? saved : 'A_depression';
+  });
+  const [questionIndex, setQuestionIndex] = useState<number>(() => {
+    const raw = Number(loadProfileDraft(profile.id, 'assessment_qidx'));
+    return Number.isInteger(raw) && raw >= 0 ? raw : 0;
+  });
   const [showDomainIntro, setShowDomainIntro] = useState<boolean>(true);
   const [showFearExplorer, setShowFearExplorer] = useState<boolean>(false);
 
@@ -70,7 +77,18 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
     () => allQuestions.filter((q) => q.domainId === activeDomainId),
     [allQuestions, activeDomainId]
   );
-  const currentQuestion: AssessmentQuestion | undefined = domainQuestions[questionIndex];
+  const currentQuestion: AssessmentQuestion | undefined = domainQuestions[Math.min(questionIndex, Math.max(0, domainQuestions.length - 1))];
+
+  // Persist position & open-text draft strictly scoped to this profile (wiped on logout/401)
+  useEffect(() => {
+    saveProfileDraft(profile.id, 'assessment_domain', activeDomainId);
+    saveProfileDraft(profile.id, 'assessment_qidx', String(questionIndex));
+  }, [profile.id, activeDomainId, questionIndex]);
+
+  useEffect(() => {
+    if (!currentQuestion || currentQuestion.kind === 'choice') return;
+    saveProfileDraft(profile.id, `assessment_q:${currentQuestion.id}`, draftText);
+  }, [profile.id, currentQuestion, draftText]);
 
   const coreAnsweredCount = useMemo(
     () => allQuestions.filter((q) => answerMap.has(q.id)).length,
@@ -80,7 +98,8 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   const syncDraftForQuestion = (q: AssessmentQuestion | undefined) => {
     if (!q) return;
     const existing = answerMap.get(q.id);
-    setDraftText(existing?.textValue || '');
+    const localDraft = loadProfileDraft(profile.id, `assessment_q:${q.id}`);
+    setDraftText(localDraft || existing?.textValue || '');
   };
 
   const selectDomain = (domainId: DomainId) => {
