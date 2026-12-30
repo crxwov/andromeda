@@ -133,12 +133,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </p>
         </div>
 
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem' }} role="group" aria-label="Период анализа">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center' }} role="group" aria-label="Период анализа">
           {PERIOD_LABELS.map((p) => (
             <button
               key={p.id}
               type="button"
               className={period === p.id ? 'btn-accent' : 'btn-secondary'}
+              style={{ flex: '0 0 auto', inlineSize: 'auto', padding: '0.45rem 0.85rem', fontSize: '0.82rem', minBlockSize: '40px' }}
               onClick={() => setPeriod(p.id)}
             >
               {p.label}

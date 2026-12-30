@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { PersonalGoal } from '../../shared/types';
 import { apiRequest } from '../utils/api';
-import { CalendarIcon, PlusIcon, TrashIcon } from './Icons';
+import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { SmartEmptyState } from './guide/SmartEmptyState';
+import { CalendarIcon, PlusIcon } from './Icons';
 
 interface GoalsViewProps {
   goals: PersonalGoal[];
@@ -35,6 +37,21 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
   const [description, setDescription] = useState('');
   const [busyGoalId, setBusyGoalId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const visibleGoals = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return goals.filter((g) => {
+      if (statusFilter !== 'all' && g.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        g.title.toLowerCase().includes(q) ||
+        g.category.toLowerCase().includes(q) ||
+        (g.description || '').toLowerCase().includes(q)
+      );
+    });
+  }, [goals, statusFilter, searchQuery]);
 
   const createGoal = async (t: string, cat: string, desc: string) => {
     if (!t.trim()) return;
@@ -177,8 +194,55 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
 
       {errorMsg && <div className="error-panel">{errorMsg}</div>}
 
+      {goals.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.85rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }} role="group" aria-label="Фильтр целей">
+            {([
+              ['all', 'Все'],
+              ['active', 'Активные'],
+              ['completed', 'Завершённые'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={statusFilter === id ? 'btn-accent' : 'btn-secondary'}
+                style={{ flex: '0 0 auto', inlineSize: 'auto', padding: '0.4rem 0.85rem', fontSize: '0.82rem', minBlockSize: '40px' }}
+                onClick={() => setStatusFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            className="field-input"
+            aria-label="Поиск по целям"
+            placeholder="Поиск по названию или сфере..."
+            style={{ flex: '1 1 220px', minInlineSize: 0 }}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+      )}
+
+      {goals.length === 0 ? (
+        <SmartEmptyState
+          title="Пока нет личных целей"
+          body="Выбери одно из направлений выше или сформулируй свою цель — её можно разбить на маленькие шаги и перенести в календарь."
+        />
+      ) : visibleGoals.length === 0 ? (
+        <SmartEmptyState
+          title="Ничего не нашлось"
+          body="По текущему фильтру целей нет."
+          primaryLabel="Сбросить фильтры"
+          onPrimaryAction={() => {
+            setStatusFilter('all');
+            setSearchQuery('');
+          }}
+        />
+      ) : (
       <section className="grid-2" aria-label="Список личных целей">
-        {goals.map((g) => (
+        {visibleGoals.map((g) => (
           <article key={g.id} className="surface-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
               <span className="card-kicker">{g.category}</span>
@@ -186,9 +250,10 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
                 <button type="button" className="icon-pill-btn" onClick={() => void toggleGoalStatus(g)}>
                   {g.status === 'completed' ? 'Возобновить' : 'Завершить'}
                 </button>
-                <button type="button" className="icon-pill-btn" onClick={() => void handleDelete(g.id)} aria-label="Удалить цель">
-                  <TrashIcon />
-                </button>
+                <ConfirmDeleteButton
+                  ariaLabel="Удалить цель"
+                  onConfirm={() => handleDelete(g.id)}
+                />
               </div>
             </div>
 
@@ -231,6 +296,7 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
           </article>
         ))}
       </section>
+      )}
     </main>
   );
 };
