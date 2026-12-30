@@ -67,6 +67,8 @@ test('Release Readiness Security: scoped JSON body limits, CSP form-action, Perm
     assert.equal(h.headers.get('x-content-type-options'), 'nosniff');
     assert.match(h.headers.get('content-security-policy') || '', /form-action 'self'/);
     assert.match(h.headers.get('permissions-policy') || '', /camera=\(\)/);
+    assert.match(h.headers.get('permissions-policy') || '', /microphone=\(\)/);
+    assert.ok(!/microphone=\(self\)/.test(h.headers.get('permissions-policy') || ''));
 
     // 2. Oversized JSON (> 512kb) rejected with clean JSON 413; malformed JSON returns clean JSON 400
     const bigPayload = JSON.stringify({ username: 'a', password: 'x'.repeat(600 * 1024) });
@@ -301,4 +303,11 @@ test('Release Readiness UX & Hygiene: honest AI privacy copy, zero window.confir
   }
   const uniCss = fs.readFileSync(path.join(ROOT, 'src/styles/universe.css'), 'utf8');
   assert.match(uniCss, /max-height:\s*680px/);
+
+  // Voice capture disabled (historical entries preserved) & @capacitor/cli moved to devDependencies
+  const voiceSrc = fs.readFileSync(path.join(ROOT, 'src/components/VoiceView.tsx'), 'utf8');
+  assert.ok(!/getUserMedia|MediaRecorder|SpeechRecognition/.test(voiceSrc), 'VoiceView must not invoke microphone APIs');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.dependencies?.['@capacitor/cli'], undefined, '@capacitor/cli must not be in runtime dependencies');
+  assert.ok(pkg.devDependencies?.['@capacitor/cli'], '@capacitor/cli must be in devDependencies');
 });

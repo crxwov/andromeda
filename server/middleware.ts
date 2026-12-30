@@ -45,6 +45,12 @@ export function createRateLimiter(maxHits: number, windowMs: number, keyPrefix: 
       return;
     }
     const now = Date.now();
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets) {
+        if (v.resetAt <= now) buckets.delete(k);
+      }
+      if (buckets.size > 10_000) buckets.clear();
+    }
     const ip = req.ip || req.socket.remoteAddress || 'local';
     const key = `${keyPrefix}:${ip}`;
     const bucket = buckets.get(key);
