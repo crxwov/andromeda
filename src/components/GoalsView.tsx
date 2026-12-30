@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { PersonalGoal } from '../../shared/types';
-import { apiRequest } from '../utils/api';
+import { apiRequest, getApiProfileId } from '../utils/api';
+import { clearProfileDraft, loadProfileDraft, saveProfileDraft } from '../utils/draftStore';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { SmartEmptyState } from './guide/SmartEmptyState';
 import { InlineFieldHint } from './guide/InlineFieldHint';
@@ -33,9 +34,16 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
   onAddStepToCalendar,
   onRequestConsent,
 }) => {
-  const [title, setTitle] = useState('');
+  const draftScope = getApiProfileId();
+  const [title, setTitle] = useState(() => loadProfileDraft(draftScope, 'goal_title'));
   const [category, setCategory] = useState('Личная цель');
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(() => loadProfileDraft(draftScope, 'goal_desc'));
+  useEffect(() => {
+    saveProfileDraft(draftScope, 'goal_title', title);
+  }, [draftScope, title]);
+  useEffect(() => {
+    saveProfileDraft(draftScope, 'goal_desc', description);
+  }, [draftScope, description]);
   const [busyGoalId, setBusyGoalId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed'>('all');
@@ -63,6 +71,8 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
         body: JSON.stringify({ title: t.trim(), category: cat, description: desc.trim() }),
       });
       onGoalsChanged();
+      clearProfileDraft(draftScope, 'goal_title');
+      clearProfileDraft(draftScope, 'goal_desc');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Не удалось сохранить цель.');
     }

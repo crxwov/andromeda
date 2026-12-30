@@ -166,9 +166,16 @@ test('Phase 2 Integrity & Perf: antinomy cleanup on hard-delete, safe restore ed
     ro5.close();
     assert.equal(calRow.goal_id, null, 'Deleting a goal must clear dangling calendar_events.goal_id');
   } finally {
-    srv.kill();
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    const exited = new Promise((resolve) => {
+      if (srv.exitCode !== null) { resolve(); return; }
+      const t = setTimeout(resolve, 1500);
+      srv.once('exit', () => { clearTimeout(t); resolve(); });
+    });
+    try { srv.kill(); } catch {}
+    await exited;
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+    } catch {}
   }
 });
 

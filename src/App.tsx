@@ -43,7 +43,8 @@ import { AuthGate } from './components/AuthGate';
 import { LandingView } from './components/LandingView';
 import { WelcomeSiteView } from './components/WelcomeSiteView';
 import { CrisisScreen } from './components/CrisisScreen';
-import { WelcomeExperience } from './components/guide/WelcomeExperience';
+import { WelcomeExperience, type StartDirectionTab } from './components/guide/WelcomeExperience';
+import { clearAllProfileDrafts } from './utils/draftStore';
 import { GuidedTour } from './components/guide/GuidedTour';
 import { HelpCenter } from './components/guide/HelpCenter';
 import { GuidanceStepPlayer } from './components/guide/GuidanceStepPlayer';
@@ -460,6 +461,7 @@ export const App: React.FC = () => {
     try {
       localStorage.removeItem('deep-profile:active-profile');
     } catch {}
+    clearAllProfileDrafts();
   }, []);
 
   useEffect(() => {
@@ -1028,14 +1030,14 @@ export const App: React.FC = () => {
     return (
       <WelcomeExperience
         onStartTour={handleStartGuidedTour}
-        onSkipToWorkspace={() => {
+        onSkipToWorkspace={(preferredTab?: StartDirectionTab) => {
           updateGuideState((prev) => setGuideTourStatus(prev, 'SKIPPED'));
           try {
             localStorage.setItem('dp:onboarded:v1', '1');
             localStorage.setItem('dp:entered:v1', '1');
           } catch {}
           setEntryStage('workspace');
-          switchTab('universe');
+          switchTab(preferredTab || 'universe');
         }}
       />
     );
@@ -1217,6 +1219,8 @@ export const App: React.FC = () => {
               habitCravings={habitCravings}
               answeredCount={answers.length}
               totalQuestions={totalQuestions}
+              guideState={guideState}
+              onOpenScenario={handleOpenScenario}
               onNavigate={switchTab}
             />
           )}

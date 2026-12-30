@@ -1,16 +1,28 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { BrandMark } from '../Icons';
 import { OrbitalCoreCanvas } from '../OrbitalCoreCanvas';
 
+export type StartDirectionTab = 'universe' | 'tracker' | 'assessment' | 'assistant' | 'dashboard';
+
 interface WelcomeExperienceProps {
   onStartTour: () => void;
-  onSkipToWorkspace: () => void;
+  onSkipToWorkspace: (preferredTab?: StartDirectionTab) => void;
 }
+
+const DIRECTIONS: readonly { id: StartDirectionTab; label: string; hint: string }[] = [
+  { id: 'universe', label: 'Личная вселенная', hint: 'Создать первую сферу и запись' },
+  { id: 'tracker', label: 'Записать состояние', hint: 'Короткая отметка дня за 15 секунд' },
+  { id: 'assessment', label: 'Психологические опросники', hint: 'Самоисследование с пояснениями' },
+  { id: 'assistant', label: 'AI-помощник', hint: 'Спокойный разбор мыслей' },
+  { id: 'dashboard', label: 'Обзор разделов', hint: 'Посмотреть, что внутри' },
+];
 
 export const WelcomeExperience: React.FC<WelcomeExperienceProps> = ({
   onStartTour,
   onSkipToWorkspace,
 }) => {
+  const [selected, setSelected] = useState<StartDirectionTab>('universe');
+
   return (
     <main className="guide-welcome" aria-labelledby="guide-welcome-title">
       <div className="guide-welcome__canvas" aria-hidden="true">
@@ -29,20 +41,53 @@ export const WelcomeExperience: React.FC<WelcomeExperienceProps> = ({
         </h1>
 
         <p className="guide-welcome__subtitle">
-          Пространство, в котором можно исследовать себя, сохранять важное и постепенно собирать собственную картину жизни.
+          Личное пространство для исследования себя, сохранения воспоминаний, понимания собственных состояний, развития и, при желании, совместного взаимодействия с близким человеком.
         </p>
 
+        <div className="p7-dir-wrap" role="radiogroup" aria-label="С чего начать">
+          <span className="guide-kicker">С чего хочешь начать? (необязательно — можно переключиться позже)</span>
+          <div className="p7-dir-grid">
+            {DIRECTIONS.map((d) => {
+              const active = d.id === selected;
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`p7-dir-btn ${active ? 'p7-dir-btn--active' : ''}`}
+                  onClick={() => setSelected(d.id)}
+                >
+                  <span className="p7-dir-label">{d.label}</span>
+                  <span className="p7-dir-hint">{d.hint}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="guide-welcome__actions">
-          <button type="button" className="guide-btn-primary" onClick={onStartTour}>
-            Начать знакомство
+          <button
+            type="button"
+            className="guide-btn-primary"
+            onClick={() => {
+              if (selected === 'universe') onStartTour();
+              else onSkipToWorkspace(selected);
+            }}
+          >
+            {selected === 'universe' ? 'Начать знакомство' : 'Перейти в раздел'}
           </button>
-          <button type="button" className="guide-btn-secondary" onClick={onSkipToWorkspace}>
-            Сначала самостоятельно
+          <button
+            type="button"
+            className="guide-btn-secondary"
+            onClick={() => onSkipToWorkspace(selected)}
+          >
+            Сразу без тура
           </button>
         </div>
 
         <p className="guide-welcome__caption">
-          Ты сможешь вернуться к обучению в любой момент.
+          SOLO полностью приватен; DUO создаётся только по обоюдному согласию. Не является медицинской диагностикой или заменой специалиста.
         </p>
       </section>
     </main>

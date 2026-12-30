@@ -7,6 +7,7 @@ import type {
   UserProfile,
 } from '../../shared/types';
 import { apiRequest } from '../utils/api';
+import { clearProfileDraft, loadProfileDraft, saveProfileDraft } from '../utils/draftStore';
 import { CalendarIcon, PlusIcon } from './Icons';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { ContextualHint } from './guide/ContextualHint';
@@ -91,7 +92,13 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   const [activeConvId, setActiveConvId] = useState<string>(() => conversations[0]?.id || '');
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [selectedTopic, setSelectedTopic] = useState<AssistantTopic>('problem_analysis');
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useState(() => loadProfileDraft(profile.id, 'assistant_input'));
+  useEffect(() => {
+    saveProfileDraft(profile.id, 'assistant_input', inputText);
+  }, [profile.id, inputText]);
+  useEffect(() => {
+    if (!inputText) clearProfileDraft(profile.id, 'assistant_input');
+  }, [profile.id, inputText]);
   const [requestPlan, setRequestPlan] = useState(false);
   const [sending, setSending] = useState(false);
   const [creatingConv, setCreatingConv] = useState(false);
