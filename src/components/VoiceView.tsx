@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { VoiceEntry } from '../../shared/types';
 import { apiRequest, buildApiUrl, getApiAuthToken, getApiProfileId } from '../utils/api';
 import { CalendarIcon, DownloadIcon, TrashIcon } from './Icons';
+import { InlineFieldHint } from './guide/InlineFieldHint';
 
 interface VoiceViewProps {
   profileId: string;
@@ -112,6 +113,10 @@ export const VoiceView: React.FC<VoiceViewProps> = ({
 
       <section className="surface-card surface-card--elevated">
         <span className="card-kicker">Архив голосовых записей (запись с микрофона отключена)</span>
+        <InlineFieldHint
+          text="Раздел работает в режиме архива: живой захват микрофона отключён из соображений приватности."
+          detail="Старые записи и расшифровки можно скачать кнопкой «Экспорт расшифровок (.txt)» или удалить."
+        />
         <p className="question-hint">
           Доступ к микрофону отключён на уровне политики безопасности приложения. Ранее сохранённые записи и текстовые заметки остаются доступны.
         </p>

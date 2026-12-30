@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { StateCheckin, WearConsents, WearMetricEntry } from '../../shared/types';
 import { apiRequest } from '../utils/api';
+import { InlineFieldHint } from './guide/InlineFieldHint';
 import { toLocalIsoDate } from '../utils/date';
 import { isNativeMobile } from '../utils/nativeMobile';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
@@ -126,6 +127,10 @@ export const WearView: React.FC<WearViewProps> = ({ profileId, checkins }) => {
 
         <article className="surface-card">
           <span className="card-kicker">Добавить контекстную запись за день</span>
+          <InlineFieldHint
+            text="Здесь работает ручной ввод сна, шагов и пульса (автоматической синхронизации с Apple Health / Google Fit нет)."
+            privacy="Сохраняются только те категории, для которых ты включил галочку согласия слева."
+          />
           <form onSubmit={(e) => void handleAddMetric(e)} style={{ display: 'grid', gap: '0.65rem', marginTop: '0.5rem' }}>
             <div className="grid-2">
               <div className="field-group">

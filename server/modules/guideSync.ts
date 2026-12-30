@@ -372,6 +372,11 @@ guideSyncRouter.post('/ai-explain', async (req, res) => {
 
     const b = (req.body || {}) as Record<string, unknown>;
     const currentModule = String(b.currentModule || 'general').trim().slice(0, 60);
+    const questionId = String(b.questionId || '').trim().slice(0, 80);
+    const scenarioStep = String(b.scenarioStep || '').trim().slice(0, 120);
+    const explainType = ['simpler', 'example', 'formulate', 'difference', 'custom'].includes(String(b.explainType || ''))
+      ? String(b.explainType)
+      : 'custom';
     const questionTitle = String(b.questionTitle || '').trim().slice(0, 260);
     const questionPrompt = String(b.questionPrompt || '').trim().slice(0, 500);
     const userIntent = String(b.userIntent || '').trim().slice(0, 400);
@@ -392,7 +397,7 @@ guideSyncRouter.post('/ai-explain', async (req, res) => {
         'Ты — спокойный редактор-проводник интерфейса ANDROMEDA. Помоги человеку понять смысл вопроса или этапа интерфейса на русском языке (на ты). ' +
         'Запрещено: ставить диагнозы, навязывать психологические выводы, просить травматические или интимные детали, утверждать что ты что-то сохранил или отправил. ' +
         'Примеры подавай только как возможные ориентиры, не как единственно правильный ответ.',
-      userPrompt: `Раздел: ${currentModule}\nТема/вопрос: ${questionTitle}\nТекст: ${questionPrompt}\nЗапрос пользователя: ${userIntent || 'Объясни проще и приведи нейтральный пример.'}`,
+      userPrompt: `Раздел: ${currentModule}${questionId ? ` · Вопрос ID: ${questionId}` : ''}${scenarioStep ? ` · Этап: ${scenarioStep}` : ''} · Тип: ${explainType}\nТема/вопрос: ${questionTitle}\nТекст: ${questionPrompt}\nЗапрос пользователя: ${userIntent || 'Объясни проще и приведи нейтральный пример.'}`,
       jsonSchema: {
         type: 'object',
         required: ['explanation', 'examples'],
