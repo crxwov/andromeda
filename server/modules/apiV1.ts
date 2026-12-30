@@ -340,6 +340,8 @@ function terminatePairTx(pairId: string, actorId: string, now: string): void {
   db.prepare("UPDATE v1_pair_invites SET status = 'revoked', revoked_at = ? WHERE pair_id = ? AND status != 'confirmed'").run(now, pairId);
   db.prepare("UPDATE notification_outbox SET status = 'cancelled' WHERE pair_id = ? AND status = 'pending'").run(pairId);
   db.prepare("UPDATE v1_moments SET visibility_status = 'revoked' WHERE pair_id = ?").run(pairId);
+  db.prepare("UPDATE v2_duo_initiatives SET status = 'terminated', partner_consented = 0, updated_at = ? WHERE pair_id = ? AND status IN ('proposed', 'active', 'consented')").run(now, pairId);
+  db.prepare("UPDATE v2_bridge_transfers SET status = 'revoked', revoked_at = ? WHERE recipient_scope = ? AND status IN ('active', 'approved')").run(now, `pair:${pairId}`);
   db.prepare('UPDATE v1_consent_grants SET revoked_at = ? WHERE recipient_scope = ? AND revoked_at IS NULL').run(now, `pair:${pairId}`);
   const delAt = new Date(Date.now() + 24 * 3600_000).toISOString();
   db.prepare(`
