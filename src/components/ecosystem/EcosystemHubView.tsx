@@ -19,7 +19,7 @@ export const EcosystemHubView: React.FC = () => {
   const [section, setSection] = useState<EcoSection>('twin');
 
   return (
-    <main className="page-container stack" aria-label="DEEP PROFILE 2.0 Экосистема">
+    <main className="page-container stack" aria-label="ANDROMEDA 2.0 Экосистема">
       <header>
         <span className="card-kicker">ANDROMEDA 2.0 · PERSONAL INTELLIGENCE ECOSYSTEM</span>
         <h1>Экосистема личного интеллекта</h1>

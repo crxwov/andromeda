@@ -96,6 +96,8 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
   const [creatingConv, setCreatingConv] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loadMsgsError, setLoadMsgsError] = useState<string | null>(null);
+  const [savingStarMsgId, setSavingStarMsgId] = useState<string | null>(null);
+  const [savedStarMsgIds, setSavedStarMsgIds] = useState<Record<string, boolean>>({});
   const [reloadSeq, setReloadSeq] = useState(0);
   const skipFetchConvRef = React.useRef<string | null>(null);
 
@@ -423,9 +425,13 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     <button
                       type="button"
                       className="icon-pill-btn"
+                      disabled={savingStarMsgId === msg.id || Boolean(savedStarMsgIds[msg.id])}
                       onClick={() => {
+                        if (savingStarMsgId === msg.id || savedStarMsgIds[msg.id]) return;
                         const rawTitle = (msg.content || '').replace(/\s+/g, ' ').trim();
                         const title = rawTitle.slice(0, 72) || 'Заметка из диалога';
+                        setSavingStarMsgId(msg.id);
+                        setErrorMsg(null);
                         void apiRequest('/api/universe/nodes', {
                           method: 'POST',
                           body: JSON.stringify({
@@ -439,10 +445,22 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                             verificationStatus: msg.role === 'user' ? 'reported' : 'hypothesized',
                             evidenceBasis: 'Создано вручную из диалога с ИИ-помощником',
                           }),
-                        }).then(() => setErrorMsg(null)).catch(() => setErrorMsg('Не удалось сохранить звезду в DEEP UNIVERSE.'));
+                        })
+                          .then(() => {
+                            setSavedStarMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+                            setErrorMsg(null);
+                          })
+                          .catch(() => setErrorMsg('Не удалось сохранить звезду в Личную вселенную.'))
+                          .finally(() => setSavingStarMsgId((curr) => (curr === msg.id ? null : curr)));
                       }}
                     >
-                      <span>В звезду</span>
+                      <span>
+                        {savedStarMsgIds[msg.id]
+                          ? 'Во Вселенной'
+                          : savingStarMsgId === msg.id
+                          ? 'Сохранение...'
+                          : 'В звезду'}
+                      </span>
                     </button>
                   </div>
                 )}

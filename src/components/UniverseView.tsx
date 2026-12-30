@@ -299,7 +299,7 @@ export const UniverseView: React.FC<UniverseViewProps> = ({
         return Promise.all([loadGraph('', false), loadProposals()]);
       })
       .catch((err) => {
-        if (active) setErrorMsg(err instanceof Error ? err.message : 'Ошибка загрузки DEEP UNIVERSE.');
+        if (active) setErrorMsg(err instanceof Error ? err.message : 'Ошибка загрузки личной вселенной.');
       });
 return () => { active = false; };
   }, [profileId, loadGraph, loadProposals]);
@@ -580,13 +580,13 @@ return () => window.removeEventListener('click', onOutside);
   };
 
   return (
-    <main className={`universe-shell ${subMode !== 'space' ? 'universe-shell--scrollable' : ''} ${prefs.immersiveMode ? 'universe-shell--immersive' : ''}`} aria-label="DEEP UNIVERSE — ASTROCORTEX">
+    <main className={`universe-shell ${subMode !== 'space' ? 'universe-shell--scrollable' : ''} ${prefs.immersiveMode ? 'universe-shell--immersive' : ''}`} aria-label="Личная вселенная ANDROMEDA">
       <h1 style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap', border: 0 }}>
-        DEEP UNIVERSE — ASTROCORTEX
+        Личная вселенная ANDROMEDA
       </h1>
       {/* Minimal Observatory Toolbar */}
       <div className="universe-toolbar">
-        <div className="universe-toolbar-group" role="tablist" aria-label="Режимы DEEP UNIVERSE">
+        <div className="universe-toolbar-group" role="tablist" aria-label="Режимы личной вселенной">
           <button type="button" role="tab" aria-selected={subMode === 'space'} className={`universe-pill ${subMode === 'space' ? 'universe-pill--active' : ''}`} onClick={() => setSubMode('space')}>
             Космос ({nodes.length})
           </button>
