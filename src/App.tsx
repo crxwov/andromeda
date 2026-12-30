@@ -252,6 +252,7 @@ export const App: React.FC = () => {
   const [stages, setStages] = useState<Record<AnalysisStageId, StageStateMap>>(createInitialStages);
   const [analysisError, setAnalysisError] = useState<AnalysisErrorState | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const loadEpochRef = useRef(0);
 
   const [consentDialogOpen, setConsentDialogOpen] = useState(false);
   const [pendingConsentAction, setPendingConsentAction] = useState<(() => void) | null>(null);
@@ -363,8 +364,10 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshProfiles = useCallback(() => {
+    const epoch = loadEpochRef.current;
     apiRequest<UserProfile[]>('/api/profiles')
       .then((list) => {
+        if (epoch !== loadEpochRef.current) return;
         if (list.length > 0) {
           setProfiles(list);
           setActiveProfileId((prev) => (list.some((p) => p.id === prev) ? prev : list[0].id));
@@ -385,6 +388,7 @@ export const App: React.FC = () => {
   }, []);
 
   const loadAllProfileData = useCallback(async (pid: string) => {
+    const epoch = ++loadEpochRef.current;
     setApiProfileId(pid);
     try {
       const [
@@ -416,6 +420,8 @@ export const App: React.FC = () => {
         apiRequest<PeriodReview[]>('/api/reviews'),
         apiRequest<ReminderSettings>('/api/reminders'),
       ]);
+      // Discard late responses if user switched profile or logged out mid-flight
+      if (epoch !== loadEpochRef.current) return;
       setConsent(cns);
       setAnswers(ans);
       setFears(frs);
@@ -439,6 +445,7 @@ export const App: React.FC = () => {
   }, []);
 
   const clearPrivateReactState = useCallback(() => {
+    loadEpochRef.current += 1;
     setProfiles([DEFAULT_PROFILE]);
     setActiveProfileId('personal-default');
     setApiProfileId('personal-default');
@@ -473,16 +480,19 @@ export const App: React.FC = () => {
     return () => setOnAuthRequired(null);
   }, [clearPrivateReactState, refreshAuthStatus]);
 
+  // Mount-once health & auth probe (avoids duplicate pre-auth hydration loops)
   useEffect(() => {
     refreshHealth();
     refreshAuthStatus();
-    refreshProfiles();
-  }, [refreshHealth, refreshAuthStatus, refreshProfiles, authStatus?.authenticated]);
+  }, [refreshHealth, refreshAuthStatus]);
 
+  // Auth-gated hydration: wait until authStatus is known before calling private endpoints
   useEffect(() => {
-    if (authStatus?.hasAccount && !authStatus.authenticated) return;
+    if (authStatus === null) return;
+    if (authStatus.hasAccount && !authStatus.authenticated) return;
+    refreshProfiles();
     void loadAllProfileData(activeProfileId);
-  }, [activeProfileId, authStatus?.hasAccount, authStatus?.authenticated, loadAllProfileData]);
+  }, [activeProfileId, authStatus?.hasAccount, authStatus?.authenticated, refreshProfiles, loadAllProfileData]);
 
   const activeProfile = useMemo(
     () => profiles.find((p) => p.id === activeProfileId) || profiles[0] || DEFAULT_PROFILE,
@@ -536,6 +546,7 @@ export const App: React.FC = () => {
   };
 
   const handleSwitchProfile = (pid: string) => {
+    loadEpochRef.current += 1;
     setApiProfileId(pid);
     setActiveProfileId(pid);
     try {
@@ -1281,7 +1292,7 @@ export const App: React.FC = () => {
               consentGranted={consent.granted}
               onRequestConsent={() => requestConsentWithCallback()}
               onCrisisDetected={handleCrisis}
-              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.duo_intro)}
+              guideHintDismissed={true}
               onDismissGuideHint={() => handleDismissGuideHint('duo_intro')}
             />
           )}
@@ -1365,7 +1376,7 @@ export const App: React.FC = () => {
               onCrisisDetected={handleCrisis}
               initialPrompt={assistantSeedPrompt}
               onConsumeInitialPrompt={() => setAssistantSeedPrompt(null)}
-              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.ai_intro)}
+              guideHintDismissed={true}
               onDismissGuideHint={handleDismissGuideHint}
               onOpenHelpTopic={(id) => handleOpenHelpTopic(id)}
             />
@@ -1388,7 +1399,7 @@ export const App: React.FC = () => {
               consentGranted={consent.granted}
               onEventsChanged={() => void apiRequest<CalendarEventItem[]>('/api/calendar').then(setCalendarEvents)}
               onRequestConsent={() => requestConsentWithCallback()}
-              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.calendar_intro)}
+              guideHintDismissed={true}
               onDismissGuideHint={handleDismissGuideHint}
             />
           )}
@@ -1407,7 +1418,7 @@ export const App: React.FC = () => {
               onCadenceChanged={(c) => void handleUpdateCadence(c)}
               onCrisisDetected={handleCrisis}
               onRequestConsent={() => requestConsentWithCallback()}
-              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.tracker_intro)}
+              guideHintDismissed={true}
               onDismissGuideHint={handleDismissGuideHint}
             />
           )}
@@ -1438,7 +1449,7 @@ export const App: React.FC = () => {
               profile={activeProfile}
               onProfileUpdated={refreshProfiles}
               onCrisisTriggered={handleCrisis}
-              guideHintDismissed={!guideHintsEnabled || Boolean(guideState.hintsDismissed.care_intro)}
+              guideHintDismissed={true}
               onDismissGuideHint={() => handleDismissGuideHint('care_intro')}
             />
           )}

@@ -1,7 +1,7 @@
 import express from 'express';
 import { db, logAudit } from '../db';
 import { getAuthToken, isMinorsCareFlagEnabled, resolveProfile, sendError, validateAndTouchSession } from '../middleware';
-import { assertCareAccess, bumpConsentEpoch, getConsentEpoch } from '../security/core';
+import { assertCareAccess, bumpConsentEpoch, getConsentEpoch, runInSqliteTx } from '../security/core';
 import { decJson, encJson, strArr, strVal, v2Id } from './v2Helpers';
 
 export const duoV2Router = express.Router();
@@ -558,17 +558,27 @@ bridgeV2Router.post('/transfers/:id/execute', (req, res) => {
     }
     const ids = JSON.parse(String(row.exact_content_ids_json || '[]')) as string[];
     const execId = v2Id('brx');
-    db.prepare("UPDATE v2_bridge_transfers SET status = 'executed' WHERE id = ? AND owner_profile_id = ?").run(req.params.id, profile.id);
-    db.prepare('INSERT INTO v2_bridge_executions (id, transfer_id, owner_profile_id, destination_space, object_count, status, note, executed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-      execId,
-      req.params.id,
-      profile.id,
-      String(row.destination_space),
-      ids.length,
-      'executed',
-      'Выполнено в пределах указанного purpose и exactContentIds',
-      now
-    );
+    const executed = runInSqliteTx(() => {
+      const upd = db
+        .prepare("UPDATE v2_bridge_transfers SET status = 'executed' WHERE id = ? AND owner_profile_id = ? AND status = 'approved'")
+        .run(req.params.id, profile.id);
+      if (!upd.changes) return false;
+      db.prepare('INSERT INTO v2_bridge_executions (id, transfer_id, owner_profile_id, destination_space, object_count, status, note, executed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        execId,
+        req.params.id,
+        profile.id,
+        String(row.destination_space),
+        ids.length,
+        'executed',
+        'Выполнено в пределах указанного purpose и exactContentIds',
+        now
+      );
+      return true;
+    });
+    if (!executed) {
+      res.status(409).json({ code: 'TRANSFER_ALREADY_EXECUTED', message: 'Контракт передачи уже выполнен или изменён параллельным запросом.' });
+      return;
+    }
     logAudit(profile.id, 'web', 'BRIDGE_V2_CONTRACT_EXECUTED', `id=${req.params.id};exec=${execId};count=${ids.length}`);
     res.json({ id: req.params.id, executionId: execId, status: 'executed', objectCount: ids.length, executedAt: now });
   } catch (err) {
