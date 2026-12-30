@@ -1229,3 +1229,69 @@
     width: calc(100% - 1rem);
   }
 }
+
+
+/* --- Phase 6.1 Inline Field Hints & Enriched Empty States --- */
+.g6-field-hint {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: rgba(226, 232, 244, 0.78);
+}
+
+.g6-field-hint--caution {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.g6-field-hint__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.g6-field-hint__text {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.g6-field-hint__toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  color: rgba(245, 247, 251, 0.9);
+  font-size: 0.76rem;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.g6-field-hint__more {
+  display: grid;
+  gap: 0.22rem;
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.76rem;
+  color: rgba(226, 232, 244, 0.76);
+}
+
+.g6-field-hint__more p {
+  margin: 0;
+}
+
+.g6-empty-meta {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  color: rgba(226, 232, 244, 0.72);
+  margin-top: 0.15rem;
+}

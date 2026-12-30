@@ -3,6 +3,8 @@ import { ApiClientError, apiRequest } from '../../utils/api';
 
 interface AiGuidancePanelProps {
   currentModule: string;
+  questionId?: string;
+  scenarioStep?: string;
   questionTitle: string;
   questionPrompt?: string;
   staticHint?: string;
@@ -20,15 +22,17 @@ interface AiExplainResponse {
   disclaimer: string;
 }
 
-const PRESETS = [
-  'Объясни проще',
-  'Приведи пример',
-  'Помоги сформулировать мысль',
-  'Чем отличаются варианты?',
+const PRESETS: readonly { label: string; explainType: string }[] = [
+  { label: 'Объясни проще', explainType: 'simpler' },
+  { label: 'Приведи пример', explainType: 'example' },
+  { label: 'Помоги сформулировать мысль', explainType: 'formulate' },
+  { label: 'Чем отличаются варианты?', explainType: 'difference' },
 ];
 
 export const AiGuidancePanel: React.FC<AiGuidancePanelProps> = ({
   currentModule,
+  questionId,
+  scenarioStep,
   questionTitle,
   questionPrompt = '',
   staticHint,
@@ -43,7 +47,7 @@ export const AiGuidancePanel: React.FC<AiGuidancePanelProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [needsConsent, setNeedsConsent] = useState(false);
 
-  const ask = async (intent: string) => {
+  const ask = async (intent: string, explainType = 'custom') => {
     const clean = intent.trim();
     if (!clean || busy) return;
     setBusy(true);
@@ -54,6 +58,9 @@ export const AiGuidancePanel: React.FC<AiGuidancePanelProps> = ({
         method: 'POST',
         body: JSON.stringify({
           currentModule,
+          questionId,
+          scenarioStep,
+          explainType,
           questionTitle,
           questionPrompt,
           userIntent: clean,
@@ -102,13 +109,13 @@ export const AiGuidancePanel: React.FC<AiGuidancePanelProps> = ({
           <div className="g6-preset-row">
             {PRESETS.map((p) => (
               <button
-                key={p}
+                key={p.label}
                 type="button"
                 className="g6-chip-btn"
                 disabled={busy}
-                onClick={() => void ask(p)}
+                onClick={() => void ask(p.label, p.explainType)}
               >
-                {p}
+                {p.label}
               </button>
             ))}
           </div>

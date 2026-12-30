@@ -3,6 +3,7 @@ import type { PersonalGoal } from '../../shared/types';
 import { apiRequest } from '../utils/api';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { SmartEmptyState } from './guide/SmartEmptyState';
+import { InlineFieldHint } from './guide/InlineFieldHint';
 import { CalendarIcon, PlusIcon } from './Icons';
 
 interface GoalsViewProps {
@@ -189,6 +190,13 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
               <span>Создать цель</span>
             </button>
           </div>
+          <InlineFieldHint
+            text="Формулируй цель как один посильный шаг — например, конкретное действие на ближайшую неделю."
+            example="«Гулять 20 минут без телефона три раза в неделю»"
+            detail="После создания цель можно отметить завершённой, возобновить или связать с задачами календаря."
+            consequence="При удалении цели события календаря сохраняются (ссылка на цель просто снимается)."
+            privacy="Цели видны только в твоём личном профиле."
+          />
         </form>
       </section>
 
@@ -227,8 +235,13 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
 
       {goals.length === 0 ? (
         <SmartEmptyState
+          kicker="Личные цели"
           title="Пока нет личных целей"
-          body="Выбери одно из направлений выше или сформулируй свою цель — её можно разбить на маленькие шаги и перенести в календарь."
+          body="Выбери одно из направлений выше или сформулируй свою цель — её можно разбить на маленькие шаги."
+          purpose="Помогает удерживать 1–3 посильных ориентира без перегрузки."
+          example="Например: «Ложиться до 23:30 три дня подряд»."
+          whatNext="Цель появится в списке ниже — сможешь фильтровать по статусу и связывать с календарём."
+          whoSees="Только ты (не видно в DUO)."
         />
       ) : visibleGoals.length === 0 ? (
         <SmartEmptyState

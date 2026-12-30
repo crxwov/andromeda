@@ -4,6 +4,7 @@ import { apiRequest } from '../utils/api';
 import { toLocalIsoDate } from '../utils/date';
 import { ShieldAlertIcon } from './Icons';
 import { CareV2CasesPanel } from './ecosystem/BridgeCareDuoV2Panels';
+import { SmartEmptyState } from './guide/SmartEmptyState';
 
 interface CareModeViewProps {
   profile: UserProfile;
@@ -346,7 +347,12 @@ export const CareModeView: React.FC<CareModeViewProps> = ({
             ))}
 
             {helpRequests.length === 0 && alerts.length === 0 && (
-              <p className="muted-text">Обращений и критических сигналов пока нет. Кнопка «Помощь» всегда доступна в верхней панели.</p>
+              <SmartEmptyState
+                kicker="CARE · Сигналы"
+                title="Обращений и сигналов пока нет"
+                body="Режим для несовершеннолетних сейчас отключён (CARE_MINORS_ENABLED=false). Взрослый CARE показывает только явно делегированные записи."
+                whoSees="Ты и назначенный специалист по твоему согласию."
+              />
             )}
           </div>
         </article>

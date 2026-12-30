@@ -4,6 +4,8 @@ import { apiDownloadBlob, apiRequest } from '../utils/api';
 import { addDays, startOfWeek, toLocalIsoDate } from '../utils/date';
 import { ArrowLeftIcon, ArrowRightIcon, DownloadIcon, PlusIcon } from './Icons';
 import { ContextualHint } from './guide/ContextualHint';
+import { SmartEmptyState } from './guide/SmartEmptyState';
+import { InlineFieldHint } from './guide/InlineFieldHint';
 import type { GuideHintId } from '../utils/andromedaGuide';
 
 interface CalendarViewProps {
@@ -270,6 +272,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </select>
             </label>
           </div>
+          <InlineFieldHint
+            text="Укажи короткий посильный шаг, дату и при желании повторение."
+            example="«Прогулка 15 минут» · «По будням»"
+            detail="Событие можно связать с личной целью; если цель потом удалишь, запись календаря останется."
+            privacy="События личного календаря видны только тебе."
+          />
 
           <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
             <input
@@ -343,7 +351,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 </div>
               )}
               {dayItems.length === 0 ? (
-                <p className="muted-text">На выбранный день задач пока нет.</p>
+                <SmartEmptyState
+                  kicker="Календарь"
+                  title="На выбранный день задач пока нет"
+                  body="Добавь шаг или событие, чтобы связать планы и наблюдения с конкретной датой."
+                  purpose="Помогает распределять нагрузку без перегруза и возвращаться к событиям во времени."
+                  example="Например: «Прогулка 20 минут» или «Спокойный вечер без экрана»."
+                  whatNext="Выполненные шаги отмечаются галочкой; невыполненные можно перенести на завтра."
+                  whoSees="Только ты."
+                />
               ) : (
                 <div style={{ display: 'grid', gap: '0.65rem' }}>
                   {dayItems.map((ev) => {

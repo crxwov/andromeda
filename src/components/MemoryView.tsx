@@ -21,6 +21,8 @@ import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
 import { OwnerAccessPanel } from './OwnerAccessPanel';
 import { GuideProgressMap } from './guide/GuideProgressMap';
 import { GuidanceLevelPicker } from './guide/GuidanceLevelPicker';
+import { SmartEmptyState } from './guide/SmartEmptyState';
+import { InlineFieldHint } from './guide/InlineFieldHint';
 import { getEffectiveGuidanceLevel, type GuidanceLevel, type GuideState, type GuideTargetTab } from '../utils/andromedaGuide';
 
 interface MemoryViewProps {
@@ -706,6 +708,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 value={getEffectiveGuidanceLevel(guideState)}
                 onChange={onSelectGuidanceLevel}
               />
+              <InlineFieldHint
+                text="Уровень сопровождения меняет только подробность подсказок и не влияет на анализ или оценки."
+                privacy="В таблице обучения хранятся только ID пройденных шагов — без текста твоих ответов."
+              />
             </div>
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', marginTop: '0.7rem' }}>
@@ -771,7 +777,12 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
       <section className="surface-card">
         <h2 className="card-heading">Журнал синхронизации и доступа (последние {auditLogs.length})</h2>
         {auditLogs.length === 0 ? (
-          <p className="muted-text">Событий аудита пока нет.</p>
+          <SmartEmptyState
+            kicker="Журнал доступа"
+            title="Событий аудита пока нет"
+            body="Здесь фиксируются важные действия: входы, изменения ключей, экспорт и управление согласиями (без текста личного дневника)."
+            whoSees="Только владелец профиля."
+          />
         ) : (
           <div style={{ display: 'grid', gap: '0.45rem' }}>
             {auditLogs.slice(0, 12).map((log) => (
@@ -789,7 +800,14 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
       <section className="surface-card">
         <h2 className="card-heading">Сохранённые ответы исследования ({answers.length})</h2>
         {answers.length === 0 ? (
-          <p className="muted-text">Ответов пока нет.</p>
+          <SmartEmptyState
+            kicker="Личная память"
+            title="Ответов исследования пока нет"
+            body="Когда ответишь на вопросы в разделе «Исследование», здесь можно будет просматривать, редактировать и удалять любой ответ."
+            purpose="Позволяет управлять тем, какие факты о себе ты сохраняешь."
+            whatNext="Отдельно передавать материалы в DUO можно только явно через BRIDGE."
+            whoSees="Только ты."
+          />
         ) : (
           <div className="answers-review-list">
             {answers.map((ans) => (

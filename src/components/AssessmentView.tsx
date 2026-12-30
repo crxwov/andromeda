@@ -693,6 +693,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
               <QuestionHelpDrawer
                 key={`qhelp-${currentQuestion.id}`}
                 domainId={currentQuestion.domainId}
+                question={currentQuestion}
                 questionTitle={resolvePrompt(currentQuestion)}
                 aiConfigured={aiConfigured}
                 consentGranted={consentGranted}

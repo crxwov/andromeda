@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import type { DomainId } from '../../../shared/types';
-import { getQuestionGuidance } from '../../data/guidanceRegistry';
+import type { AssessmentQuestion, DomainId } from '../../../shared/types';
+import { resolveQuestionGuidance } from '../../data/questionGuidanceDetails';
 import { AiGuidancePanel } from './AiGuidancePanel';
 
 interface QuestionHelpDrawerProps {
   domainId: DomainId;
+  question?: AssessmentQuestion;
   questionTitle: string;
   aiConfigured: boolean;
   consentGranted: boolean;
@@ -15,6 +16,7 @@ interface QuestionHelpDrawerProps {
 
 export const QuestionHelpDrawer: React.FC<QuestionHelpDrawerProps> = ({
   domainId,
+  question,
   questionTitle,
   aiConfigured,
   consentGranted,
@@ -24,7 +26,7 @@ export const QuestionHelpDrawer: React.FC<QuestionHelpDrawerProps> = ({
 }) => {
   const [open, setOpen] = useState(defaultOpen);
   const [showAi, setShowAi] = useState(false);
-  const meta = getQuestionGuidance(domainId);
+  const meta = resolveQuestionGuidance(question, domainId);
 
   return (
     <div className="g6-qhelp">
@@ -100,6 +102,8 @@ export const QuestionHelpDrawer: React.FC<QuestionHelpDrawerProps> = ({
           {showAi && (
             <AiGuidancePanel
               currentModule="assessment"
+              questionId={question?.id}
+              scenarioStep={question?.topicTag || domainId}
               questionTitle={questionTitle}
               questionPrompt={meta.meaning}
               staticHint={meta.hint}

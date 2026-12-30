@@ -12,6 +12,8 @@ import {
 } from '../utils/v1Api';
 import { DuoV2InitiativesPanel } from './ecosystem/BridgeCareDuoV2Panels';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
+import { InlineFieldHint } from './guide/InlineFieldHint';
+import { SmartEmptyState } from './guide/SmartEmptyState';
 
 interface DuoV1WorkspacePanelProps {
   profileId: string;
@@ -294,6 +296,13 @@ export const DuoV1WorkspacePanel: React.FC<DuoV1WorkspacePanelProps> = ({
                 {`${window.location.origin}/?tab=relationships&invite=${createdInvite.token}`}
               </div>
             )}
+            <InlineFieldHint
+              tone="caution"
+              text="Личный дневник, личный AI-чат и заметки SOLO НЕ становятся видны партнёру автоматически."
+              detail="Ссылка одноразовая и действует 15 минут. После того как партнёр примет её, создатель нажимает «Подтвердить связь»."
+              consequence="Закрытие DUO немедленно отзывает общие инициативы и передачи, но сохраняет твои личные данные SOLO."
+              privacy="В общую ленту попадают только материалы, которыми ты сам явно поделился."
+            />
 
             <details open={Boolean(acceptToken)} style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: '0.7rem' }}>
               <summary style={{ cursor: 'pointer', fontSize: '0.82rem', color: 'rgba(255,255,255,0.68)' }}>
@@ -441,7 +450,13 @@ export const DuoV1WorkspacePanel: React.FC<DuoV1WorkspacePanelProps> = ({
               <span className="card-kicker">Общие темы и договорённости ({threads.length})</span>
               <div style={{ display: 'grid', gap: '0.4rem', marginTop: '0.45rem' }}>
                 {threads.length === 0 ? (
-                  <p className="muted-text">Общих тем пока нет.</p>
+                  <SmartEmptyState
+                    kicker="Общее пространство DUO"
+                    title="Общих тем пока нет"
+                    body="Здесь появятся только те обсуждения и договорённости, которые ты явно отправишь в пару."
+                    example="Например: «Планы на выходные» или «Как лучше договариваться при усталости»."
+                    whoSees="Оба участника пары (SOLO-дневник сюда не попадает)."
+                  />
                 ) : (
                   threads.map((t) => (
                     <button

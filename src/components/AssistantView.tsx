@@ -11,6 +11,7 @@ import { CalendarIcon, PlusIcon } from './Icons';
 import { ConfirmDeleteButton } from './ConfirmDeleteButton';
 import { ContextualHint } from './guide/ContextualHint';
 import { SmartEmptyState } from './guide/SmartEmptyState';
+import { InlineFieldHint } from './guide/InlineFieldHint';
 import type { GuideHintId } from '../utils/andromedaGuide';
 
 interface AssistantViewProps {
@@ -305,9 +306,13 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           <span className="card-kicker">Диалоги ({conversations.length})</span>
           {conversations.length === 0 ? (
             <SmartEmptyState
+              kicker="Личный AI-диалог"
               title="Пока нет диалогов"
               body="Здесь можно продолжить размышления или начать новый разговор."
+              purpose="Помогает структурировать мысли, отделять факты от догадок и выбирать посильный шаг."
               example="Например: «Хочу разобраться в ситуации» или «Сформулировать небольшую цель»."
+              whatNext="Сохрани удачную мысль в звезду Вселенной кнопкой «В звезду»."
+              whoSees="Только ты; текст уходит выбранному AI-провайдеру только при согласии."
               primaryLabel="Начать диалог"
               onPrimaryAction={() => void handleNewConversation('free_dialog')}
               secondaryLabel="Как работает AI"
@@ -516,6 +521,12 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                   void handleSend();
                 }
               }}
+            />
+            <InlineFieldHint
+              text="Опиши ситуацию в 2–3 предложениях и скажи, какой формат нужен (разбор, варианты или один шаг)."
+              example="«Помоги отделить факты от тревожных догадок в этой ситуации.»"
+              detail="Ответы AI — это гипотезы и ориентиры, а не факты или диагнозы. Отправляй только то, чем комфортно делиться."
+              privacy="В DUO личный диалог не виден. При настроенном AI текст уходит выбранному провайдеру по твоему согласию."
             />
 
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>

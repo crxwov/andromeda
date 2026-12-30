@@ -1159,6 +1159,17 @@ export const App: React.FC = () => {
             onOpenHelp={() => handleOpenHelpTopic()}
           />
         )}
+        {activeTab === 'universe' && guideHintsEnabled && (
+          <div className="g6-bar g6-bar--minimal" style={{ position: 'fixed', left: '0.75rem', bottom: 'max(0.75rem, env(safe-area-inset-bottom, 0px))', width: 'auto', zIndex: 90, margin: 0 }}>
+            <button
+              type="button"
+              className="g6-chip-btn"
+              onClick={() => handleOpenScenario('solo_first_space', 1)}
+            >
+              ? Гид по Вселенной
+            </button>
+          </div>
+        )}
         <Suspense
           fallback={
             <main className="page-shell">
