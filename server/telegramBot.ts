@@ -4,6 +4,7 @@ import { blindIndex, decryptSensitive, encryptSensitive } from './crypto';
 import {
   isNotificationsSuppressedForProfile,
   resolveConsentGranted,
+  runInSqliteTx,
 } from './security/core';
 import {
   db,
@@ -72,12 +73,14 @@ export async function verifyAndSaveTelegramToken(token: string): Promise<{ ok: b
 export function createTelegramLinkCode(profileId: string): { code: string; expiresAt: string } {
   const code = `DP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  db.prepare('DELETE FROM telegram_link_codes WHERE profile_id = ?').run(profileId);
-  db.prepare('INSERT INTO telegram_link_codes (code, profile_id, expires_at) VALUES (?, ?, ?)').run(
-    code,
-    profileId,
-    expiresAt
-  );
+  runInSqliteTx(() => {
+    db.prepare('DELETE FROM telegram_link_codes WHERE profile_id = ?').run(profileId);
+    db.prepare('INSERT INTO telegram_link_codes (code, profile_id, expires_at) VALUES (?, ?, ?)').run(
+      code,
+      profileId,
+      expiresAt
+    );
+  });
   logAudit(profileId, 'telegram', 'TG_LINK_CODE_CREATED', 'Сгенерирован одноразовый код привязки Telegram');
   return { code, expiresAt };
 }

@@ -334,12 +334,16 @@ agentRouter.delete('/tasks/:id', (req, res) => {
   try {
     const profile = requireSoloProfile(req, res);
     if (!profile) return;
-    const info = db.prepare('DELETE FROM v2_agent_tasks WHERE id = ? AND profile_id = ?').run(req.params.id, profile.id);
-    if (!info.changes) {
+    const deleted = runInSqliteTx(() => {
+      const info = db.prepare('DELETE FROM v2_agent_tasks WHERE id = ? AND profile_id = ?').run(req.params.id, profile.id);
+      if (!info.changes) return false;
+      db.prepare('DELETE FROM v2_agent_approvals WHERE task_id = ? AND profile_id = ?').run(req.params.id, profile.id);
+      return true;
+    });
+    if (!deleted) {
       res.status(404).json({ code: 'NOT_FOUND', message: 'Задача не найдена.' });
       return;
     }
-    db.prepare('DELETE FROM v2_agent_approvals WHERE task_id = ? AND profile_id = ?').run(req.params.id, profile.id);
     res.json({ deleted: true, id: req.params.id });
   } catch (err) {
     sendError(res, err, 'Ошибка удаления задачи агента.');
@@ -503,7 +507,12 @@ offlineSyncRouter.post('/enqueue', (req, res) => {
     let status = 'queued';
     let conflictNote: string | null = null;
 
-    // Explicit optimistic conflict check (never silently overwrites newer server state!)
+    // Explicit optimistic conflict check (never silently overwrites newer server state or deleted targets!)
+    const missingTargetConflict = () => {
+      status = 'conflict';
+      conflictNote = 'Целевой объект не найден или удалён на сервере. Автоматическое создание заблокировано.';
+    };
+    const isExistingUpdate = (strVal(b.operation, 20) || 'upsert') === 'update' || baseVersion >= 1;
     if (entityType === 'scenario' && entityId) {
       const r = db.prepare('SELECT version FROM v2_scenarios WHERE id = ? AND profile_id = ?').get(entityId, profile.id) as { version: number } | undefined;
       if (r) {
@@ -512,6 +521,8 @@ offlineSyncRouter.post('/enqueue', (req, res) => {
           status = 'conflict';
           conflictNote = `Конфликт версий: клиент=${baseVersion}, сервер=${r.version}. Автоперезапись заблокирована.`;
         }
+      } else if (isExistingUpdate) {
+        missingTargetConflict();
       }
     } else if (entityType === 'memory' && entityId) {
       const r = db.prepare('SELECT version FROM v2_memory_items WHERE id = ? AND profile_id = ?').get(entityId, profile.id) as { version: number } | undefined;
@@ -521,6 +532,8 @@ offlineSyncRouter.post('/enqueue', (req, res) => {
           status = 'conflict';
           conflictNote = `Конфликт версий памяти: клиент=${baseVersion}, сервер=${r.version}.`;
         }
+      } else if (isExistingUpdate) {
+        missingTargetConflict();
       }
     } else if (entityType === 'universe_node' && entityId) {
       const r = db.prepare('SELECT version FROM universe_nodes WHERE id = ? AND profile_id = ?').get(entityId, profile.id) as { version: number } | undefined;
@@ -530,6 +543,8 @@ offlineSyncRouter.post('/enqueue', (req, res) => {
           status = 'conflict';
           conflictNote = `Конфликт версий узла ASTROCORTEX: клиент=${baseVersion}, сервер=${r.version}.`;
         }
+      } else if (isExistingUpdate) {
+        missingTargetConflict();
       }
     } else if (entityType === 'digital_twin' && entityId) {
       const r = db.prepare('SELECT version FROM dt_dimensions WHERE id = ? AND profile_id = ?').get(entityId, profile.id) as { version: number } | undefined;
@@ -539,6 +554,8 @@ offlineSyncRouter.post('/enqueue', (req, res) => {
           status = 'conflict';
           conflictNote = `Конфликт версий Digital Twin: клиент=${baseVersion}, сервер=${r.version}.`;
         }
+      } else if (isExistingUpdate) {
+        missingTargetConflict();
       }
     } else {
       status = 'synced';

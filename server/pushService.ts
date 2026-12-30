@@ -46,7 +46,7 @@ export function buildNeutralPushPayload(
   customBody?: string
 ): { title: string; body: string; url: string; tag: string } {
   return {
-    title: 'DEEP PROFILE · Напоминание',
+    title: 'ANDROMEDA · Напоминание',
     body: customBody || 'Спокойная пауза для личной отметки состояния.',
     url: '/',
     tag: `${tagPrefix}-${dateStr}`,
@@ -103,53 +103,61 @@ function toIsoDay(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+let tickInFlight = false;
+
 export async function runReminderSchedulerTick(now = new Date()): Promise<void> {
-  const allSettings = listAllReminderSettings();
-  const todayStr = toIsoDay(now);
-  const isoWeekday = now.getDay() === 0 ? 7 : now.getDay();
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  const appUrl = getTelegramAppUrl();
+  if (tickInFlight) return;
+  tickInFlight = true;
+  try {
+    const allSettings = listAllReminderSettings();
+    const todayStr = toIsoDay(now);
+    const isoWeekday = now.getDay() === 0 ? 7 : now.getDay();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const appUrl = getTelegramAppUrl();
 
-  for (const cfg of allSettings) {
-    if (!cfg.enabled) continue;
-    if (!resolveConsentGranted(cfg.profileId, 'proactive_checkin')) continue;
-    if (isNotificationsSuppressedForProfile(cfg.profileId)) continue;
-    if (cfg.pausedUntil && todayStr <= cfg.pausedUntil) continue;
-    if (!cfg.daysOfWeek.includes(isoWeekday)) continue;
-    if (isWithinQuietHours(nowMinutes, cfg.quietHoursStart, cfg.quietHoursEnd)) continue;
+    for (const cfg of allSettings) {
+      if (!cfg.enabled) continue;
+      if (!resolveConsentGranted(cfg.profileId, 'proactive_checkin')) continue;
+      if (isNotificationsSuppressedForProfile(cfg.profileId)) continue;
+      if (cfg.pausedUntil && todayStr <= cfg.pausedUntil) continue;
+      if (!cfg.daysOfWeek.includes(isoWeekday)) continue;
+      if (isWithinQuietHours(nowMinutes, cfg.quietHoursStart, cfg.quietHoursEnd)) continue;
 
-    const [targetH, targetM] = cfg.timeOfDay.split(':').map(Number);
-    if (Number.isNaN(targetH) || Number.isNaN(targetM)) continue;
-    const targetMinutes = targetH * 60 + targetM;
-    if (Math.abs(nowMinutes - targetMinutes) > 1) continue;
+      const [targetH, targetM] = cfg.timeOfDay.split(':').map(Number);
+      if (Number.isNaN(targetH) || Number.isNaN(targetM)) continue;
+      const targetMinutes = targetH * 60 + targetM;
+      if (Math.abs(nowMinutes - targetMinutes) > 1) continue;
 
-    const lastDate = cfg.lastNotifiedAt ? cfg.lastNotifiedAt.slice(0, 10) : null;
-    if (lastDate === todayStr) continue;
+      const lastDate = cfg.lastNotifiedAt ? cfg.lastNotifiedAt.slice(0, 10) : null;
+      if (lastDate === todayStr) continue;
 
-    if (cfg.cadence === 'every_two_days' && lastDate) {
-      if (Date.parse(todayStr) - Date.parse(lastDate) < 2 * 24 * 60 * 60 * 1000) continue;
-    } else if (cfg.cadence === 'weekly' && lastDate) {
-      if (Date.parse(todayStr) - Date.parse(lastDate) < 7 * 24 * 60 * 60 * 1000) continue;
-    } else if (cfg.cadence === 'monthly' && lastDate) {
-      if (Date.parse(todayStr) - Date.parse(lastDate) < 28 * 24 * 60 * 60 * 1000) continue;
+      if (cfg.cadence === 'every_two_days' && lastDate) {
+        if (Date.parse(todayStr) - Date.parse(lastDate) < 2 * 24 * 60 * 60 * 1000) continue;
+      } else if (cfg.cadence === 'weekly' && lastDate) {
+        if (Date.parse(todayStr) - Date.parse(lastDate) < 7 * 24 * 60 * 60 * 1000) continue;
+      } else if (cfg.cadence === 'monthly' && lastDate) {
+        if (Date.parse(todayStr) - Date.parse(lastDate) < 28 * 24 * 60 * 60 * 1000) continue;
+      }
+
+      // Strictly neutral notification text (never exposes counts, diagnoses, or sensitive views)
+      const neutralPayload = buildNeutralPushPayload('checkin', todayStr);
+      const pushRes = await sendPushToProfile(cfg.profileId, neutralPayload);
+
+      let tgSent = false;
+      if (cfg.telegramEnabled) {
+        tgSent = await sendTelegramNeutralMessage(
+          cfg.profileId,
+          `ANDROMEDA: спокойное напоминание для личной отметки.\nОткрыть приложение: ${appUrl}/`
+        );
+      }
+
+      if (pushRes.sent > 0 || tgSent) {
+        const latest = getReminderSettings(cfg.profileId);
+        saveReminderSettings({ ...latest, lastNotifiedAt: now.toISOString() });
+      }
     }
-
-    // Strictly neutral notification text (never exposes counts, diagnoses, or sensitive views)
-    const neutralPayload = buildNeutralPushPayload('checkin', todayStr);
-    const pushRes = await sendPushToProfile(cfg.profileId, neutralPayload);
-
-    let tgSent = false;
-    if (cfg.telegramEnabled) {
-      tgSent = await sendTelegramNeutralMessage(
-        cfg.profileId,
-        `DEEP PROFILE: спокойное напоминание для личной отметки.\nОткрыть приложение: ${appUrl}/`
-      );
-    }
-
-    if (pushRes.sent > 0 || tgSent) {
-      const latest = getReminderSettings(cfg.profileId);
-      saveReminderSettings({ ...latest, lastNotifiedAt: now.toISOString() });
-    }
+  } finally {
+    tickInFlight = false;
   }
 }
 

@@ -403,13 +403,22 @@ export function registerAccount(
       allowedProfileIds = existingNonMinors;
     }
     const passHash = hashPassword(password);
-    setServerSetting(AUTH_USER_KEY, cleanUser);
-    setServerSetting(AUTH_HASH_KEY, passHash);
-    setServerSetting(AUTH_LOCK_MINUTES_KEY, String(clampedLock));
-    db.prepare(`
-      INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(acctId, cleanUser, passHash, accountRole, JSON.stringify(allowedProfileIds), clampedLock, now);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      setServerSetting(AUTH_USER_KEY, cleanUser);
+      setServerSetting(AUTH_HASH_KEY, passHash);
+      setServerSetting(AUTH_LOCK_MINUTES_KEY, String(clampedLock));
+      db.prepare(`
+        INSERT INTO auth_accounts (id, username, password_hash, account_role, allowed_profile_ids_json, auto_lock_minutes, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).run(acctId, cleanUser, passHash, accountRole, JSON.stringify(allowedProfileIds), clampedLock, now);
+      db.exec('COMMIT');
+    } catch (txErr) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {}
+      throw txErr;
+    }
 
     return createAuthSessionForAccount({
       id: acctId,

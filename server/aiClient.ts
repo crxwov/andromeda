@@ -422,15 +422,29 @@ export async function generateStructuredJson<T>(params: {
     }
     throw new AiServiceError(
       'AI_PROVIDER_ERROR',
-      `API вернул HTTP ${response.status}${errText ? `: ${sanitizeSensitiveText(errText).slice(0, 160)}` : '.'}`,
+      response.status >= 500
+        ? `API вернул внутреннюю ошибку (HTTP ${response.status}).`
+        : `API вернул HTTP ${response.status}${errText ? `: ${sanitizeSensitiveText(errText).slice(0, 120)}` : '.'}`,
       'Проверьте имя модели и адрес конечной точки.',
       502
     );
   }
 
-  const payload = (await response.json()) as {
+  let payload: {
     choices?: Array<{ message?: { content?: string | null } }>;
   };
+  try {
+    payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+  } catch {
+    throw new AiServiceError(
+      'AI_INVALID_JSON',
+      'Сервер ИИ-модели вернул некорректный JSON-ответ.',
+      'Повторите запрос или проверьте совместимость конечной точки с форматом OpenAI.',
+      502
+    );
+  }
   const content = payload.choices?.[0]?.message?.content;
   if (!content || !content.trim()) {
     throw new AiServiceError(

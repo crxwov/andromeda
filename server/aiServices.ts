@@ -906,6 +906,15 @@ ${sanitizeUntrustedData('user_message', userText)}
   });
   assertConsentStillFresh(profile.id, startEpoch);
 
+  if (typeof result.replyText !== 'string' || !result.replyText.trim()) {
+    throw new AiServiceError(
+      'AI_INVALID_JSON',
+      'Модель вернула неполный ответ без текста сообщения.',
+      'Повторите запрос или выберите модель со строгой поддержкой JSON-схемы.',
+      502
+    );
+  }
+
   if (result.crisisDetected) {
     return {
       replyText: result.replyText,

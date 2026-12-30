@@ -1,4 +1,4 @@
-import { apiRequest, getApiProfileId } from './api';
+import { ApiClientError, apiRequest, getApiProfileId } from './api';
 
 export function v2Request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return apiRequest<T>(path.startsWith('/v2/') ? path : `/v2${path.startsWith('/') ? path : `/${path}`}`, init);
@@ -91,11 +91,17 @@ export async function syncLocalOfflineDrafts(profileId?: string): Promise<{
   let synced = 0;
   let conflicts = 0;
   let errors = 0;
+  let authExpired = false;
   try {
     const drafts = listLocalOfflineDrafts(pid);
     const remaining: LocalOfflineDraft[] = [];
-    for (const d of drafts) {
+    for (let i = 0; i < drafts.length; i++) {
+      const d = drafts[i];
       if (d.profileId && d.profileId !== pid) continue;
+      if (authExpired) {
+        remaining.push(d);
+        continue;
+      }
       if (d.syncState === 'conflict') {
         conflicts++;
         remaining.push(d);
@@ -115,8 +121,13 @@ export async function syncLocalOfflineDrafts(profileId?: string): Promise<{
         synced++;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'sync_error';
-        const isConflict = /409|конфликт|conflict/i.test(msg);
-        if (isConflict) {
+        const status = err instanceof ApiClientError ? err.status : 0;
+        if (status === 401) {
+          // Stop hammering an expired session and keep all remaining drafts untouched.
+          authExpired = true;
+          errors++;
+          remaining.push({ ...d, syncState: 'error', lastError: msg });
+        } else if (status === 409) {
           conflicts++;
           remaining.push({ ...d, syncState: 'conflict', lastError: msg });
         } else {
