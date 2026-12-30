@@ -20,7 +20,8 @@ import { DownloadIcon, PlusIcon, TrashIcon } from './Icons';
 import { BridgeV2Panel } from './ecosystem/BridgeCareDuoV2Panels';
 import { OwnerAccessPanel } from './OwnerAccessPanel';
 import { GuideProgressMap } from './guide/GuideProgressMap';
-import type { GuideState, GuideTargetTab } from '../utils/andromedaGuide';
+import { GuidanceLevelPicker } from './guide/GuidanceLevelPicker';
+import { getEffectiveGuidanceLevel, type GuidanceLevel, type GuideState, type GuideTargetTab } from '../utils/andromedaGuide';
 
 interface MemoryViewProps {
   profiles: UserProfile[];
@@ -43,6 +44,7 @@ interface MemoryViewProps {
   onOpenHelpCenter?: () => void;
   onReplayTour?: () => void;
   onToggleHintsEnabled?: (enabled: boolean) => void;
+  onSelectGuidanceLevel?: (level: GuidanceLevel) => void;
 }
 
 export const MemoryView: React.FC<MemoryViewProps> = ({
@@ -66,6 +68,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
   onOpenHelpCenter,
   onReplayTour,
   onToggleHintsEnabled,
+  onSelectGuidanceLevel,
 }) => {
   const [newName, setNewName] = useState('');
   const [newMode, setNewMode] = useState<ProfileMode>('personal');
@@ -697,6 +700,14 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
       {guideState && onNavigateGuideTab && (
         <section className="surface-card" aria-label="Карта знакомства с ANDROMEDA">
           <GuideProgressMap state={guideState} onNavigate={onNavigateGuideTab} />
+          {onSelectGuidanceLevel && (
+            <div style={{ marginTop: '0.7rem' }}>
+              <GuidanceLevelPicker
+                value={getEffectiveGuidanceLevel(guideState)}
+                onChange={onSelectGuidanceLevel}
+              />
+            </div>
+          )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem', marginTop: '0.7rem' }}>
             {onOpenHelpCenter && (
               <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={onOpenHelpCenter}>

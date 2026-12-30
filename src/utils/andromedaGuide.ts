@@ -1,4 +1,21 @@
+import {
+  getGuidanceScenarioById,
+  type GuidanceLevel,
+  type GuidanceScenarioId,
+} from '../data/guidanceRegistry';
+
 export type GuideStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'SKIPPED';
+
+export interface ScenarioProgress {
+  version: number;
+  status: GuideStatus;
+  currentStep: number;
+  completedSteps: number[];
+  skippedSteps: number[];
+  updatedAt: string;
+}
+
+export type { GuidanceLevel, GuidanceScenarioId };
 
 export type GuideMilestoneId =
   | 'first_sphere'
@@ -35,9 +52,11 @@ export interface GuideState {
   status: GuideStatus;
   tourStep: number;
   hintsEnabled: boolean;
+  guidanceLevel?: GuidanceLevel;
   hintsDismissed: Partial<Record<GuideHintId, boolean>>;
   milestonesCompleted: Partial<Record<GuideMilestoneId, boolean>>;
   featuresVisited: Partial<Record<GuideTargetTab, boolean>>;
+  scenarioProgress?: Partial<Record<GuidanceScenarioId, ScenarioProgress>>;
   updatedAt: string;
 }
 
@@ -311,12 +330,56 @@ export function createDefaultGuideState(): GuideState {
     status: 'NOT_STARTED',
     tourStep: 0,
     hintsEnabled: true,
+    guidanceLevel: 'STANDARD',
     hintsDismissed: {},
     milestonesCompleted: {},
     featuresVisited: {},
+    scenarioProgress: {},
     // Epoch zero ensures an untouched default state on a new device never beats real server state
     updatedAt: new Date(0).toISOString(),
   };
+}
+
+function normalizeGuidanceLevel(raw: unknown): GuidanceLevel {
+  return raw === 'BEGINNER' || raw === 'STANDARD' || raw === 'ADVANCED' ? raw : 'STANDARD';
+}
+
+function normalizeScenarioMap(raw: unknown): Partial<Record<GuidanceScenarioId, ScenarioProgress>> {
+  const out: Partial<Record<GuidanceScenarioId, ScenarioProgress>> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const validStatus: GuideStatus[] = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'SKIPPED'];
+  for (const [id, entry] of Object.entries(raw as Record<string, unknown>)) {
+    const def = getGuidanceScenarioById(id);
+    if (!def || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const e = entry as Record<string, unknown>;
+    const savedVer = Number(e.version || 1);
+    // Outdated scenario version resets step pointer safely without blocking the user
+    if (savedVer < def.version) {
+      out[def.id] = {
+        version: def.version,
+        status: 'NOT_STARTED',
+        currentStep: 0,
+        completedSteps: [],
+        skippedSteps: [],
+        updatedAt: new Date().toISOString(),
+      };
+      continue;
+    }
+    const maxIdx = Math.max(0, def.steps.length - 1);
+    const cleanNums = (arr: unknown) =>
+      Array.isArray(arr)
+        ? Array.from(new Set(arr.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= maxIdx))).sort((a, b) => a - b)
+        : [];
+    out[def.id] = {
+      version: savedVer,
+      status: validStatus.includes(e.status as GuideStatus) ? (e.status as GuideStatus) : 'NOT_STARTED',
+      currentStep: Math.max(0, Math.min(maxIdx, Math.floor(Number(e.currentStep || 0)))),
+      completedSteps: cleanNums(e.completedSteps),
+      skippedSteps: cleanNums(e.skippedSteps),
+      updatedAt: typeof e.updatedAt === 'string' ? e.updatedAt : new Date(0).toISOString(),
+    };
+  }
+  return out;
 }
 
 export function loadGuideState(userKey: string | null | undefined): GuideState {
@@ -331,10 +394,12 @@ export function loadGuideState(userKey: string | null | undefined): GuideState {
       status: validStatus.includes(parsed.status as GuideStatus) ? (parsed.status as GuideStatus) : 'NOT_STARTED',
       tourStep: typeof parsed.tourStep === 'number' && parsed.tourStep >= 0 ? Math.floor(parsed.tourStep) : 0,
       hintsEnabled: parsed.hintsEnabled !== false,
+      guidanceLevel: normalizeGuidanceLevel(parsed.guidanceLevel),
       hintsDismissed: parsed.hintsDismissed && typeof parsed.hintsDismissed === 'object' ? { ...parsed.hintsDismissed } : {},
       milestonesCompleted:
         parsed.milestonesCompleted && typeof parsed.milestonesCompleted === 'object' ? { ...parsed.milestonesCompleted } : {},
       featuresVisited: parsed.featuresVisited && typeof parsed.featuresVisited === 'object' ? { ...parsed.featuresVisited } : {},
+      scenarioProgress: normalizeScenarioMap(parsed.scenarioProgress),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch {
@@ -423,10 +488,176 @@ export function setGuideHintsEnabled(prev: GuideState, enabled: boolean): GuideS
   };
 }
 
+export function getEffectiveGuidanceLevel(state: GuideState): GuidanceLevel {
+  return normalizeGuidanceLevel(state.guidanceLevel);
+}
+
+export function shouldAutoExpandGuidance(level: GuidanceLevel, status?: GuideStatus): boolean {
+  if (status === 'COMPLETED' || status === 'SKIPPED') return false;
+  return level === 'BEGINNER';
+}
+
+export function setGuidanceLevel(prev: GuideState, level: GuidanceLevel): GuideState {
+  if (getEffectiveGuidanceLevel(prev) === level) return prev;
+  return {
+    ...prev,
+    guidanceLevel: level,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function getScenarioPercent(progress: ScenarioProgress | undefined, totalSteps: number): number {
+  if (!progress || totalSteps <= 0) return 0;
+  if (progress.status === 'COMPLETED') return 100;
+  const touched = new Set([...progress.completedSteps, ...progress.skippedSteps]);
+  return Math.min(100, Math.round((touched.size / totalSteps) * 100));
+}
+
+export function startScenario(prev: GuideState, scenarioId: GuidanceScenarioId, version: number): GuideState {
+  const existing = prev.scenarioProgress?.[scenarioId];
+  const sameVer = existing && existing.version === version;
+  const now = new Date().toISOString();
+  const nextEntry: ScenarioProgress = sameVer && existing.status === 'IN_PROGRESS'
+    ? existing
+    : {
+        version,
+        status: 'IN_PROGRESS',
+        currentStep: sameVer && existing.status !== 'COMPLETED' ? existing.currentStep : 0,
+        completedSteps: sameVer && existing.status !== 'COMPLETED' ? [...existing.completedSteps] : [],
+        skippedSteps: sameVer && existing.status !== 'COMPLETED' ? [...existing.skippedSteps] : [],
+        updatedAt: now,
+      };
+  return {
+    ...prev,
+    scenarioProgress: { ...(prev.scenarioProgress || {}), [scenarioId]: nextEntry },
+    updatedAt: now,
+  };
+}
+
+export function advanceScenarioStep(
+  prev: GuideState,
+  scenarioId: GuidanceScenarioId,
+  stepIndex: number,
+  version: number,
+  totalSteps: number
+): GuideState {
+  const now = new Date().toISOString();
+  const existing = prev.scenarioProgress?.[scenarioId];
+  const completed = new Set(existing?.version === version ? existing.completedSteps : []);
+  const skipped = new Set(existing?.version === version ? existing.skippedSteps : []);
+  completed.add(Math.max(0, Math.min(totalSteps - 1, stepIndex)));
+  skipped.delete(stepIndex);
+  const isLast = stepIndex >= totalSteps - 1;
+  const nextEntry: ScenarioProgress = {
+    version,
+    status: isLast ? 'COMPLETED' : 'IN_PROGRESS',
+    currentStep: isLast ? totalSteps - 1 : stepIndex + 1,
+    completedSteps: Array.from(completed).sort((a, b) => a - b),
+    skippedSteps: Array.from(skipped).sort((a, b) => a - b),
+    updatedAt: now,
+  };
+  return {
+    ...prev,
+    scenarioProgress: { ...(prev.scenarioProgress || {}), [scenarioId]: nextEntry },
+    updatedAt: now,
+  };
+}
+
+export function skipScenarioStep(
+  prev: GuideState,
+  scenarioId: GuidanceScenarioId,
+  stepIndex: number,
+  version: number,
+  totalSteps: number
+): GuideState {
+  const now = new Date().toISOString();
+  const existing = prev.scenarioProgress?.[scenarioId];
+  const completed = new Set(existing?.version === version ? existing.completedSteps : []);
+  const skipped = new Set(existing?.version === version ? existing.skippedSteps : []);
+  if (!completed.has(stepIndex)) skipped.add(Math.max(0, Math.min(totalSteps - 1, stepIndex)));
+  const isLast = stepIndex >= totalSteps - 1;
+  const nextEntry: ScenarioProgress = {
+    version,
+    status: isLast ? 'COMPLETED' : 'IN_PROGRESS',
+    currentStep: isLast ? totalSteps - 1 : stepIndex + 1,
+    completedSteps: Array.from(completed).sort((a, b) => a - b),
+    skippedSteps: Array.from(skipped).sort((a, b) => a - b),
+    updatedAt: now,
+  };
+  return {
+    ...prev,
+    scenarioProgress: { ...(prev.scenarioProgress || {}), [scenarioId]: nextEntry },
+    updatedAt: now,
+  };
+}
+
+export function setScenarioStep(
+  prev: GuideState,
+  scenarioId: GuidanceScenarioId,
+  stepIndex: number,
+  version: number,
+  totalSteps: number
+): GuideState {
+  const now = new Date().toISOString();
+  const existing = prev.scenarioProgress?.[scenarioId];
+  const clamped = Math.max(0, Math.min(Math.max(0, totalSteps - 1), stepIndex));
+  const nextEntry: ScenarioProgress = {
+    version,
+    status: 'IN_PROGRESS',
+    currentStep: clamped,
+    completedSteps: existing?.version === version ? [...existing.completedSteps] : [],
+    skippedSteps: existing?.version === version ? [...existing.skippedSteps] : [],
+    updatedAt: now,
+  };
+  return {
+    ...prev,
+    scenarioProgress: { ...(prev.scenarioProgress || {}), [scenarioId]: nextEntry },
+    updatedAt: now,
+  };
+}
+
+export function dismissScenario(prev: GuideState, scenarioId: GuidanceScenarioId, version: number): GuideState {
+  const now = new Date().toISOString();
+  const existing = prev.scenarioProgress?.[scenarioId];
+  const nextEntry: ScenarioProgress = {
+    version,
+    status: 'SKIPPED',
+    currentStep: existing?.version === version ? existing.currentStep : 0,
+    completedSteps: existing?.version === version ? [...existing.completedSteps] : [],
+    skippedSteps: existing?.version === version ? [...existing.skippedSteps] : [],
+    updatedAt: now,
+  };
+  return {
+    ...prev,
+    scenarioProgress: { ...(prev.scenarioProgress || {}), [scenarioId]: nextEntry },
+    updatedAt: now,
+  };
+}
+
+export function resetScenario(prev: GuideState, scenarioId: GuidanceScenarioId, version: number): GuideState {
+  const now = new Date().toISOString();
+  return {
+    ...prev,
+    scenarioProgress: {
+      ...(prev.scenarioProgress || {}),
+      [scenarioId]: {
+        version,
+        status: 'IN_PROGRESS',
+        currentStep: 0,
+        completedSteps: [],
+        skippedSteps: [],
+        updatedAt: now,
+      },
+    },
+    updatedAt: now,
+  };
+}
+
 /**
  * Conflict-preserving merge between local and server ANDROMEDA GUIDE states:
  * - Logical OR union for hintsDismissed, milestonesCompleted, featuresVisited (progress is never lost).
- * - Newer updatedAt wins for status, tourStep, and hintsEnabled.
+ * - Per-scenario version-aware union merge for completedSteps/skippedSteps.
+ * - Newer updatedAt wins for status, tourStep, hintsEnabled, and guidanceLevel.
  */
 export function mergeGuideStates(local: GuideState, remote: Partial<GuideState>): GuideState {
   const validStatus: GuideStatus[] = ['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED', 'SKIPPED'];
@@ -445,14 +676,40 @@ export function mergeGuideStates(local: GuideState, remote: Partial<GuideState>)
     return out;
   };
 
+  const mergedScenarios: Partial<Record<GuidanceScenarioId, ScenarioProgress>> = {
+    ...(normalizeScenarioMap(local.scenarioProgress)),
+  };
+  const remoteScenarios = normalizeScenarioMap(remote.scenarioProgress);
+  for (const [id, r] of Object.entries(remoteScenarios) as Array<[GuidanceScenarioId, ScenarioProgress]>) {
+    const l = mergedScenarios[id];
+    if (!l || r.version > l.version) {
+      mergedScenarios[id] = r;
+      continue;
+    }
+    if (r.version < l.version) continue;
+    const lMs = Date.parse(l.updatedAt || '');
+    const rMs = Date.parse(r.updatedAt || '');
+    const rNewer = Number.isFinite(rMs) && (!Number.isFinite(lMs) || rMs > lMs);
+    mergedScenarios[id] = {
+      version: l.version,
+      status: rNewer ? r.status : l.status,
+      currentStep: rNewer ? r.currentStep : l.currentStep,
+      completedSteps: Array.from(new Set([...l.completedSteps, ...r.completedSteps])).sort((a, b) => a - b),
+      skippedSteps: Array.from(new Set([...l.skippedSteps, ...r.skippedSteps])).sort((a, b) => a - b),
+      updatedAt: rNewer ? r.updatedAt : l.updatedAt,
+    };
+  }
+
   return {
     version: 1,
     status: remoteIsNewer ? remoteStatus : local.status,
     tourStep: remoteIsNewer && typeof remote.tourStep === 'number' ? Math.max(0, Math.min(5, Math.floor(remote.tourStep))) : local.tourStep,
     hintsEnabled: remoteIsNewer && typeof remote.hintsEnabled === 'boolean' ? remote.hintsEnabled : local.hintsEnabled,
+    guidanceLevel: remoteIsNewer && remote.guidanceLevel ? normalizeGuidanceLevel(remote.guidanceLevel) : getEffectiveGuidanceLevel(local),
     hintsDismissed: union(local.hintsDismissed, remote.hintsDismissed),
     milestonesCompleted: union(local.milestonesCompleted, remote.milestonesCompleted),
     featuresVisited: union(local.featuresVisited, remote.featuresVisited),
+    scenarioProgress: mergedScenarios,
     updatedAt: remoteIsNewer ? String(remote.updatedAt) : local.updatedAt,
   };
 }

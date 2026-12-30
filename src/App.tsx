@@ -46,18 +46,30 @@ import { CrisisScreen } from './components/CrisisScreen';
 import { WelcomeExperience } from './components/guide/WelcomeExperience';
 import { GuidedTour } from './components/guide/GuidedTour';
 import { HelpCenter } from './components/guide/HelpCenter';
+import { GuidanceStepPlayer } from './components/guide/GuidanceStepPlayer';
+import { ModuleGuideBar } from './components/guide/ModuleGuideBar';
 import {
+  advanceScenarioStep,
   buildGuideStorageKey,
   countLocalLifeRings,
   dismissGuideHint,
+  dismissScenario,
+  getEffectiveGuidanceLevel,
   loadGuideState,
   markGuideFeatureVisited,
   mergeGuideStates,
+  resetScenario,
   resolveLifeRingsStorageKey,
   saveGuideState,
+  setGuidanceLevel,
   setGuideHintsEnabled,
   setGuideTourStatus,
+  setScenarioStep,
+  skipScenarioStep,
+  startScenario,
   syncAdaptiveMilestones,
+  type GuidanceLevel,
+  type GuidanceScenarioId,
   type GuideHintId,
   type GuideState,
   type GuideTargetTab,
@@ -213,6 +225,7 @@ export const App: React.FC = () => {
   const [guideHelpOpen, setGuideHelpOpen] = useState(false);
   const [guideHelpTopicId, setGuideHelpTopicId] = useState<string | null>(null);
   const [guideTourOpen, setGuideTourOpen] = useState(false);
+  const [activeScenarioId, setActiveScenarioId] = useState<GuidanceScenarioId | null>(null);
   const [guideActivityTick, setGuideActivityTick] = useState(0);
   const guideUserKey = authStatus?.accountId || activeProfileId || 'local';
   const ringsStorageKey = resolveLifeRingsStorageKey(activeProfileId, authStatus?.accountId);
@@ -833,12 +846,14 @@ export const App: React.FC = () => {
     if (entryStage !== 'workspace') {
       setGuideTourOpen(false);
       setGuideHelpOpen(false);
+      setActiveScenarioId(null);
     }
   }, [entryStage]);
 
   // Android hardware back button: dismiss overlays cleanly before returning to landing
   useEffect(() => {
     return initNativeBackHandler(() => {
+      if (activeScenarioId) { setActiveScenarioId(null); return true; }
       if (guideHelpOpen) { setGuideHelpOpen(false); return true; }
       if (guideTourOpen) { setGuideTourOpen(false); return true; }
       if (consentDialogOpen) { setPendingConsentAction(null); setConsentDialogOpen(false); return true; }
@@ -885,6 +900,16 @@ export const App: React.FC = () => {
 
   const handleToggleGuideHints = useCallback((enabled: boolean) => {
     updateGuideState((prev) => setGuideHintsEnabled(prev, enabled));
+  }, [updateGuideState]);
+
+  const handleSelectGuidanceLevel = useCallback((level: GuidanceLevel) => {
+    updateGuideState((prev) => setGuidanceLevel(prev, level));
+  }, [updateGuideState]);
+
+  const handleOpenScenario = useCallback((scenarioId: GuidanceScenarioId, version: number) => {
+    setGuideHelpOpen(false);
+    updateGuideState((prev) => startScenario(prev, scenarioId, version));
+    setActiveScenarioId(scenarioId);
   }, [updateGuideState]);
 
   const handleOpenHelpTopic = useCallback((topicId?: string) => {
@@ -1124,6 +1149,16 @@ export const App: React.FC = () => {
 
       {activeTab !== 'landing' && activeTab !== 'crisis' && (
         <ErrorBoundary key={activeTab} label={activeTab}>
+        {activeTab !== 'universe' && activeTab !== 'analyzing' && (
+          <ModuleGuideBar
+            activeTab={activeTab}
+            guidanceLevel={getEffectiveGuidanceLevel(guideState)}
+            hintsEnabled={guideHintsEnabled}
+            scenarioProgress={guideState.scenarioProgress}
+            onOpenScenario={handleOpenScenario}
+            onOpenHelp={() => handleOpenHelpTopic()}
+          />
+        )}
         <Suspense
           fallback={
             <main className="page-shell">
@@ -1415,6 +1450,7 @@ export const App: React.FC = () => {
               onOpenHelpCenter={() => handleOpenHelpTopic()}
               onReplayTour={handleStartGuidedTour}
               onToggleHintsEnabled={handleToggleGuideHints}
+              onSelectGuidanceLevel={handleSelectGuidanceLevel}
             />
           )}
         </Suspense>
@@ -1435,11 +1471,30 @@ export const App: React.FC = () => {
         open={guideHelpOpen}
         initialTopicId={guideHelpTopicId}
         guideState={guideState}
+        aiConfigured={health.configured}
+        consentGranted={consent.granted}
         onClose={() => setGuideHelpOpen(false)}
         onNavigateTab={handleNavigateGuideTab}
         onStartTour={handleStartGuidedTour}
         onOpenCrisisHelp={handleOpenHelp}
         onToggleHintsEnabled={handleToggleGuideHints}
+        onSelectGuidanceLevel={handleSelectGuidanceLevel}
+        onOpenScenario={handleOpenScenario}
+        onRequestConsent={() => requestConsentWithCallback()}
+      />
+
+      <GuidanceStepPlayer
+        scenarioId={activeScenarioId}
+        progress={activeScenarioId ? guideState.scenarioProgress?.[activeScenarioId] : undefined}
+        aiConfigured={health.configured}
+        consentGranted={consent.granted}
+        onRequestConsent={() => requestConsentWithCallback()}
+        onAdvance={(id, idx, ver, total) => updateGuideState((prev) => advanceScenarioStep(prev, id, idx, ver, total))}
+        onSkipStep={(id, idx, ver, total) => updateGuideState((prev) => skipScenarioStep(prev, id, idx, ver, total))}
+        onSelectStep={(id, idx, ver, total) => updateGuideState((prev) => setScenarioStep(prev, id, idx, ver, total))}
+        onDismissLater={(id, ver) => updateGuideState((prev) => dismissScenario(prev, id, ver))}
+        onReplay={(id, ver) => updateGuideState((prev) => resetScenario(prev, id, ver))}
+        onClose={() => setActiveScenarioId(null)}
       />
 
       {activeTab === 'crisis' && (
