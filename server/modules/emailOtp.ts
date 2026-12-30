@@ -4,7 +4,7 @@ import { createAuthSessionForAccount, findAccountByUsername, getAccountCount, is
 import { blindIndex } from '../crypto';
 import { db, logAudit } from '../db';
 import { createRateLimiter, sendError } from '../middleware';
-import { isProductionEnvironment } from '../security/core';
+import { isProductionEnvironment, runInSqliteTx } from '../security/core';
 
 export const emailOtpRouter = express.Router();
 
@@ -64,39 +64,41 @@ export function issueEmailOtpChallenge(rawEmail: string): {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
 
-  const recent = db
-    .prepare(
-      "SELECT id, expires_at, resend_after FROM email_otp_challenges WHERE email_hmac = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
-    )
-    .get(emailHmac) as { id: string; expires_at: string; resend_after: string } | undefined;
+  return runInSqliteTx(() => {
+    const recent = db
+      .prepare(
+        "SELECT id, expires_at, resend_after FROM email_otp_challenges WHERE email_hmac = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
+      )
+      .get(emailHmac) as { id: string; expires_at: string; resend_after: string } | undefined;
 
-  if (recent && Date.parse(recent.resend_after) > now) {
-    return {
-      challengeId: recent.id,
-      code: '',
-      expiresAt: recent.expires_at,
-      resendAfter: recent.resend_after,
-      cooldownActive: true,
-    };
-  }
+    if (recent && Date.parse(recent.resend_after) > now) {
+      return {
+        challengeId: recent.id,
+        code: '',
+        expiresAt: recent.expires_at,
+        resendAfter: recent.resend_after,
+        cooldownActive: true,
+      };
+    }
 
-  // Invalidate prior active challenges for this email
-  db.prepare("UPDATE email_otp_challenges SET status = 'superseded' WHERE email_hmac = ? AND status = 'active'").run(emailHmac);
+    // Invalidate prior active challenges for this email
+    db.prepare("UPDATE email_otp_challenges SET status = 'superseded' WHERE email_hmac = ? AND status = 'active'").run(emailHmac);
 
-  const code = String(crypto.randomInt(100000, 1000000)); // CSPRNG 6 digits
-  const salt = crypto.randomBytes(16).toString('hex');
-  const codeHash = hashOtpCode(code, salt);
-  const id = `otp_${now}_${crypto.randomBytes(3).toString('hex')}`;
-  const expiresAt = new Date(now + OTP_TTL_MINUTES * 60_000).toISOString();
-  const resendAfter = new Date(now + OTP_RESEND_COOLDOWN_SEC * 1000).toISOString();
+    const code = String(crypto.randomInt(100000, 1000000)); // CSPRNG 6 digits
+    const salt = crypto.randomBytes(16).toString('hex');
+    const codeHash = hashOtpCode(code, salt);
+    const id = `otp_${now}_${crypto.randomBytes(3).toString('hex')}`;
+    const expiresAt = new Date(now + OTP_TTL_MINUTES * 60_000).toISOString();
+    const resendAfter = new Date(now + OTP_RESEND_COOLDOWN_SEC * 1000).toISOString();
 
-  db.prepare(`
-    INSERT INTO email_otp_challenges (
-      id, email_hmac, code_salt, code_hash, attempts, max_attempts, status, expires_at, resend_after, created_at
-    ) VALUES (?, ?, ?, ?, 0, ?, 'active', ?, ?, ?)
-  `).run(id, emailHmac, salt, codeHash, OTP_MAX_ATTEMPTS, expiresAt, resendAfter, nowIso);
+    db.prepare(`
+      INSERT INTO email_otp_challenges (
+        id, email_hmac, code_salt, code_hash, attempts, max_attempts, status, expires_at, resend_after, created_at
+      ) VALUES (?, ?, ?, ?, 0, ?, 'active', ?, ?, ?)
+    `).run(id, emailHmac, salt, codeHash, OTP_MAX_ATTEMPTS, expiresAt, resendAfter, nowIso);
 
-  return { challengeId: id, code, expiresAt, resendAfter, cooldownActive: false };
+    return { challengeId: id, code, expiresAt, resendAfter, cooldownActive: false };
+  });
 }
 
 emailOtpRouter.post('/request', otpRateLimit, async (req, res) => {
