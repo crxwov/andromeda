@@ -1,21 +1,35 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  getEffectiveGuidanceLevel,
+  getScenarioPercent,
   searchHelpTopics,
   type GuideState,
   type GuideTargetTab,
 } from '../../utils/andromedaGuide';
+import {
+  GUIDANCE_SCENARIOS,
+  type GuidanceLevel,
+  type GuidanceScenarioId,
+} from '../../data/guidanceRegistry';
+import { AiGuidancePanel } from './AiGuidancePanel';
+import { GuidanceLevelPicker } from './GuidanceLevelPicker';
 import { GuideProgressMap } from './GuideProgressMap';
 
 interface HelpCenterProps {
   open: boolean;
   initialTopicId?: string | null;
   guideState: GuideState;
+  aiConfigured?: boolean;
+  consentGranted?: boolean;
   onClose: () => void;
   onNavigateTab: (tab: GuideTargetTab) => void;
   onStartTour: () => void;
   onOpenCrisisHelp: () => void;
   onToggleHintsEnabled?: (enabled: boolean) => void;
+  onSelectGuidanceLevel?: (level: GuidanceLevel) => void;
+  onOpenScenario?: (scenarioId: GuidanceScenarioId, version: number) => void;
+  onRequestConsent?: () => void;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -25,13 +39,19 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
   open,
   initialTopicId,
   guideState,
+  aiConfigured = false,
+  consentGranted = false,
   onClose,
   onNavigateTab,
   onStartTour,
   onOpenCrisisHelp,
   onToggleHintsEnabled,
+  onSelectGuidanceLevel,
+  onOpenScenario,
+  onRequestConsent,
 }) => {
   const [query, setQuery] = useState('');
+  const [tab, setTab] = useState<'topics' | 'scenarios' | 'ai'>('topics');
   const [expandedId, setExpandedId] = useState<string | null>(initialTopicId || 'overview');
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -128,14 +148,36 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
           </button>
         </div>
 
-        <input
-          type="search"
-          className="guide-help-search"
-          placeholder="Поиск по справке..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Поиск по справке"
-        />
+        <div className="g6-tabs" role="tablist" aria-label="Разделы центра помощи">
+          <button type="button" role="tab" aria-selected={tab === 'topics'} className={`g6-tab ${tab === 'topics' ? 'g6-tab--active' : ''}`} onClick={() => setTab('topics')}>
+            Справка
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'scenarios'} className={`g6-tab ${tab === 'scenarios' ? 'g6-tab--active' : ''}`} onClick={() => setTab('scenarios')}>
+            Сценарии ({GUIDANCE_SCENARIOS.length})
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'ai'} className={`g6-tab ${tab === 'ai' ? 'g6-tab--active' : ''}`} onClick={() => setTab('ai')}>
+            Спросить AI
+          </button>
+        </div>
+
+        {tab === 'topics' && (
+          <input
+            type="search"
+            className="guide-help-search"
+            placeholder="Поиск по справке..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Поиск по справке"
+          />
+        )}
+
+        {onSelectGuidanceLevel && (
+          <GuidanceLevelPicker
+            value={getEffectiveGuidanceLevel(guideState)}
+            onChange={onSelectGuidanceLevel}
+            compact
+          />
+        )}
 
         {onToggleHintsEnabled && (
           <div className="guide-pref-row">
@@ -155,17 +197,70 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
           </div>
         )}
 
-        {!query.trim() && (
+        {tab === 'ai' && (
+          <AiGuidancePanel
+            currentModule="help_center"
+            questionTitle="Навигация и работа в ANDROMEDA"
+            questionPrompt="Помоги разобраться, как начать или какой раздел выбрать."
+            staticHint="Начни с раздела «Вселенная» (одна сфера и одна короткая мысль) либо открой вкладку «Сценарии»."
+            staticExamples={['Чем отличаются сфера и звезда?', 'Как понять, что видно партнёру в DUO?']}
+            aiConfigured={aiConfigured}
+            consentGranted={consentGranted}
+            onRequestConsent={onRequestConsent}
+          />
+        )}
+
+        {tab === 'scenarios' && (
+          <div className="guide-help-list">
+            {GUIDANCE_SCENARIOS.map((sc) => {
+              const prog = guideState.scenarioProgress?.[sc.id];
+              const sameVer = prog && prog.version === sc.version;
+              const pct = getScenarioPercent(sameVer ? prog : undefined, sc.steps.length);
+              const statusLabel = sameVer && prog.status === 'COMPLETED'
+                ? 'Завершён'
+                : sameVer && prog.status === 'IN_PROGRESS'
+                  ? `В процессе · ${pct}%`
+                  : sameVer && prog.status === 'SKIPPED'
+                    ? 'Отложен'
+                    : 'Не начат';
+              return (
+                <article key={sc.id} className="g6-scenario-card">
+                  <span className="guide-kicker">{statusLabel} · {sc.steps.length} шаг.</span>
+                  <strong className="g6-bar-title">{sc.title}</strong>
+                  <p className="g6-bar-desc">{sc.summary}</p>
+                  <div className="g6-scenario-foot">
+                    <span className="guide-pref-desc">{sc.privacyNote}</span>
+                    {onOpenScenario && (
+                      <button
+                        type="button"
+                        className="guide-btn-secondary"
+                        style={{ minHeight: 36, padding: '0.3rem 0.85rem', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          onClose();
+                          onOpenScenario(sc.id, sc.version);
+                        }}
+                      >
+                        {sameVer && prog.status === 'IN_PROGRESS' ? 'Продолжить' : sameVer && prog.status === 'COMPLETED' ? 'Повторить' : 'Начать'}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {tab === 'topics' && !query.trim() && (
           <GuideProgressMap
             state={guideState}
-            onNavigate={(tab) => {
+            onNavigate={(tabId) => {
               onClose();
-              onNavigateTab(tab);
+              onNavigateTab(tabId);
             }}
           />
         )}
 
-        <div className="guide-help-list">
+        {tab === 'topics' && <div className="guide-help-list">
           {topics.length === 0 ? (
             <p className="guide-empty__body" style={{ padding: '0.5rem 0' }}>
               По запросу «{query}» ничего не нашлось. Попробуй слова «сфера», «запись», «AI», «DUO» или «календарь».
@@ -227,7 +322,7 @@ export const HelpCenter: React.FC<HelpCenterProps> = ({
               );
             })
           )}
-        </div>
+        </div>}
 
         <div className="guide-crisis-footer">
           <span className="guide-map-hint">Нужна срочная поддержка человека?</span>

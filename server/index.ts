@@ -149,7 +149,7 @@ import { migratePhase10 } from './migrations/phase10';
 import { migrateSessionHashing } from './migrations/sessionHashing';
 import { migrateAuthInvites } from './migrations/authInvites';
 import { migrateDataHygiene } from './migrations/dataHygiene';
-import { migrateGuideState } from './migrations/guideState';
+import { migrateGuideState, migrateGuideStateV2 } from './migrations/guideState';
 import {
   flushPendingFileDeletions,
   persistDeletionTombstones,
@@ -187,6 +187,7 @@ migrateSessionHashing(db);
 migrateAuthInvites(db);
 migrateDataHygiene(db);
 migrateGuideState(db);
+migrateGuideStateV2(db);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {

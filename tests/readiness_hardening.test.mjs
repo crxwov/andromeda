@@ -33,7 +33,7 @@ async function waitHealth(url) {
   throw new Error('Server failed to start: ' + url);
 }
 
-test('Deterministic /api/health schemaVersion resolves guide_state_v1 even with same-millisecond migrations', async () => {
+test('Deterministic /api/health schemaVersion resolves guide_state_v2 even with same-millisecond migrations', async () => {
   const aiClientSrc = fs.readFileSync(path.join(ROOT, 'server/aiClient.ts'), 'utf8');
   assert.match(aiClientSrc, /ORDER BY applied_at DESC, rowid DESC LIMIT 1/);
 
@@ -60,7 +60,7 @@ test('Deterministic /api/health schemaVersion resolves guide_state_v1 even with 
 
   try {
     const health = await waitHealth(`${base}/api/health`);
-    assert.equal(health.schemaVersion, 'guide_state_v1');
+    assert.equal(health.schemaVersion, 'guide_state_v2');
     assert.equal(health.singleUserDemoMode, false);
     assert.equal(health.minorsCareEnabled, false);
     assert.equal(health.encryptionEnabled, true);

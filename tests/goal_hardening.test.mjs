@@ -69,6 +69,7 @@ test('Goal Hardening — Dynamic /api/health schemaVersion & Safe Multimodal PDF
   try {
     const health = await waitUp(base);
     assert.ok(
+      health.schemaVersion === 'guide_state_v2' ||
       health.schemaVersion === 'guide_state_v1' ||
       health.schemaVersion === 'data_hygiene_v1' ||
         health.schemaVersion === 'auth_invites_v1' ||

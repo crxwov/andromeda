@@ -11,6 +11,7 @@ import type {
 import { DOMAINS, FEAR_CATALOG, getAllAssessmentQuestions } from '../data/assessmentBank';
 import { apiRequest } from '../utils/api';
 import { ArrowLeftIcon, ArrowRightIcon, ListIcon, PlusIcon, TrashIcon } from './Icons';
+import { QuestionHelpDrawer } from './guide/QuestionHelpDrawer';
 
 interface AssessmentViewProps {
   profile: UserProfile;
@@ -688,6 +689,20 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
               </div>
 
               <h2 className="question-title">{resolvePrompt(currentQuestion)}</h2>
+
+              <QuestionHelpDrawer
+                key={`qhelp-${currentQuestion.id}`}
+                domainId={currentQuestion.domainId}
+                questionTitle={resolvePrompt(currentQuestion)}
+                aiConfigured={aiConfigured}
+                consentGranted={consentGranted}
+                onRequestConsent={onRequestConsent}
+                onInsertExample={
+                  currentQuestion.kind === 'choice'
+                    ? undefined
+                    : (example) => setDraftText((prev) => (prev.trim() ? prev : example))
+                }
+              />
 
               {currentQuestion.guidance && (
                 <p className="question-guidance">{currentQuestion.guidance}</p>
