@@ -189,6 +189,14 @@ migrateDataHygiene(db);
 migrateGuideState(db);
 migrateGuideStateV2(db);
 
+// Additive performance indexes (idempotent; preserves deterministic schemaVersion 'guide_state_v2')
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_universe_nodes_prof_arch_updated ON universe_nodes(profile_id, archived, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_universe_nodes_prof_arch_kind ON universe_nodes(profile_id, archived, node_kind);
+  CREATE INDEX IF NOT EXISTS idx_v2_memory_prof_del_updated ON v2_memory_items(profile_id, deleted_at, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_otp_expires ON email_otp_challenges(expires_at);
+`);
+
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
   try {
     process.loadEnvFile?.();
@@ -580,7 +588,7 @@ app.post('/api/auth/change-password', authRateLimit, (req, res) => {
   }
 });
 
-app.post('/api/auth/disable', (req, res) => {
+app.post('/api/auth/disable', authRateLimit, (req, res) => {
   try {
     disableAuthAccount(getAuthToken(req));
     res.json({ ok: true });
@@ -603,7 +611,7 @@ app.patch('/api/auth/auto-lock', (req, res) => {
 });
 
 // Server-side AI settings (SEC-03: owner-only, password re-auth, URL allowlist, key reset on host change)
-app.post('/api/settings/server-ai', (req, res) => {
+app.post('/api/settings/server-ai', authRateLimit, (req, res) => {
   try {
     const token = getAuthToken(req);
     const st = validateAndTouchSession(token);
@@ -790,8 +798,47 @@ app.post('/api/consent', (req, res) => {
 });
 
 // Assessment & Fears
+function sendMaybePaginated<T>(req: express.Request, res: express.Response, items: T[]): void {
+  const total = items.length;
+  res.setHeader('X-Total-Count', String(total));
+  const rawLimit = req.query.limit;
+  const rawOffset = req.query.offset;
+  if (rawLimit === undefined && rawOffset === undefined) {
+    res.setHeader('X-Has-More', 'false');
+    res.json(items);
+    return;
+  }
+  const offset = Math.max(0, Number.isFinite(Number(rawOffset)) ? Math.floor(Number(rawOffset)) : 0);
+  const limitNum = rawLimit !== undefined ? Number(rawLimit) : total;
+  const limit = Math.max(1, Math.min(2000, Number.isFinite(limitNum) ? Math.floor(limitNum) : total || 1));
+  const page = items.slice(offset, offset + limit);
+  res.setHeader('X-Has-More', offset + page.length < total ? 'true' : 'false');
+  res.json(page);
+}
+
+app.get('/api/bootstrap', (req, res) => {
+  const profile = resolveProfile(req);
+  const pid = profile.id;
+  res.json({
+    profileId: pid,
+    consent: getConsent(pid),
+    answers: listAnswers(pid),
+    fears: listFears(pid),
+    habitAnswers: listHabitAnswers(pid),
+    habitCravings: listHabitCravings(pid),
+    habitPlans: listHabitPlans(pid),
+    reports: listReports(pid),
+    conversations: listConversations(pid),
+    goals: listGoals(pid),
+    calendarEvents: listCalendarEvents(pid),
+    checkins: listCheckins(pid),
+    reviews: listPeriodReviews(pid),
+    reminders: getReminderSettings(pid),
+  });
+});
+
 app.get('/api/answers', (req, res) => {
-  res.json(listAnswers(resolveProfile(req).id));
+  sendMaybePaginated(req, res, listAnswers(resolveProfile(req).id));
 });
 
 app.post('/api/answers', (req, res) => {
@@ -958,7 +1005,7 @@ app.post('/api/interview/probe', async (req, res) => {
 
 // Reports
 app.get('/api/reports', (req, res) => {
-  res.json(listReports(resolveProfile(req).id));
+  sendMaybePaginated(req, res, listReports(resolveProfile(req).id));
 });
 
 app.post('/api/report/analyze', aiRateLimit, async (req, res) => {
@@ -1010,7 +1057,7 @@ app.delete('/api/assistant/conversations/:id', (req, res) => {
 });
 
 app.get('/api/assistant/conversations/:id/messages', (req, res) => {
-  res.json(listMessages(resolveProfile(req).id, req.params.id));
+  sendMaybePaginated(req, res, listMessages(resolveProfile(req).id, req.params.id));
 });
 
 app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
@@ -1042,13 +1089,13 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
     }
   }
   const history = listMessages(profile.id, convId);
-  const userMsg = appendMessage(profile.id, {
+  const userMsgDraft = {
     id: `msg_${crypto.randomUUID()}_u`,
     conversationId: convId,
-    role: 'user',
+    role: 'user' as const,
     content: text.trim(),
     createdAt: new Date().toISOString(),
-  });
+  };
 
   try {
     const aiOut = await generateAssistantReply({
@@ -1063,26 +1110,33 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
       addClinicalAlert(profile.id, 'CARE MODE · Помощник', 'Критический сигнал безопасности в диалоге с помощником.');
     }
 
-    const assistantMsg = appendMessage(profile.id, {
+    const assistantMsgDraft = {
       id: `msg_${crypto.randomUUID()}_a`,
       conversationId: convId,
-      role: aiOut.crisisTriggered ? 'system_crisis' : 'assistant',
+      role: (aiOut.crisisTriggered ? 'system_crisis' : 'assistant') as 'system_crisis' | 'assistant',
       content: aiOut.replyText,
       structuredPlan: aiOut.structuredPlan,
       suggestedGoalTitle: aiOut.suggestedGoalTitle,
       evidenceBasis: aiOut.evidenceBasis,
       crisisTriggered: aiOut.crisisTriggered,
       createdAt: new Date().toISOString(),
-    });
+    };
 
-    const payload = { userMsg, assistantMsg };
-    if (idemRaw) {
-      const nowIso = new Date().toISOString();
-      const expIso = new Date(Date.now() + 24 * 3600_000).toISOString();
-      db.prepare(
-        'INSERT OR IGNORE INTO idempotency_keys (key, profile_id, route, request_hash, status_code, response_enc, created_at, expires_at) VALUES (?, ?, ?, ?, 200, ?, ?, ?)'
-      ).run(idemRaw, profile.id, idemRoute, reqHash, encryptSensitive(JSON.stringify(payload)) || '', nowIso, expIso);
-    }
+    // Persist user + assistant messages and idempotency record atomically only after reply succeeds
+    // so retrying after an AI failure/timeout never duplicates the user message.
+    const payload = runInSqliteTx(() => {
+      const userMsg = appendMessage(profile.id, userMsgDraft);
+      const assistantMsg = appendMessage(profile.id, assistantMsgDraft);
+      const out = { userMsg, assistantMsg };
+      if (idemRaw) {
+        const nowIso = new Date().toISOString();
+        const expIso = new Date(Date.now() + 24 * 3600_000).toISOString();
+        db.prepare(
+          'INSERT OR IGNORE INTO idempotency_keys (key, profile_id, route, request_hash, status_code, response_enc, created_at, expires_at) VALUES (?, ?, ?, ?, 200, ?, ?, ?)'
+        ).run(idemRaw, profile.id, idemRoute, reqHash, encryptSensitive(JSON.stringify(out)) || '', nowIso, expIso);
+      }
+      return out;
+    });
     res.json(payload);
   } catch (err) {
     sendError(res, err, 'Ошибка при обращении к персональному помощнику.');
@@ -1091,7 +1145,7 @@ app.post('/api/assistant/conversations/:id/messages', async (req, res) => {
 
 // Goals
 app.get('/api/goals', (req, res) => {
-  res.json(listGoals(resolveProfile(req).id));
+  sendMaybePaginated(req, res, listGoals(resolveProfile(req).id));
 });
 
 app.post('/api/goals', (req, res) => {
@@ -1166,7 +1220,7 @@ app.delete('/api/goals/:id', (req, res) => {
 
 // Calendar & ICS
 app.get('/api/calendar', (req, res) => {
-  res.json(listCalendarEvents(resolveProfile(req).id));
+  sendMaybePaginated(req, res, listCalendarEvents(resolveProfile(req).id));
 });
 
 app.post('/api/calendar', (req, res) => {
@@ -1231,7 +1285,7 @@ app.get('/api/calendar/export.ics', (req, res) => {
 
 // State Tracker & Period Reviews
 app.get('/api/checkins', (req, res) => {
-  res.json(listCheckins(resolveProfile(req).id));
+  sendMaybePaginated(req, res, listCheckins(resolveProfile(req).id));
 });
 
 app.post('/api/checkins', (req, res) => {
@@ -1263,23 +1317,23 @@ app.post('/api/checkins', (req, res) => {
     createdAt: body.createdAt || now,
   };
   draft.crisisTriggered = detectCheckinCrisis(draft);
-  saveCheckin(draft);
-
-  if (draft.crisisTriggered && profile.mode === 'care') {
-    addClinicalAlert(profile.id, `CARE MODE · Трекер (${draft.date})`, 'Сигнал безопасности в контрольной записи.');
-  }
-
-  upsertCalendarEvent({
-    id: `cal_chk_${draft.id}`,
-    profileId: profile.id,
-    title: `Контрольная запись: ${draft.moodLabel}`,
-    notes: draft.mainEvent ? `Событие: ${draft.mainEvent}` : 'Запись трекера состояния',
-    kind: 'checkin_marker',
-    date: draft.date,
-    recurrence: 'none',
-    completed: true,
-    completedAt: now,
-    createdAt: now,
+  runInSqliteTx(() => {
+    saveCheckin(draft);
+    if (draft.crisisTriggered && profile.mode === 'care') {
+      addClinicalAlert(profile.id, `CARE MODE · Трекер (${draft.date})`, 'Сигнал безопасности в контрольной записи.');
+    }
+    upsertCalendarEvent({
+      id: `cal_chk_${draft.id}`,
+      profileId: profile.id,
+      title: `Контрольная запись: ${draft.moodLabel}`,
+      notes: draft.mainEvent ? `Событие: ${draft.mainEvent}` : 'Запись трекера состояния',
+      kind: 'checkin_marker',
+      date: draft.date,
+      recurrence: 'none',
+      completed: true,
+      completedAt: now,
+      createdAt: now,
+    });
   });
 
   res.json(draft);
@@ -1291,7 +1345,7 @@ app.delete('/api/checkins/:id', (req, res) => {
 });
 
 app.get('/api/reviews', (req, res) => {
-  res.json(listPeriodReviews(resolveProfile(req).id));
+  sendMaybePaginated(req, res, listPeriodReviews(resolveProfile(req).id));
 });
 
 app.post('/api/reviews/generate', async (req, res) => {
@@ -1633,3 +1687,6 @@ const shutdown = () => {
 };
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] Unhandled promise rejection:', reason instanceof Error ? reason.message : 'unknown_error');
+});

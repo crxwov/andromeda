@@ -66,6 +66,14 @@ const SOLO_MORE_TABS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'goals', label: 'Цели' },
   { id: 'assessment', label: 'Исследование' },
   { id: 'analytics', label: 'Аналитика' },
+  { id: 'reports', label: 'Отчёты' },
+  { id: 'ecosystem', label: 'Экосистема 2.0' },
+  { id: 'mind', label: 'Мышление' },
+  { id: 'life', label: 'Жизнь' },
+  { id: 'skills', label: 'Навыки' },
+  { id: 'wear', label: 'Биометрия' },
+  { id: 'voice', label: 'Голос (архив)' },
+  { id: 'studio', label: 'Студия' },
 ];
 
 function resolveSpaceGroup(tab: WorkspaceTab, profileMode: UserProfile['mode']): SpaceGroupId {
@@ -126,6 +134,15 @@ export const Header: React.FC<HeaderProps> = ({
     updateHudConfig({ customAccent: hex === '#ffffff' ? null : hex });
   };
   const moreWrapRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -338,6 +355,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div
           className="mobile-header-sheet"
           role="dialog"
+          aria-modal="true"
           aria-label="Меню ANDROMEDA"
           onClick={() => setMobileMenuOpen(false)}
         >
@@ -572,6 +590,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div
               className="mobile-more-sheet"
               role="dialog"
+              aria-modal="true"
               aria-label="Дополнительные разделы"
             >
               <div className="mobile-more-sheet__head">

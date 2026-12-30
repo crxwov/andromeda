@@ -391,50 +391,37 @@ export const App: React.FC = () => {
     const epoch = ++loadEpochRef.current;
     setApiProfileId(pid);
     try {
-      const [
-        cns,
-        ans,
-        frs,
-        hAns,
-        hCrav,
-        hPlans,
-        reps,
-        convs,
-        gls,
-        cal,
-        chks,
-        revs,
-        rems,
-      ] = await Promise.all([
-        apiRequest<AiConsentRecord>('/api/consent'),
-        apiRequest<AnswerEntry[]>('/api/answers'),
-        apiRequest<FearEntry[]>('/api/fears'),
-        apiRequest<HabitAnswer[]>('/api/habits/answers'),
-        apiRequest<HabitCravingLog[]>('/api/habits/cravings'),
-        apiRequest<HabitActionPlan[]>('/api/habits/plans'),
-        apiRequest<AnalyticalReport[]>('/api/reports'),
-        apiRequest<AssistantConversation[]>('/api/assistant/conversations'),
-        apiRequest<PersonalGoal[]>('/api/goals'),
-        apiRequest<CalendarEventItem[]>('/api/calendar'),
-        apiRequest<StateCheckin[]>('/api/checkins'),
-        apiRequest<PeriodReview[]>('/api/reviews'),
-        apiRequest<ReminderSettings>('/api/reminders'),
-      ]);
+      const boot = await apiRequest<{
+        profileId: string;
+        consent: AiConsentRecord;
+        answers: AnswerEntry[];
+        fears: FearEntry[];
+        habitAnswers: HabitAnswer[];
+        habitCravings: HabitCravingLog[];
+        habitPlans: HabitActionPlan[];
+        reports: AnalyticalReport[];
+        conversations: AssistantConversation[];
+        goals: PersonalGoal[];
+        calendarEvents: CalendarEventItem[];
+        checkins: StateCheckin[];
+        reviews: PeriodReview[];
+        reminders: ReminderSettings;
+      }>('/api/bootstrap');
       // Discard late responses if user switched profile or logged out mid-flight
       if (epoch !== loadEpochRef.current) return;
-      setConsent(cns);
-      setAnswers(ans);
-      setFears(frs);
-      setHabitAnswers(hAns);
-      setHabitCravings(hCrav);
-      setHabitPlans(hPlans);
-      setReports(reps);
-      setConversations(convs);
-      setGoals(gls);
-      setCalendarEvents(cal);
-      setCheckins(chks);
-      setReviews(revs);
-      setReminders(rems);
+      setConsent(boot.consent);
+      setAnswers(boot.answers);
+      setFears(boot.fears);
+      setHabitAnswers(boot.habitAnswers);
+      setHabitCravings(boot.habitCravings);
+      setHabitPlans(boot.habitPlans);
+      setReports(boot.reports);
+      setConversations(boot.conversations);
+      setGoals(boot.goals);
+      setCalendarEvents(boot.calendarEvents);
+      setCheckins(boot.checkins);
+      setReviews(boot.reviews);
+      setReminders(boot.reminders);
       setServerUnreachable(false);
     } catch (err) {
       if (err && typeof err === 'object' && 'code' in err && (err as { code?: string }).code === 'NETWORK_ERROR') {
@@ -444,7 +431,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const clearPrivateReactState = useCallback(() => {
+  const clearPrivateReactState = useCallback((preserveDrafts = false) => {
     loadEpochRef.current += 1;
     setProfiles([DEFAULT_PROFILE]);
     setActiveProfileId('personal-default');
@@ -468,12 +455,15 @@ export const App: React.FC = () => {
     try {
       localStorage.removeItem('deep-profile:active-profile');
     } catch {}
-    clearAllProfileDrafts();
+    // Preserve unsaved drafts across 401 session expiry; wipe them on explicit logout.
+    if (!preserveDrafts) {
+      clearAllProfileDrafts();
+    }
   }, []);
 
   useEffect(() => {
     setOnAuthRequired((expired) => {
-      clearPrivateReactState();
+      clearPrivateReactState(Boolean(expired));
       if (expired) setSessionExpired(true);
       void refreshAuthStatus();
     });
@@ -1313,6 +1303,7 @@ export const App: React.FC = () => {
 
           {activeTab === 'assessment' && (
             <AssessmentView
+              key={activeProfile.id}
               profile={activeProfile}
               answers={answers}
               fears={fears}
@@ -1358,6 +1349,7 @@ export const App: React.FC = () => {
 
           {activeTab === 'assistant' && (
             <AssistantView
+              key={activeProfile.id}
               profile={activeProfile}
               conversations={conversations}
               answersCount={answers.length}
@@ -1384,6 +1376,7 @@ export const App: React.FC = () => {
 
           {activeTab === 'goals' && (
             <GoalsView
+              key={activeProfile.id}
               goals={goals}
               consentGranted={consent.granted}
               onGoalsChanged={() => void apiRequest<PersonalGoal[]>('/api/goals').then(setGoals)}

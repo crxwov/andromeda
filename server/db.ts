@@ -343,6 +343,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_goals_profile_updated ON goals(profile_id, updated_at);
   CREATE INDEX IF NOT EXISTS idx_calendar_events_profile_date ON calendar_events(profile_id, date);
   CREATE INDEX IF NOT EXISTS idx_state_checkins_profile_date ON state_checkins(profile_id, date);
+  CREATE INDEX IF NOT EXISTS idx_calendar_events_profile_goal ON calendar_events(profile_id, goal_id);
+  CREATE INDEX IF NOT EXISTS idx_reports_profile_created ON reports(profile_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_habit_cravings_profile_date ON habit_cravings(profile_id, date DESC);
+  CREATE INDEX IF NOT EXISTS idx_period_reviews_profile_created ON period_reviews(profile_id, created_at DESC);
 `);
 
 function ensureColumn(tableName: string, columnName: string, columnDef: string): void {
@@ -661,26 +665,41 @@ export function listFears(profileId: string): FearEntry[] {
   }));
 }
 
+function withSavepoint<T>(name: string, fn: () => T): T {
+  db.exec(`SAVEPOINT ${name};`);
+  try {
+    const out = fn();
+    db.exec(`RELEASE SAVEPOINT ${name};`);
+    return out;
+  } catch (err) {
+    try { db.exec(`ROLLBACK TO SAVEPOINT ${name};`); } catch {}
+    try { db.exec(`RELEASE SAVEPOINT ${name};`); } catch {}
+    throw err;
+  }
+}
+
 export function saveFears(profileId: string, fears: FearEntry[]): FearEntry[] {
   const now = new Date().toISOString();
-  db.prepare('DELETE FROM fear_entries WHERE profile_id = ?').run(profileId);
   const stmt = db.prepare(`
     INSERT INTO fear_entries (id, profile_id, name, is_custom, origin, frequency, intensity, actions_taken, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  for (const f of fears) {
-    stmt.run(
-      f.id,
-      profileId,
-      encryptSensitive(f.name) || '',
-      f.isCustom ? 1 : 0,
-      encryptSensitive(f.origin) || '',
-      f.frequency,
-      f.intensity,
-      encryptSensitive(f.actionsTaken) || '',
-      now
-    );
-  }
+  withSavepoint('sp_save_fears', () => {
+    db.prepare('DELETE FROM fear_entries WHERE profile_id = ?').run(profileId);
+    for (const f of fears) {
+      stmt.run(
+        f.id,
+        profileId,
+        encryptSensitive(f.name) || '',
+        f.isCustom ? 1 : 0,
+        encryptSensitive(f.origin) || '',
+        f.frequency,
+        f.intensity,
+        encryptSensitive(f.actionsTaken) || '',
+        now
+      );
+    }
+  });
   return fears;
 }
 
@@ -829,24 +848,26 @@ export function listMessages(profileId: string, conversationId: string): Assista
 }
 
 export function appendMessage(profileId: string, msg: AssistantMessage): AssistantMessage {
-  db.prepare(`
-    INSERT INTO ai_messages (
-      id, conversation_id, profile_id, role, content, structured_plan_json,
-      suggested_goal_title, evidence_basis, crisis_triggered, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    msg.id,
-    msg.conversationId,
-    profileId,
-    msg.role,
-    encryptSensitive(msg.content) || '',
-    msg.structuredPlan ? encryptSensitive(JSON.stringify(msg.structuredPlan)) : null,
-    msg.suggestedGoalTitle ?? null,
-    msg.evidenceBasis ?? null,
-    msg.crisisTriggered ? 1 : 0,
-    msg.createdAt
-  );
-  db.prepare('UPDATE ai_conversations SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), msg.conversationId);
+  withSavepoint('sp_append_msg', () => {
+    db.prepare(`
+      INSERT INTO ai_messages (
+        id, conversation_id, profile_id, role, content, structured_plan_json,
+        suggested_goal_title, evidence_basis, crisis_triggered, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      msg.id,
+      msg.conversationId,
+      profileId,
+      msg.role,
+      encryptSensitive(msg.content) || '',
+      msg.structuredPlan ? encryptSensitive(JSON.stringify(msg.structuredPlan)) : null,
+      msg.suggestedGoalTitle ?? null,
+      msg.evidenceBasis ?? null,
+      msg.crisisTriggered ? 1 : 0,
+      msg.createdAt
+    );
+    db.prepare('UPDATE ai_conversations SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), msg.conversationId);
+  });
   return msg;
 }
 

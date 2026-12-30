@@ -738,6 +738,18 @@ relationshipsRouter.post('/:relId/items', (req, res) => {
   const now = new Date().toISOString();
   const id = String(payload.id || `rsi_${Date.now()}`);
 
+  // Reject cross-relationship ID collision (prevents IDOR overwrite via global PRIMARY KEY)
+  const ownerCheck = db
+    .prepare('SELECT relationship_id FROM relationship_shared_items WHERE id = ?')
+    .get(id) as { relationship_id: string } | undefined;
+  if (ownerCheck && ownerCheck.relationship_id !== req.params.relId) {
+    res.status(409).json({
+      code: 'ITEM_ID_CONFLICT',
+      message: 'Указанный идентификатор записи уже используется в другом пространстве.',
+    });
+    return;
+  }
+
   const existingRow = db
     .prepare('SELECT payload_enc FROM relationship_shared_items WHERE id = ? AND relationship_id = ?')
     .get(id, req.params.relId) as { payload_enc: string } | undefined;
@@ -801,11 +813,18 @@ relationshipsRouter.post('/:relId/items', (req, res) => {
     }
   }
 
-  db.prepare(`
-    INSERT INTO relationship_shared_items (id, relationship_id, item_type, payload_enc, created_at)
-    VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET payload_enc = excluded.payload_enc
-  `).run(id, req.params.relId, itemType, encryptSensitive(JSON.stringify(mergedPayload)) || '{}', now);
+  const upsertRes = db
+    .prepare(`
+      INSERT INTO relationship_shared_items (id, relationship_id, item_type, payload_enc, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload_enc = excluded.payload_enc
+      WHERE relationship_shared_items.relationship_id = excluded.relationship_id
+    `)
+    .run(id, req.params.relId, itemType, encryptSensitive(JSON.stringify(mergedPayload)) || '{}', now);
+  if (!upsertRes.changes) {
+    res.status(409).json({ code: 'ITEM_ID_CONFLICT', message: 'Не удалось обновить запись чужого пространства.' });
+    return;
+  }
 
   res.json(mergedPayload);
 });

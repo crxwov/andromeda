@@ -169,6 +169,7 @@ export function startReminderScheduler(): void {
   schedulerTimer = setInterval(() => {
     void runReminderSchedulerTick().catch(() => {});
   }, 30000);
+  schedulerTimer.unref?.();
 }
 
 export function stopReminderScheduler(): void {

@@ -509,7 +509,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       )}
 
       {missedModalTask && (
-        <section className="surface-card surface-card--elevated" style={{ borderColor: 'var(--accent)' }}>
+        <section
+          className="surface-card surface-card--elevated"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Корректировка шага: ${missedModalTask.title}`}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setMissedModalTask(null);
+          }}
+          style={{ borderColor: 'var(--accent)' }}
+        >
           <span className="card-kicker">Бережная корректировка шага (без обвинений)</span>
           <h2 className="card-heading">Задача: «{missedModalTask.title}»</h2>
           <p className="muted-text">
@@ -518,6 +527,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           <input
             type="text"
             className="field-input"
+            aria-label="Что помешало выполнить задачу"
             value={missedReason}
             onChange={(e) => setMissedReason(e.target.value)}
             placeholder="Например: не хватило сил вечером, было слишком тревожно начать..."

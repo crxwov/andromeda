@@ -101,8 +101,8 @@ export const UniverseView: React.FC<UniverseViewProps> = ({
   const [multiverseBranches, setMultiverseBranches] = useState<Array<{ id: string; title: string; kind: string }>>([]);
   const [proposals, setProposals] = useState<UniverseProposal[]>([]);
   const [prefs, setPrefs] = useState<UniversePreferences>({ ...DEFAULT_PREFS, profileId });
-  const [searchQuery] = useState('');
-  const [includeArchived] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(initialFocusNodeId || null);
   const [focusModeOnly, setFocusModeOnly] = useState(false);
@@ -219,8 +219,8 @@ export const UniverseView: React.FC<UniverseViewProps> = ({
   const [mergeTargetId, setMergeTargetId] = useState('');
   const [linkTargetId, setLinkTargetId] = useState('');
   const [linkKind, setLinkKind] = useState<UniverseRelationKind>('resonates');
-  const [, setUndoStack] = useState<UndoAction[]>([]);
-  const [, setRedoStack] = useState<UndoAction[]>([]);
+  const [undoStack, setUndoStack] = useState<UndoAction[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoAction[]>([]);
   const [busyAi, setBusyAi] = useState(false);
   const [totalNodesCount, setTotalNodesCount] = useState(0);
   const [graphTruncated, setGraphTruncated] = useState(false);
@@ -296,13 +296,23 @@ export const UniverseView: React.FC<UniverseViewProps> = ({
     void apiRequest<{ preferences: UniversePreferences }>('/api/universe/bootstrap')
       .then((res) => {
         if (active && res.preferences) setPrefs(res.preferences);
-        return Promise.all([loadGraph('', false), loadProposals()]);
+        return loadProposals();
       })
       .catch((err) => {
         if (active) setErrorMsg(err instanceof Error ? err.message : 'Ошибка загрузки личной вселенной.');
       });
-return () => { active = false; };
-  }, [profileId, loadGraph, loadProposals]);
+    return () => { active = false; };
+  }, [profileId, loadProposals]);
+
+  useEffect(() => {
+    const delay = searchQuery.trim() ? 220 : 0;
+    const timer = window.setTimeout(() => {
+      void loadGraph(searchQuery, includeArchived, 0).catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Ошибка загрузки графа вселенной.');
+      });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [profileId, searchQuery, includeArchived, loadGraph]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -512,13 +522,45 @@ return () => window.removeEventListener('click', onOutside);
     setStatusBanner('Объекты объединены без потери связей и истории.');
   };
 
+  const handleUndo = async () => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setUndoStack((prev) => prev.slice(0, -1));
+    try {
+      await last.undo();
+      setRedoStack((prev) => [...prev.slice(-19), last]);
+      await loadGraph();
+      setStatusBanner(`Отменено: ${last.label}`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось отменить действие.');
+    }
+  };
+
+  const handleRedo = async () => {
+    const last = redoStack[redoStack.length - 1];
+    if (!last) return;
+    setRedoStack((prev) => prev.slice(0, -1));
+    try {
+      await last.redo();
+      setUndoStack((prev) => [...prev.slice(-19), last]);
+      await loadGraph();
+      setStatusBanner(`Повторено: ${last.label}`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Не удалось повторить действие.');
+    }
+  };
+
   const handleGenerateProposals = async () => {
     if (!consentGranted) { onRequestConsent(); return; }
     if (!aiConfigured) { onOpenAiSettings(); return; }
     setBusyAi(true);
     setErrorMsg(null);
     try {
-      await apiRequest('/api/universe/proposals/generate', { method: 'POST' });
+      await apiRequest('/api/universe/proposals/generate', {
+        method: 'POST',
+        body: JSON.stringify({ prompt: aiDraftPrompt.trim() || undefined }),
+      });
+      setAiDraftPrompt('');
       await loadProposals();
       setSubMode('proposals');
       setStatusBanner('AI Core подготовил проверяемые предложения (подтверждение остаётся за вами).');
@@ -598,7 +640,47 @@ return () => window.removeEventListener('click', onOutside);
           </button>
         </div>
 
-        <div className="universe-toolbar-group">
+        <div className="universe-toolbar-group" style={{ flexWrap: 'wrap' }}>
+          <input
+            type="search"
+            className="field-input"
+            aria-label="Поиск по объектам вселенной"
+            placeholder="Поиск звёзд..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            style={{ minHeight: 34, padding: '0.28rem 0.65rem', width: 'clamp(120px, 18vw, 200px)', fontSize: '0.8rem' }}
+          />
+          {searchQuery && (
+            <button type="button" className="universe-pill" aria-label="Очистить поиск" onClick={() => setSearchQuery('')}>
+              Сброс
+            </button>
+          )}
+          <button
+            type="button"
+            className={`universe-pill ${includeArchived ? 'universe-pill--active' : ''}`}
+            aria-pressed={includeArchived}
+            onClick={() => setIncludeArchived((v) => !v)}
+          >
+            Архив
+          </button>
+          <button
+            type="button"
+            className={`universe-pill ${prefs.accessibleListMode ? 'universe-pill--active' : ''}`}
+            aria-pressed={prefs.accessibleListMode}
+            onClick={() => void updatePref({ accessibleListMode: !prefs.accessibleListMode })}
+          >
+            Список
+          </button>
+          {undoStack.length > 0 && (
+            <button type="button" className="universe-pill" aria-label="Отменить последнее действие" onClick={() => void handleUndo()}>
+              Отменить
+            </button>
+          )}
+          {redoStack.length > 0 && (
+            <button type="button" className="universe-pill" aria-label="Повторить отменённое действие" onClick={() => void handleRedo()}>
+              Повторить
+            </button>
+          )}
           <button type="button" className="universe-pill universe-pill--accent" onClick={() => setShowCreateForm((v) => !v)}>
             + Создать
           </button>
@@ -634,7 +716,7 @@ return () => window.removeEventListener('click', onOutside);
       {statusBanner && (
         <div style={{ padding: '0.42rem 1.1rem', fontSize: '0.8rem', background: 'rgba(106,169,255,0.16)', borderBottom: '1px solid rgba(106,169,255,0.28)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>{statusBanner}</span>
-          <button type="button" className="universe-crumb-btn" onClick={() => setStatusBanner(null)}>×</button>
+          <button type="button" className="universe-crumb-btn" aria-label="Закрыть уведомление" onClick={() => setStatusBanner(null)}>×</button>
         </div>
       )}
       {((progressiveStatus && progressiveStatus.phase !== 'ready') || (graphTruncated && totalNodesCount > nodes.length)) && (
@@ -663,7 +745,7 @@ return () => window.removeEventListener('click', onOutside);
       {errorMsg && (
         <div style={{ padding: '0.45rem 1.1rem', fontSize: '0.8rem', background: 'rgba(255,105,97,0.16)', borderBottom: '1px solid rgba(255,105,97,0.35)', display: 'flex', justifyContent: 'space-between' }}>
           <span>{errorMsg}</span>
-          <button type="button" className="universe-crumb-btn" onClick={() => setErrorMsg(null)}>×</button>
+          <button type="button" className="universe-crumb-btn" aria-label="Закрыть ошибку" onClick={() => setErrorMsg(null)}>×</button>
         </div>
       )}
 
@@ -1023,6 +1105,7 @@ return () => window.removeEventListener('click', onOutside);
                   <OrbitalCoreCanvas
                     mode={visualShape === 'terrain' ? 'mountain' : visualShape}
                     paused={prefs.motionPaused}
+                    respectSystemReduced
                     activity={Math.min(1, 0.35 + displayedNodes.length * 0.03)}
                     className="obs-canvas-fill obs-mono-canvas"
                   />
@@ -1100,6 +1183,7 @@ return () => window.removeEventListener('click', onOutside);
                     <span>Настройка вида</span>
                     <button
                       type="button"
+                      aria-label="Закрыть панель настройки вида"
                       onClick={() => setShowCustomize(false)}
                       style={{ background: 'transparent', border: 0, color: 'var(--obs-muted)', cursor: 'pointer', fontSize: '0.85rem' }}
                     >
@@ -1316,7 +1400,7 @@ return () => window.removeEventListener('click', onOutside);
                           <button type="button" className="universe-crumb-btn" style={{ padding: 0, textAlign: 'left' }} onClick={() => other && focusNode(other.id)}>
                             {e.relationKind} → {other?.title || otherId}
                           </button>
-                          <button type="button" className="universe-crumb-btn" onClick={() => void apiRequest(`/api/universe/edges/${e.id}`, { method: 'DELETE' }).then(() => loadGraph())}>×</button>
+                          <button type="button" className="universe-crumb-btn" aria-label={`Удалить связь с ${other?.title || otherId}`} onClick={() => void apiRequest(`/api/universe/edges/${e.id}`, { method: 'DELETE' }).then(() => loadGraph())}>×</button>
                         </li>
                       );
                     })}

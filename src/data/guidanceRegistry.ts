@@ -380,6 +380,7 @@ export const GUIDANCE_SCENARIOS: readonly GuidanceScenario[] = [
 
 export const TAB_TO_SCENARIO: Readonly<Record<string, GuidanceScenarioId>> = {
   universe: 'solo_first_space',
+  ecosystem: 'solo_first_space',
   assessment: 'mind_reflection',
   mind: 'mind_reflection',
   studio: 'mind_reflection',
