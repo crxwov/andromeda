@@ -22,7 +22,7 @@ import {
   type UserProfile,
 } from '../shared/types';
 import { getAllAssessmentQuestions } from './data/assessmentBank';
-import { initNativeBackHandler } from './utils/nativeMobile';
+import { isNativeMobile, initNativeBackHandler } from './utils/nativeMobile';
 import {
   apiRequest,
   buildApiUrl,
@@ -249,6 +249,7 @@ export const App: React.FC = () => {
   const [serverUnreachable, setServerUnreachable] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [offlineSyncNotice, setOfflineSyncNotice] = useState<string | null>(null);
+  const [swUpdateWaiting, setSwUpdateWaiting] = useState<ServiceWorker | null>(null);
 
   useEffect(() => subscribeThemeChanges(setTheme), []);
   useEffect(() => {
@@ -289,9 +290,45 @@ export const App: React.FC = () => {
   }, [activeProfileId, activeProfileMode]);
 
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
+    if (isNativeMobile() || !('serviceWorker' in navigator)) return;
+    let disposed = false;
+    let lastCheck = 0;
+    let regRef: ServiceWorkerRegistration | null = null;
+    const hadController = Boolean(navigator.serviceWorker.controller);
+
+    const trackInstalling = (sw: ServiceWorker | null) => {
+      if (!sw) return;
+      sw.addEventListener('statechange', () => {
+        if (!disposed && sw.state === 'installed' && navigator.serviceWorker.controller) {
+          setSwUpdateWaiting(sw);
+        }
+      });
+    };
+
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        if (disposed) return;
+        regRef = reg;
+        if (reg.waiting && hadController) {
+          setSwUpdateWaiting(reg.waiting);
+        }
+        reg.addEventListener('updatefound', () => trackInstalling(reg.installing));
+      })
+      .catch(() => {});
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !regRef) return;
+      const now = Date.now();
+      if (now - lastCheck < 60_000) return;
+      lastCheck = now;
+      regRef.update().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   const refreshHealth = useCallback(() => {
@@ -416,12 +453,42 @@ export const App: React.FC = () => {
     [activeProfile.ageGroup]
   );
 
-  const switchTab = useCallback((tab: WorkspaceTab) => {
+  const switchTab = useCallback((tab: WorkspaceTab, options?: { skipHistory?: boolean }) => {
     navigateWithTransition(() => {
       setActiveTab(tab);
     }, 'forward');
+    if (!options?.skipHistory && typeof window !== 'undefined' && window.history?.pushState) {
+      try {
+        const nextUrl = new URL(window.location.href);
+        if (tab === 'landing') nextUrl.searchParams.delete('tab');
+        else nextUrl.searchParams.set('tab', tab);
+        const rel = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
+        const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        if (rel !== cur) {
+          window.history.pushState({ tab }, '', rel);
+        }
+      } catch {
+        // Ignore history API errors inside restricted WebViews
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
+
+  useEffect(() => {
+    const validTabs: WorkspaceTab[] = [
+      'landing', 'universe', 'ecosystem', 'insights', 'dashboard', 'assessment',
+      'studio', 'mind', 'voice', 'life', 'skills', 'wear', 'habits', 'assistant',
+      'goals', 'calendar', 'tracker', 'analytics', 'reports', 'relationships',
+      'reminders', 'care', 'memory', 'crisis',
+    ];
+    const onPopState = () => {
+      const param = new URLSearchParams(window.location.search).get('tab');
+      const nextTab: WorkspaceTab = validTabs.includes(param as WorkspaceTab) ? (param as WorkspaceTab) : 'landing';
+      switchTab(nextTab, { skipHistory: true });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [switchTab]);
 
   const handleToggleTheme = () => {
     setTheme(toggleColorScheme());
@@ -969,6 +1036,24 @@ export const App: React.FC = () => {
       {isOnline && !serverUnreachable && offlineSyncNotice && (
         <div role="status" aria-live="polite" style={{ background: 'rgba(255, 255, 255, 0.06)', borderBottom: '1px solid rgba(255, 255, 255, 0.18)', padding: '6px 16px', textAlign: 'center', fontSize: 13 }}>
           {offlineSyncNotice}
+        </div>
+      )}
+      {swUpdateWaiting && !isNativeMobile() && (
+        <div role="status" aria-live="polite" style={{ background: 'rgba(255, 255, 255, 0.08)', borderBottom: '1px solid rgba(255, 255, 255, 0.22)', padding: '8px 16px', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
+          <span>Доступна обновлённая версия ANDROMEDA.</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ minHeight: 36, padding: '4px 12px', fontSize: 12 }}
+            onClick={() => {
+              const onCtrlChange = () => window.location.reload();
+              navigator.serviceWorker?.addEventListener('controllerchange', onCtrlChange, { once: true });
+              swUpdateWaiting.postMessage({ type: 'SKIP_WAITING' });
+              setSwUpdateWaiting(null);
+            }}
+          >
+            Обновить
+          </button>
         </div>
       )}
 

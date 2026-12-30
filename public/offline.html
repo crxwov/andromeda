@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#050507" />
+    <title>ANDROMEDA — Нет соединения</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding:
+          max(1.5rem, env(safe-area-inset-top, 0px))
+          max(1.25rem, env(safe-area-inset-right, 0px))
+          max(1.5rem, env(safe-area-inset-bottom, 0px))
+          max(1.25rem, env(safe-area-inset-left, 0px));
+        background: #050507;
+        color: #f5f7fb;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+      }
+      .card {
+        width: min(100%, 420px);
+        padding: 2rem 1.5rem;
+        border-radius: 20px;
+        background: #0b0d12;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        text-align: center;
+      }
+      .emblem {
+        width: 56px;
+        height: 56px;
+        margin: 0 auto 1.25rem;
+        border-radius: 14px;
+        display: block;
+      }
+      h1 {
+        margin: 0 0 0.65rem;
+        font-size: 1.25rem;
+        letter-spacing: 0.08em;
+        font-weight: 600;
+      }
+      p {
+        margin: 0 0 1.4rem;
+        font-size: 0.94rem;
+        line-height: 1.55;
+        color: rgba(235, 240, 248, 0.72);
+      }
+      a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 0.65rem 1.4rem;
+        border-radius: 999px;
+        background: #ffffff;
+        color: #050507;
+        font-size: 0.92rem;
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card" role="main">
+      <img class="emblem" src="/icon-192.png" alt="ANDROMEDA" width="56" height="56" />
+      <h1>ANDROMEDA</h1>
+      <p>
+        Сейчас нет соединения с сервером. Личные записи, дневник, DUO и AI-диалоги
+        не сохраняются в публичный офлайн-кэш ради приватности — попробуйте снова, когда появится сеть.
+      </p>
+      <a href="/">Повторить подключение</a>
+    </main>
+  </body>
+</html>

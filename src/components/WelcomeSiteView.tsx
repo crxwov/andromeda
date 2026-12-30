@@ -488,12 +488,12 @@ export const WelcomeSiteView: React.FC<WelcomeSiteViewProps> = ({
             </button>
           </nav>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          <div className="obs-welcome-header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
             <button type="button" className="obs-btn-ghost" onClick={handleSignInClick}>
               Войти
             </button>
             <button type="button" className="obs-btn-white" onClick={onStartOnboarding}>
-              Начать знакомство
+              Начать<span className="obs-cta-extra"> знакомство</span>
             </button>
           </div>
         </div>

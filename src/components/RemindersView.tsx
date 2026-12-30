@@ -44,6 +44,8 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [isIosBrowser, setIsIosBrowser] = useState(false);
 
   const [tgStatus, setTgStatus] = useState<TelegramLinkStatus | null>(null);
   const [botTokenDraft, setBotTokenDraft] = useState('');
@@ -68,7 +70,15 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
   }, [profileId]);
 
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
+    const standalone =
+      window.matchMedia?.('(display-mode: standalone)').matches === true ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setIsStandalone(standalone);
+    const ua = window.navigator.userAgent || '';
+    const isAppleTouch = /iPhone|iPad|iPod/i.test(ua) || (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+    setIsIosBrowser(isAppleTouch && !isNativeMobile());
+
+    if (!isNativeMobile() && 'serviceWorker' in navigator) {
       navigator.serviceWorker.ready
         .then((reg) => reg.pushManager.getSubscription())
         .then((sub) => setPushSubscribed(Boolean(sub)))
@@ -107,8 +117,12 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
   };
 
   const handleEnablePush = async () => {
+    if (isNativeMobile()) {
+      setStatusMsg('В Android-приложении используются нативные локальные напоминания.');
+      return;
+    }
     if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-      setStatusMsg('Браузер не поддерживает Web Push уведомления.');
+      setStatusMsg('Браузер не поддерживает Web Push уведомления. На iPhone они доступны в iOS 16.4+ после установки на экран «Домой».');
       return;
     }
 
@@ -119,7 +133,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
     }
 
     try {
-      const reg = await navigator.serviceWorker.register('/sw.js');
+      const reg = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
       await navigator.serviceWorker.ready;
       const { publicKey } = await apiRequest<{ publicKey: string }>('/api/push/vapid-public-key');
       const keyBytes = urlBase64ToUint8Array(publicKey);
@@ -318,6 +332,25 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
               Серверный планировщик отправляет нейтральные VAPID Web Push уведомления и сообщения без раскрытия чувствительных ответов.
             </p>
           </div>
+
+          {!isNativeMobile() && (
+            <div style={{ borderTop: '1px solid var(--border-hairline)', paddingTop: '0.85rem' }}>
+              <span className="card-kicker">iPhone / iPad (Safari PWA)</span>
+              {isStandalone ? (
+                <p className="muted-text">
+                  Приложение открыто в standalone-режиме с экрана «Домой». Это веб-приложение (PWA), а не нативная сборка iOS: фоновая работа и Push зависят от ограничений Safari (Web Push поддерживается в iOS 16.4+).
+                </p>
+              ) : isIosBrowser ? (
+                <p className="muted-text">
+                  Чтобы установить ANDROMEDA на главный экран iPhone: открой сайт в <strong>Safari</strong> → нажми <strong>«Поделиться»</strong> → выбери <strong>«На экран «Домой»»</strong>. После установки откроется standalone-режим без панели браузера. Ограничение PWA: без нативного iOS-приложения нет доступа к системным фоновым службам; Push работает только в iOS 16.4+ из установленной иконки.
+                </p>
+              ) : (
+                <p className="muted-text">
+                  На iPhone открой сайт в Safari, нажми «Поделиться» и выбери «На экран «Домой»» для standalone-режима. На Android доступна установка PWA или отдельный APK.
+                </p>
+              )}
+            </div>
+          )}
         </article>
       </section>
 
