@@ -21,7 +21,7 @@ export const EcosystemHubView: React.FC = () => {
   return (
     <main className="page-container stack" aria-label="DEEP PROFILE 2.0 Экосистема">
       <header>
-        <span className="card-kicker">DEEP PROFILE 2.0 · PERSONAL INTELLIGENCE ECOSYSTEM</span>
+        <span className="card-kicker">ANDROMEDA 2.0 · PERSONAL INTELLIGENCE ECOSYSTEM</span>
         <h1>Экосистема личного интеллекта</h1>
         <p className="muted-text">
           Модель PERSON × SITUATION × STATE × TIME. Без диагнозов, без рейтингов успешности, с полным контролем согласий.

@@ -103,6 +103,9 @@ export function setOnAuthRequired(cb: ((expired: boolean) => void) | null): void
   authRequiredListener = cb;
 }
 
+const DEFAULT_API_TIMEOUT_MS = 30_000;
+const DOWNLOAD_API_TIMEOUT_MS = 60_000;
+
 export async function apiRequest<T>(
   url: string,
   options: RequestInit = {}
@@ -116,16 +119,34 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
+  const useOwnAbort = !options.signal && typeof AbortController !== 'undefined';
+  const controller = useOwnAbort ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), DEFAULT_API_TIMEOUT_MS) : null;
+
   let res: Response;
   try {
-    res = await fetch(buildApiUrl(url), { ...options, headers });
-  } catch {
+    res = await fetch(buildApiUrl(url), {
+      ...options,
+      headers,
+      signal: options.signal ?? controller?.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError' && useOwnAbort) {
+      throw new ApiClientError(
+        'TIMEOUT',
+        'Сервер отвечает слишком долго.',
+        0,
+        'Проверь стабильность соединения и повтори попытку.'
+      );
+    }
     throw new ApiClientError(
       'NETWORK_ERROR',
       'Не удалось связаться с сервером.',
       0,
       'Проверь подключение к сети и попробуй ещё раз.'
     );
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 
   const text = await res.text();
@@ -161,7 +182,19 @@ export async function apiDownloadBlob(url: string, filename: string): Promise<vo
   if (activeAuthToken) {
     headers.set('x-auth-token', activeAuthToken);
   }
-  const res = await fetch(buildApiUrl(url), { method: 'GET', headers });
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), DOWNLOAD_API_TIMEOUT_MS) : null;
+  let res: Response;
+  try {
+    res = await fetch(buildApiUrl(url), { method: 'GET', headers, signal: controller?.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiClientError('TIMEOUT', 'Загрузка файла прервана по таймауту.', 0);
+    }
+    throw new ApiClientError('NETWORK_ERROR', 'Не удалось скачать файл: нет связи с сервером.', 0);
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
   if (!res.ok) {
     throw new ApiClientError(`HTTP_${res.status}`, `Не удалось скачать файл (HTTP ${res.status}).`, res.status);
   }

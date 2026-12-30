@@ -162,3 +162,10 @@ export function startReminderScheduler(): void {
     void runReminderSchedulerTick().catch(() => {});
   }, 30000);
 }
+
+export function stopReminderScheduler(): void {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
+}
