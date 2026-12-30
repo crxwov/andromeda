@@ -143,7 +143,14 @@ export async function sendTelegramNeutralMessage(
         reply_markup: replyMarkup,
       }),
     });
-    return res.ok;
+    if (res.status === 403) {
+      db.prepare('DELETE FROM telegram_links WHERE profile_id = ?').run(profileId);
+      logAudit(profileId, 'telegram', 'TG_UNLINKED_BLOCKED', 'Telegram-бот заблокирован пользователем (HTTP 403); привязка удалена');
+      return false;
+    }
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+    return Boolean(data.ok);
   } catch {
     return false;
   }
@@ -156,7 +163,11 @@ async function tgCall(token: string, method: string, body: Record<string, unknow
     signal: AbortSignal.timeout(35000),
     body: JSON.stringify(body),
   });
-  return res.json();
+  const data = (await res.json().catch(() => ({ ok: false }))) as { ok?: boolean };
+  if (!res.ok || data.ok === false) {
+    throw new Error(`TG_API_${res.status}`);
+  }
+  return data;
 }
 
 function getProfileByChatId(chatId: string): string | null {
@@ -231,28 +242,33 @@ async function handleTelegramUpdate(token: string, update: Record<string, unknow
     if (!row || Date.parse(row.expires_at) < Date.now()) {
       await tgCall(token, 'sendMessage', {
         chat_id: chatId,
-        text: 'Код привязки не найден или истёк. Сгенерируйте новый код в разделе «Напоминания и каналы» приложения DEEP PROFILE.',
+        text: 'Код привязки не найден или истёк. Сгенерируйте новый код в разделе «Напоминания и каналы» приложения ANDROMEDA.',
       });
       return;
     }
     const encChat = encryptSensitive(chatId) || chatId;
     const encUsername = msg.from?.username ? encryptSensitive(msg.from.username) : null;
     const chatHmac = blindIndex(chatId);
-    db.prepare(`
-      INSERT INTO telegram_links (profile_id, chat_id, username, chat_id_hmac, linked_at)
-      VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(profile_id) DO UPDATE SET
-        chat_id = excluded.chat_id,
-        username = excluded.username,
-        chat_id_hmac = excluded.chat_id_hmac,
-        linked_at = excluded.linked_at
-    `).run(row.profile_id, encChat, encUsername, chatHmac, new Date().toISOString());
-    db.prepare('DELETE FROM telegram_link_codes WHERE code = ?').run(code);
+    const linked = runInSqliteTx(() => {
+      const del = db.prepare('DELETE FROM telegram_link_codes WHERE code = ? AND profile_id = ?').run(code, row.profile_id);
+      if (!del.changes) return false;
+      db.prepare(`
+        INSERT INTO telegram_links (profile_id, chat_id, username, chat_id_hmac, linked_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(profile_id) DO UPDATE SET
+          chat_id = excluded.chat_id,
+          username = excluded.username,
+          chat_id_hmac = excluded.chat_id_hmac,
+          linked_at = excluded.linked_at
+      `).run(row.profile_id, encChat, encUsername, chatHmac, new Date().toISOString());
+      return true;
+    });
+    if (!linked) return;
     logAudit(row.profile_id, 'telegram', 'TG_LINKED', 'Telegram-аккаунт безопасно привязан к профилю');
 
     await tgCall(token, 'sendMessage', {
       chat_id: chatId,
-      text: 'DEEP PROFILE подключён. В Telegram приходят только нейтральные напоминания без медицинских деталей.\n\nКоманды: /schedule, /cadence, /diary, /assistant, /mute, /resume',
+      text: 'ANDROMEDA подключена. В Telegram приходят только нейтральные напоминания без личных деталей.\n\nКоманды: /schedule, /cadence, /diary, /assistant, /mute, /resume',
     });
     return;
   }
@@ -261,7 +277,7 @@ async function handleTelegramUpdate(token: string, update: Record<string, unknow
   if (!profileId) {
     await tgCall(token, 'sendMessage', {
       chat_id: chatId,
-      text: 'Канал DEEP PROFILE. Откройте раздел «Напоминания и каналы» в веб/Android-приложении, получите одноразовый код и отправьте сюда: /link ВАШ_КОД',
+      text: 'Канал ANDROMEDA. Откройте раздел «Напоминания и каналы» в веб/Android-приложении, получите одноразовый код и отправьте сюда: /link ВАШ_КОД',
     });
     return;
   }
@@ -269,7 +285,7 @@ async function handleTelegramUpdate(token: string, update: Record<string, unknow
   if (text === '/start' || text === '/help') {
     await tgCall(token, 'sendMessage', {
       chat_id: chatId,
-      text: 'DEEP PROFILE синхронизирован.\n\n/schedule — задачи на сегодня\n/cadence — частота контрольных опросов\n/diary — ссылка на дневник и трекер\n/assistant — ссылка на ИИ-помощника\n/mute — отключить уведомления в Telegram\n/resume — включить уведомления снова',
+      text: 'ANDROMEDA синхронизирована.\n\n/schedule — задачи на сегодня\n/cadence — частота контрольных опросов\n/diary — ссылка на дневник и трекер\n/assistant — ссылка на ИИ-помощника\n/mute — отключить уведомления в Telegram\n/resume — включить уведомления снова',
     });
     return;
   }
@@ -368,12 +384,24 @@ async function pollLoop(): Promise<void> {
         `https://api.telegram.org/bot${token}/getUpdates?timeout=25&offset=${updateOffset}`,
         { signal: pollAbort.signal }
       );
-      const data = (await res.json()) as { ok: boolean; result?: Array<Record<string, unknown>> };
+      if (res.status === 401) {
+        pollingActive = false;
+        break;
+      }
+      if (!res.ok) {
+        await new Promise((r) => setTimeout(r, 4000));
+        continue;
+      }
+      const data = (await res.json().catch(() => ({ ok: false }))) as { ok: boolean; result?: Array<Record<string, unknown>> };
       if (data.ok && Array.isArray(data.result)) {
         for (const upd of data.result) {
           const updId = Number(upd.update_id || 0);
           if (updId >= updateOffset) updateOffset = updId + 1;
-          await handleTelegramUpdate(token, upd);
+          try {
+            await handleTelegramUpdate(token, upd);
+          } catch {
+            // Isolate single update failure so subsequent updates in the batch still process
+          }
         }
       }
     } catch {

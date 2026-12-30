@@ -183,7 +183,7 @@ test('Phase 2 Frontend State & Error Handling: logout clears React state, mutati
   const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
   assert.match(appSrc, /const clearPrivateReactState = useCallback/);
   assert.match(appSrc, /localStorage\.removeItem\('deep-profile:active-profile'\)/);
-  assert.match(appSrc, /setOnAuthRequired\(\(expired\) => \{\s*clearPrivateReactState\(\)/);
+  assert.match(appSrc, /setOnAuthRequired\(\(expired\) => \{\s*clearPrivateReactState\(Boolean\(expired\)\)/);
   assert.match(appSrc, /await clearSensitiveClientCacheOnLogout\(\);\s*clearPrivateReactState\(\)/);
 
   const goalsSrc = fs.readFileSync(path.join(ROOT, 'src/components/GoalsView.tsx'), 'utf8');

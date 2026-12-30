@@ -5,6 +5,7 @@ import { blindIndex } from '../crypto';
 import { db, logAudit } from '../db';
 import { createRateLimiter, sendError } from '../middleware';
 import { isProductionEnvironment, runInSqliteTx } from '../security/core';
+import { resolveSmtpConfigFromEnv, sendSmtpMail } from './smtpClient';
 
 export const emailOtpRouter = express.Router();
 
@@ -20,18 +21,17 @@ function hashOtpCode(code: string, salt: string): string {
 
 export interface EmailDeliveryAdapter {
   configured: boolean;
-  sendOtp(email: string, code: string): Promise<{ delivered: boolean; status: 'sent' | 'adapter_unconfigured' | 'failed' }>;
+  sendOtp(email: string, code: string): Promise<{ delivered: boolean; status: 'sent' | 'adapter_unconfigured' | 'failed'; errorCode?: string }>;
 }
 
 /**
- * Honest SMTP / external email adapter.
- * NEVER fakes real delivery when SMTP_HOST is not configured.
+ * Honest zero-dependency TLS/STARTTLS SMTP adapter.
+ * Uses SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_STARTTLS, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_TIMEOUT_MS.
+ * NEVER fakes real delivery when SMTP is unconfigured or delivery fails.
  */
-function resolveEmailAdapter(): EmailDeliveryAdapter {
-  const host = process.env.SMTP_HOST?.trim();
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_PASS?.trim();
-  if (!host || !user || !pass) {
+export function resolveEmailAdapter(env: NodeJS.ProcessEnv = process.env): EmailDeliveryAdapter {
+  const cfg = resolveSmtpConfigFromEnv(env);
+  if (!cfg) {
     return {
       configured: false,
       async sendOtp() {
@@ -41,12 +41,30 @@ function resolveEmailAdapter(): EmailDeliveryAdapter {
   }
   return {
     configured: true,
-    async sendOtp() {
-      // Production SMTP transport plugs in here (e.g. nodemailer/SES/Resend with TLS).
-      // Until credentials + transport package are attached in host env, stay honest.
-      return { delivered: false, status: 'adapter_unconfigured' };
+    async sendOtp(email: string, code: string) {
+      const result = await sendSmtpMail(cfg, {
+        to: email,
+        subject: 'ANDROMEDA: код подтверждения',
+        text: [
+          `Ваш одноразовый код входа ANDROMEDA: ${code}`,
+          '',
+          `Код действует ${OTP_TTL_MINUTES} минут и срабатывает один раз.`,
+          'Если вы не запрашивали вход, просто проигнорируйте это письмо.',
+        ].join('\n'),
+      });
+      if (result.delivered) {
+        return { delivered: true, status: 'sent' };
+      }
+      return { delivered: false, status: 'failed', errorCode: result.errorCode };
     },
   };
+}
+
+export function purgeExpiredEmailOtpChallenges(nowIso = new Date().toISOString()): number {
+  const res = db
+    .prepare("DELETE FROM email_otp_challenges WHERE expires_at < ? OR (status IN ('consumed', 'superseded', 'revoked', 'expired', 'locked') AND created_at < ?)")
+    .run(nowIso, new Date(Date.now() - 24 * 3600_000).toISOString());
+  return Number(res.changes || 0);
 }
 
 /**
@@ -117,6 +135,7 @@ emailOtpRouter.post('/request', otpRateLimit, async (req, res) => {
       return;
     }
 
+    purgeExpiredEmailOtpChallenges();
     const issued = issueEmailOtpChallenge(email);
     let deliveryStatus: 'sent' | 'adapter_unconfigured' | 'cooldown' | 'failed' = issued.cooldownActive
       ? 'cooldown'
@@ -141,6 +160,22 @@ emailOtpRouter.post('/request', otpRateLimit, async (req, res) => {
   }
 });
 
+emailOtpRouter.post('/revoke', otpRateLimit, (req, res) => {
+  try {
+    const email = String((req.body || {}).email || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(422).json({ code: 'INVALID_EMAIL', message: 'Укажите корректный адрес email.' });
+      return;
+    }
+    const emailHmac = blindIndex(email);
+    db.prepare("UPDATE email_otp_challenges SET status = 'revoked' WHERE email_hmac = ? AND status = 'active'").run(emailHmac);
+    // Uniform anti-enumeration response
+    res.json({ ok: true, message: 'Если активные коды существовали, они отозваны.' });
+  } catch (err) {
+    sendError(res, err, 'Ошибка отзыва одноразового кода.');
+  }
+});
+
 emailOtpRouter.post('/verify', otpRateLimit, (req, res) => {
   try {
     const adapter = resolveEmailAdapter();
@@ -159,57 +194,81 @@ emailOtpRouter.post('/verify', otpRateLimit, (req, res) => {
     }
 
     const emailHmac = blindIndex(email);
-    const ch = db
-      .prepare(
-        "SELECT * FROM email_otp_challenges WHERE email_hmac = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
-      )
-      .get(emailHmac) as
-      | {
-          id: string;
-          code_salt: string;
-          code_hash: string;
-          attempts: number;
-          max_attempts: number;
-          expires_at: string;
-        }
-      | undefined;
+    const verifyResult = runInSqliteTx(() => {
+      const ch = db
+        .prepare(
+          "SELECT * FROM email_otp_challenges WHERE email_hmac = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
+        )
+        .get(emailHmac) as
+        | {
+            id: string;
+            code_salt: string;
+            code_hash: string;
+            attempts: number;
+            max_attempts: number;
+            expires_at: string;
+          }
+        | undefined;
 
-    if (!ch) {
+      if (!ch) {
+        return { kind: 'invalid' as const };
+      }
+      if (Date.parse(ch.expires_at) <= Date.now()) {
+        db.prepare("UPDATE email_otp_challenges SET status = 'expired' WHERE id = ? AND status = 'active'").run(ch.id);
+        return { kind: 'expired' as const };
+      }
+      if (ch.attempts >= ch.max_attempts) {
+        db.prepare("UPDATE email_otp_challenges SET status = 'locked' WHERE id = ? AND status = 'active'").run(ch.id);
+        return { kind: 'locked' as const };
+      }
+
+      const providedHash = Buffer.from(hashOtpCode(code, ch.code_salt), 'hex');
+      const expectedHash = Buffer.from(ch.code_hash, 'hex');
+      const match = providedHash.length === expectedHash.length && crypto.timingSafeEqual(providedHash, expectedHash);
+
+      if (!match) {
+        const nextAttempts = ch.attempts + 1;
+        const nextStatus = nextAttempts >= ch.max_attempts ? 'locked' : 'active';
+        db.prepare("UPDATE email_otp_challenges SET attempts = ?, status = ? WHERE id = ? AND status = 'active'").run(
+          nextAttempts,
+          nextStatus,
+          ch.id
+        );
+        return {
+          kind: nextStatus === 'locked' ? ('locked' as const) : ('mismatch' as const),
+          attemptsRemaining: Math.max(0, ch.max_attempts - nextAttempts),
+        };
+      }
+
+      const consumed = db
+        .prepare("UPDATE email_otp_challenges SET status = 'consumed', consumed_at = ? WHERE id = ? AND status = 'active'")
+        .run(new Date().toISOString(), ch.id);
+      if (!consumed.changes) {
+        return { kind: 'invalid' as const };
+      }
+      return { kind: 'ok' as const };
+    });
+
+    if (verifyResult.kind === 'invalid') {
       res.status(401).json({ code: 'INVALID_CODE', message: 'Код недействителен или уже использован. Запросите новый.' });
       return;
     }
-    if (Date.parse(ch.expires_at) <= Date.now()) {
-      db.prepare("UPDATE email_otp_challenges SET status = 'expired' WHERE id = ?").run(ch.id);
+    if (verifyResult.kind === 'expired') {
       res.status(410).json({ code: 'CODE_EXPIRED', message: 'Срок действия кода (10 минут) истёк.' });
       return;
     }
-    if (ch.attempts >= ch.max_attempts) {
-      db.prepare("UPDATE email_otp_challenges SET status = 'locked' WHERE id = ?").run(ch.id);
+    if (verifyResult.kind === 'locked') {
       res.status(429).json({ code: 'TOO_MANY_ATTEMPTS', message: 'Превышен лимит попыток (5). Запросите новый код.' });
       return;
     }
-
-    const providedHash = Buffer.from(hashOtpCode(code, ch.code_salt), 'hex');
-    const expectedHash = Buffer.from(ch.code_hash, 'hex');
-    const match = providedHash.length === expectedHash.length && crypto.timingSafeEqual(providedHash, expectedHash);
-
-    if (!match) {
-      const nextAttempts = ch.attempts + 1;
-      const nextStatus = nextAttempts >= ch.max_attempts ? 'locked' : 'active';
-      db.prepare('UPDATE email_otp_challenges SET attempts = ?, status = ? WHERE id = ?').run(nextAttempts, nextStatus, ch.id);
-      res.status(nextStatus === 'locked' ? 429 : 401).json({
-        code: nextStatus === 'locked' ? 'TOO_MANY_ATTEMPTS' : 'INVALID_CODE',
-        message:
-          nextStatus === 'locked'
-            ? 'Превышено 5 неудачных попыток. Требуется новый код.'
-            : 'Неверный код подтверждения.',
-        attempts_remaining: Math.max(0, ch.max_attempts - nextAttempts),
+    if (verifyResult.kind === 'mismatch') {
+      res.status(401).json({
+        code: 'INVALID_CODE',
+        message: 'Неверный код подтверждения.',
+        attempts_remaining: verifyResult.attemptsRemaining,
       });
       return;
     }
-
-    const now = new Date().toISOString();
-    db.prepare("UPDATE email_otp_challenges SET status = 'consumed', consumed_at = ? WHERE id = ?").run(now, ch.id);
 
     // Find existing account using deterministic email-derived username (zero plaintext email stored in logs)
     const acctKey = `email_${emailHmac.slice(0, 16)}`;

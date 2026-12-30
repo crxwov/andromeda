@@ -390,21 +390,44 @@ universeRouter.get('/graph', (req, res) => {
       db.prepare(`SELECT count(id) AS c FROM universe_nodes WHERE ${clauses.join(' AND ')}`).get(...args) as { c: number }
     ).c;
 
-    const nodeRows = db
-      .prepare(`SELECT * FROM universe_nodes WHERE ${clauses.join(' AND ')} ORDER BY node_kind ASC, created_at ASC LIMIT ? OFFSET ?`)
-      .all(...args, search ? 2500 : limit, search ? 0 : offset) as Array<Record<string, unknown>>;
+    let nodes: UniverseNode[] = [];
+    let searchTotal = totalMatching;
+    let searchTruncated = false;
 
-    let nodes = nodeRows.map(mapNodeRow);
     if (search) {
-      nodes = nodes
-        .filter(
-          (n) =>
+      // Encrypted payloads must be decrypted before matching; scan in chunks so graphs >2,500 nodes remain searchable.
+      const MAX_SEARCH_SCAN = 15_000;
+      const CHUNK = 1000;
+      const stmt = db.prepare(
+        `SELECT * FROM universe_nodes WHERE ${clauses.join(' AND ')} ORDER BY node_kind ASC, created_at ASC LIMIT ? OFFSET ?`
+      );
+      const matched: UniverseNode[] = [];
+      let scanned = 0;
+      while (scanned < Math.min(totalMatching, MAX_SEARCH_SCAN)) {
+        const batch = stmt.all(...args, CHUNK, scanned) as Array<Record<string, unknown>>;
+        if (batch.length === 0) break;
+        scanned += batch.length;
+        for (const row of batch) {
+          const n = mapNodeRow(row);
+          if (
             n.title.toLowerCase().includes(search) ||
             n.description.toLowerCase().includes(search) ||
             n.notes.toLowerCase().includes(search) ||
             n.tags.some((t) => t.toLowerCase().includes(search))
-        )
-        .slice(offset, offset + limit);
+          ) {
+            matched.push(n);
+          }
+        }
+        if (batch.length < CHUNK) break;
+      }
+      searchTotal = matched.length;
+      nodes = matched.slice(offset, offset + limit);
+      searchTruncated = offset + nodes.length < matched.length || totalMatching > MAX_SEARCH_SCAN;
+    } else {
+      const nodeRows = db
+        .prepare(`SELECT * FROM universe_nodes WHERE ${clauses.join(' AND ')} ORDER BY node_kind ASC, created_at ASC LIMIT ? OFFSET ?`)
+        .all(...args, limit, offset) as Array<Record<string, unknown>>;
+      nodes = nodeRows.map(mapNodeRow);
     }
 
     const nodeIdSet = new Set(nodes.map((n) => n.id));
@@ -423,8 +446,8 @@ universeRouter.get('/graph', (req, res) => {
       nodes,
       edges,
       antinomies: antinomyRows.map(mapAntinomyRow),
-      totalCount: search ? nodes.length : totalMatching,
-      truncated: !search && offset + nodes.length < totalMatching,
+      totalCount: search ? searchTotal : totalMatching,
+      truncated: search ? searchTruncated : offset + nodes.length < totalMatching,
     });
   } catch (err) {
     sendError(res, err, 'Ошибка загрузки графа DEEP UNIVERSE.');
@@ -1140,6 +1163,11 @@ universeRouter.post('/proposals/generate', async (req, res) => {
           .all(profile.id) as Array<Record<string, unknown>>).map(mapNodeRow).map((n) => ({ id: n.id, title: n.title, domainId: n.domainId, status: n.verificationStatus }))
       : [];
 
+    const userFocusPrompt =
+      typeof (req.body as { prompt?: unknown } | undefined)?.prompt === 'string'
+        ? String((req.body as { prompt: string }).prompt).trim().slice(0, 800)
+        : '';
+
     const aiOut = await runGuardedAiJson<{
       proposals: Array<{
         proposalKind: UniverseProposalKind;
@@ -1165,6 +1193,7 @@ universeRouter.post('/proposals/generate', async (req, res) => {
           config,
           systemInstruction: hardened,
           userPrompt: JSON.stringify({
+            userFocus: userFocusPrompt ? sanitizeUntrustedData('user_focus_prompt', userFocusPrompt) : '',
             answers: sanitizeUntrustedData('answers', JSON.stringify(answers)),
             goals: sanitizeUntrustedData('goals', JSON.stringify(goals)),
             stars: sanitizeUntrustedData('universe_stars', JSON.stringify(stars)),

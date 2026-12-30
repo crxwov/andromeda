@@ -518,7 +518,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       {/* Add sphere popover (portaled to body on mobile to avoid backdrop-filter/overflow traps) */}
       {initialized && showAdd && (() => {
         const popover = (
-          <div className="life-rings-popover" role="dialog" aria-label="Добавить сферу на кольцо">
+          <div className="life-rings-popover" role="dialog" aria-modal="true" aria-label="Добавить сферу на кольцо">
             <div className="life-rings-popover-head">
               <span>Кольцо {rings.length + 1} — что добавить?</span>
               <button type="button" className="life-rings-close" onClick={() => setShowAdd(false)} aria-label="Закрыть">
@@ -577,7 +577,7 @@ export const LifeRingsOverlay: React.FC<LifeRingsOverlayProps> = ({
       {/* Calm folder card for the selected ring (portaled to body on mobile) */}
       {initialized && activeRing && (() => {
         const folder = (
-          <div className="life-rings-folder" role="dialog" aria-label={`Папка: ${activeRing.name}`}>
+          <div className="life-rings-folder" role="dialog" aria-modal="true" aria-label={`Папка: ${activeRing.name}`}>
             <div className="life-rings-folder-head">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <span className="life-rings-chip-dot" style={{ backgroundColor: activeRing.color }} />

@@ -38,7 +38,7 @@ export const OrbitalCoreCanvas: React.FC<OrbitalCoreCanvasProps> = ({
   className = '',
   paused = false,
   activity = 0.65,
-  respectSystemReduced = false,
+  respectSystemReduced = true,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
