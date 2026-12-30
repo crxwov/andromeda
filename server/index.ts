@@ -113,7 +113,17 @@ import {
   upsertHabitAnswer,
 } from './db';
 import { buildCalendarIcs } from './ics';
-import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler, stopReminderScheduler } from './pushService';
+import {
+  buildNeutralPushPayload,
+  getPublicVapidKey,
+  maskDeviceToken,
+  saveDevicePushToken,
+  sendPushToProfile,
+  startReminderScheduler,
+  stopReminderScheduler,
+} from './pushService';
+import { resolveFcmConfigFromEnv } from './modules/fcmAdapter';
+import { resolveConsentGranted } from './security/core';
 import { assertCareAccess, findActiveCareDelegation, isProductionEnvironment, runInSqliteTx, validateBridgeDirection } from './security/core';
 import {
   detectAbuseOrImmediateThreat,
@@ -195,6 +205,18 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_universe_nodes_prof_arch_kind ON universe_nodes(profile_id, archived, node_kind);
   CREATE INDEX IF NOT EXISTS idx_v2_memory_prof_del_updated ON v2_memory_items(profile_id, deleted_at, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_otp_expires ON email_otp_challenges(expires_at);
+  CREATE TABLE IF NOT EXISTS device_push_tokens (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL CHECK (platform IN ('android_fcm', 'ios_apns')),
+    token_enc TEXT NOT NULL,
+    token_hmac TEXT NOT NULL,
+    device_label TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_device_push_tokens_profile ON device_push_tokens(profile_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_device_push_tokens_hmac ON device_push_tokens(profile_id, token_hmac);
 `);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {
@@ -1418,7 +1440,68 @@ app.post('/api/push/test', async (req, res) => {
   res.json(result);
 });
 
-app.post('/api/settings/telegram', async (req, res) => {
+app.get('/api/push/devices', (req, res) => {
+  const profile = resolveProfile(req);
+  const rows = db
+    .prepare('SELECT id, platform, token_enc, device_label, created_at, updated_at FROM device_push_tokens WHERE profile_id = ? ORDER BY updated_at DESC')
+    .all(profile.id) as Array<{ id: string; platform: string; token_enc: string; device_label: string; created_at: string; updated_at: string }>;
+  res.json({
+    fcmConfigured: Boolean(resolveFcmConfigFromEnv()),
+    apnsSupported: false,
+    devices: rows.map((r) => ({
+      id: r.id,
+      platform: r.platform,
+      deviceLabel: r.device_label,
+      maskedToken: maskDeviceToken(decryptSensitive(r.token_enc) || ''),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    })),
+  });
+});
+
+app.post('/api/push/devices', authRateLimit, (req, res) => {
+  const profile = resolveProfile(req);
+  if (!resolveConsentGranted(profile.id, 'proactive_checkin')) {
+    res.status(403).json({
+      code: 'CONSENT_REQUIRED',
+      message: 'Для регистрации уведомлений требуется согласие proactive_checkin.',
+    });
+    return;
+  }
+  const { platform, token, deviceLabel } = (req.body || {}) as {
+    platform?: string;
+    token?: string;
+    deviceLabel?: string;
+  };
+  if (platform !== 'android_fcm' && platform !== 'ios_apns') {
+    res.status(400).json({ code: 'INVALID_PLATFORM', message: 'Поддерживаются платформы android_fcm и ios_apns.' });
+    return;
+  }
+  if (typeof token !== 'string' || token.trim().length < 20 || token.trim().length > 4096) {
+    res.status(400).json({ code: 'INVALID_DEVICE_TOKEN', message: 'Некорректный токен устройства.' });
+    return;
+  }
+  const saved = saveDevicePushToken(profile.id, platform, token, deviceLabel);
+  logAudit(profile.id, 'web', 'DEVICE_PUSH_REGISTERED', `platform=${platform}`);
+  res.status(201).json({
+    ...saved,
+    fcmConfigured: Boolean(resolveFcmConfigFromEnv()),
+    apnsSupported: false,
+  });
+});
+
+app.delete('/api/push/devices/:id', (req, res) => {
+  const profile = resolveProfile(req);
+  const del = db.prepare('DELETE FROM device_push_tokens WHERE id = ? AND profile_id = ?').run(req.params.id, profile.id);
+  if (!del.changes) {
+    res.status(404).json({ code: 'NOT_FOUND', message: 'Устройство не найдено.' });
+    return;
+  }
+  logAudit(profile.id, 'web', 'DEVICE_PUSH_REVOKED', `id=${req.params.id}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/settings/telegram', authRateLimit, async (req, res) => {
   const st = validateAndTouchSession(getAuthToken(req));
   if (hasAuthAccount() && st.accountRole !== 'owner' && st.accountRole !== 'care_admin') {
     res.status(403).json({ code: 'OWNER_OR_ADMIN_REQUIRED', message: 'Изменение токена Telegram доступно только владельцу или администратору.' });

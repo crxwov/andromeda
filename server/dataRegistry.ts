@@ -61,6 +61,7 @@ export const DATA_TABLE_REGISTRY: TableRegistryEntry[] = [
   { table: 'period_reviews', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ?', wipeRule: 'DELETE WHERE profile_id = ?' },
   { table: 'personal_dna', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ? (decrypt payload_enc)', wipeRule: 'DELETE WHERE profile_id = ?' },
   { table: 'push_subscriptions', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ? (endpoint metadata only)', wipeRule: 'DELETE WHERE profile_id = ?' },
+  { table: 'device_push_tokens', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ? (masked metadata only; raw tokens never exported)', wipeRule: 'DELETE WHERE profile_id = ?' },
   { table: 'reminder_settings', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ?', wipeRule: 'DELETE WHERE profile_id = ?' },
   { table: 'reports', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ?', wipeRule: 'DELETE WHERE profile_id = ?' },
   { table: 'skill_progress', category: 'personal', ownerColumn: 'profile_id', exportRule: 'WHERE profile_id = ? (decrypt payload_enc)', wipeRule: 'DELETE WHERE profile_id = ?' },

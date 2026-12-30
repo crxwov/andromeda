@@ -193,7 +193,22 @@ function dotStuffBody(text: string): string {
     .join('\r\n');
 }
 
+const TRANSIENT_SMTP_CODES = /_(421|450|451|452)$/;
+
 export async function sendSmtpMail(cfg: SmtpConfig, mail: SmtpSendInput): Promise<SmtpSendResult> {
+  const attempt = await sendSmtpMailOnce(cfg, mail);
+  if (
+    !attempt.delivered &&
+    attempt.errorCode &&
+    (TRANSIENT_SMTP_CODES.test(attempt.errorCode) || attempt.errorCode === 'SMTP_CONNECTION_CLOSED')
+  ) {
+    await new Promise((r) => setTimeout(r, 250));
+    return sendSmtpMailOnce(cfg, mail);
+  }
+  return attempt;
+}
+
+async function sendSmtpMailOnce(cfg: SmtpConfig, mail: SmtpSendInput): Promise<SmtpSendResult> {
   let socket: net.Socket | tls.TLSSocket | null = null;
   let reader: SmtpLineReader | null = null;
 

@@ -267,14 +267,95 @@ function stripJsonFences(raw: string): string {
   return trimmed;
 }
 
+const MAX_PROMPT_CHARS = 120_000;
+const TRANSIENT_HTTP_STATUS = new Set([429, 502, 503, 504]);
+
+export function validateJsonAgainstSchema(
+  value: unknown,
+  schema: Record<string, unknown>,
+  pathLabel = '$'
+): string | null {
+  if (!schema || typeof schema !== 'object') return null;
+  const expectedType = schema.type;
+  const allowedTypes = Array.isArray(expectedType)
+    ? expectedType
+    : typeof expectedType === 'string'
+      ? [expectedType]
+      : null;
+
+  if (value === null && schema.nullable === true) return null;
+  if (allowedTypes) {
+    const actualType =
+      value === null
+        ? 'null'
+        : Array.isArray(value)
+          ? 'array'
+          : typeof value === 'number' && Number.isInteger(value) && allowedTypes.includes('integer')
+            ? 'integer'
+            : typeof value;
+    if (!allowedTypes.includes(actualType)) {
+      return `${pathLabel}: expected ${allowedTypes.join('|')}, got ${actualType}`;
+    }
+  }
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
+    return `${pathLabel}: value not in enum`;
+  }
+  if (typeof value === 'object' && !Array.isArray(value)) {
+    const obj = value as Record<string, unknown>;
+    if (Array.isArray(schema.required)) {
+      for (const reqKey of schema.required) {
+        if (typeof reqKey === 'string' && !(reqKey in obj)) {
+          return `${pathLabel}.${reqKey}: required field missing`;
+        }
+      }
+    }
+    const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
+    if (props && typeof props === 'object') {
+      for (const [k, propSchema] of Object.entries(props)) {
+        if (k in obj && propSchema) {
+          const err = validateJsonAgainstSchema(obj[k], propSchema, `${pathLabel}.${k}`);
+          if (err) return err;
+        }
+      }
+    }
+  } else if (Array.isArray(value) && schema.items && typeof schema.items === 'object') {
+    const itemSchema = schema.items as Record<string, unknown>;
+    for (let i = 0; i < Math.min(value.length, 50); i++) {
+      const err = validateJsonAgainstSchema(value[i], itemSchema, `${pathLabel}[${i}]`);
+      if (err) return err;
+    }
+  }
+  return null;
+}
+
 export async function generateStructuredJson<T>(params: {
   config: ResolvedAiConfig;
   systemInstruction: string;
   userPrompt: string;
   jsonSchema: Record<string, unknown>;
   timeoutMs?: number;
+  maxRetries?: number;
+  fetchImpl?: typeof fetch;
 }): Promise<T> {
-  const { config, systemInstruction, userPrompt, jsonSchema, timeoutMs = 60000 } = params;
+  const {
+    config,
+    systemInstruction,
+    userPrompt,
+    jsonSchema,
+    timeoutMs = 60000,
+    maxRetries = 2,
+    fetchImpl = fetch,
+  } = params;
+
+  if (systemInstruction.length + userPrompt.length > MAX_PROMPT_CHARS) {
+    throw new AiServiceError(
+      'AI_CONTEXT_TOO_LARGE',
+      'Контекст запроса превышает допустимый лимит.',
+      'Сократите объём текста или выберите конкретные записи.',
+      413
+    );
+  }
 
   if (config.provider === 'gemini') {
     if (!config.apiKey) {
@@ -313,8 +394,9 @@ export async function generateStructuredJson<T>(params: {
         );
       }
 
+      let parsed: T;
       try {
-        return JSON.parse(stripJsonFences(text)) as T;
+        parsed = JSON.parse(stripJsonFences(text)) as T;
       } catch {
         throw new AiServiceError(
           'AI_INVALID_JSON',
@@ -323,6 +405,16 @@ export async function generateStructuredJson<T>(params: {
           502
         );
       }
+      const schemaErr = validateJsonAgainstSchema(parsed, jsonSchema);
+      if (schemaErr) {
+        throw new AiServiceError(
+          'AI_INVALID_JSON',
+          'Ответ ИИ не прошёл проверку ожидаемой схемы JSON.',
+          'Повторите запрос или выберите модель с поддержкой structured output.',
+          502
+        );
+      }
+      return parsed;
     } catch (err) {
       if (err instanceof AiServiceError) throw err;
       const rawMessage = err instanceof Error ? err.message : String(err);
@@ -370,30 +462,47 @@ export async function generateStructuredJson<T>(params: {
     headers.Authorization = `Bearer ${config.apiKey}`;
   }
 
-  let response: Response;
-  try {
-    response = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.timeout(timeoutMs),
-      body: JSON.stringify({
-        model: config.model,
-        temperature: 0.25,
-        response_format: { type: 'json_object' },
-        messages: [
-          {
-            role: 'system',
-            content: `${systemInstruction}\n\nВерни строго валидный JSON без markdown-блоков, соответствующий схеме:\n${JSON.stringify(jsonSchema)}`,
-          },
-          {
-            role: 'user',
-            content: userPrompt,
-          },
-        ],
-      }),
-    });
-  } catch (err) {
-    const msg = sanitizeSensitiveText(err instanceof Error ? err.message : String(err));
+  let response: Response | null = null;
+  let lastFetchErr: unknown = null;
+  const totalAttempts = Math.max(1, Math.min(3, 1 + Math.floor(maxRetries)));
+  for (let attempt = 0; attempt < totalAttempts; attempt++) {
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0.25,
+          response_format: { type: 'json_object' },
+          messages: [
+            {
+              role: 'system',
+              content: `${systemInstruction}\n\nВерни строго валидный JSON без markdown-блоков, соответствующий схеме:\n${JSON.stringify(jsonSchema)}`,
+            },
+            {
+              role: 'user',
+              content: userPrompt,
+            },
+          ],
+        }),
+      });
+      if (!TRANSIENT_HTTP_STATUS.has(response.status) || attempt === totalAttempts - 1) {
+        break;
+      }
+    } catch (err) {
+      lastFetchErr = err;
+      response = null;
+      const isTimeoutOrAbort = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      if (isTimeoutOrAbort || attempt === totalAttempts - 1) {
+        break;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 150 * (attempt + 1)));
+  }
+
+  if (!response) {
+    const msg = sanitizeSensitiveText(lastFetchErr instanceof Error ? lastFetchErr.message : String(lastFetchErr || 'network_error'));
     throw new AiServiceError(
       'AI_UNREACHABLE',
       'Не удалось подключиться к серверу ИИ-модели.',
@@ -455,8 +564,9 @@ export async function generateStructuredJson<T>(params: {
     );
   }
 
+  let parsed: T;
   try {
-    return JSON.parse(stripJsonFences(content)) as T;
+    parsed = JSON.parse(stripJsonFences(content)) as T;
   } catch {
     throw new AiServiceError(
       'AI_INVALID_JSON',
@@ -465,4 +575,14 @@ export async function generateStructuredJson<T>(params: {
       502
     );
   }
+  const schemaErr = validateJsonAgainstSchema(parsed, jsonSchema);
+  if (schemaErr) {
+    throw new AiServiceError(
+      'AI_INVALID_JSON',
+      'Ответ ИИ не прошёл проверку ожидаемой схемы JSON.',
+      'Повторите запрос или выберите модель с поддержкой structured output.',
+      502
+    );
+  }
+  return parsed;
 }

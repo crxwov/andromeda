@@ -1,5 +1,7 @@
 import * as webpush from 'web-push';
+import { blindIndex, decryptSensitive, encryptSensitive } from './crypto';
 import {
+  db,
   deletePushSubscription,
   getReminderSettings,
   getServerSetting,
@@ -8,6 +10,7 @@ import {
   saveReminderSettings,
   setServerSetting,
 } from './db';
+import { resolveFcmConfigFromEnv, sendFcmV1Message } from './modules/fcmAdapter';
 import { isNotificationsSuppressedForProfile, resolveConsentGranted } from './security/core';
 import { getTelegramAppUrl, sendTelegramNeutralMessage } from './telegramBot';
 
@@ -56,7 +59,15 @@ export function buildNeutralPushPayload(
 export async function sendPushToProfile(
   profileId: string,
   payload: { title: string; body: string; url?: string; tag?: string }
-): Promise<{ sent: number; failed: number; suppressed?: boolean }> {
+): Promise<{
+  sent: number;
+  failed: number;
+  fcmSent?: number;
+  fcmFailed?: number;
+  fcmConfigured?: boolean;
+  apnsSkipped?: number;
+  suppressed?: boolean;
+}> {
   if (!resolveConsentGranted(profileId, 'proactive_checkin') || isNotificationsSuppressedForProfile(profileId)) {
     return { sent: 0, failed: 0, suppressed: true };
   }
@@ -81,7 +92,122 @@ export async function sendPushToProfile(
     }
   }
 
-  return { sent, failed };
+  // Native Android FCM HTTP v1 tokens (strictly neutral payload; deletes unregistered tokens)
+  const fcmCfg = resolveFcmConfigFromEnv();
+  let fcmSent = 0;
+  let fcmFailed = 0;
+  let apnsSkipped = 0;
+  let deviceRows: Array<{ id: string; platform: string; token_enc: string }> = [];
+  try {
+    deviceRows = db
+      .prepare('SELECT id, platform, token_enc FROM device_push_tokens WHERE profile_id = ?')
+      .all(profileId) as Array<{ id: string; platform: string; token_enc: string }>;
+  } catch {
+    deviceRows = [];
+  }
+  for (const row of deviceRows) {
+    if (row.platform === 'ios_apns') {
+      // No native iOS target exists (Safari PWA uses Web Push); keep honest count.
+      apnsSkipped += 1;
+      continue;
+    }
+    const rawToken = decryptSensitive(row.token_enc);
+    if (!rawToken) {
+      db.prepare('DELETE FROM device_push_tokens WHERE id = ? AND profile_id = ?').run(row.id, profileId);
+      fcmFailed += 1;
+      continue;
+    }
+    const res = await sendFcmV1Message(fcmCfg, {
+      deviceToken: rawToken,
+      title: payload.title,
+      body: payload.body,
+      url: payload.url,
+      tag: payload.tag,
+    });
+    if (res.delivered) {
+      fcmSent += 1;
+    } else if (res.status === 'unregistered') {
+      db.prepare('DELETE FROM device_push_tokens WHERE id = ? AND profile_id = ?').run(row.id, profileId);
+      fcmFailed += 1;
+    } else if (res.status === 'failed') {
+      fcmFailed += 1;
+    }
+  }
+
+  return {
+    sent: sent + fcmSent,
+    failed: failed + fcmFailed,
+    fcmSent,
+    fcmFailed,
+    fcmConfigured: Boolean(fcmCfg),
+    apnsSkipped,
+  };
+}
+
+export function resolveZonedDayAndMinutes(
+  now: Date,
+  timeZone?: string | null
+): { dayStr: string; isoWeekday: number; minutes: number } {
+  if (timeZone && timeZone.trim()) {
+    try {
+      const fmt = new Intl.DateTimeFormat('en-GB', {
+        timeZone: timeZone.trim(),
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        weekday: 'short',
+        hour12: false,
+      });
+      const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+      const dayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
+      const hourNum = Number(parts.hour) % 24;
+      return {
+        dayStr: `${parts.year}-${parts.month}-${parts.day}`,
+        isoWeekday: dayMap[parts.weekday] || (now.getDay() === 0 ? 7 : now.getDay()),
+        minutes: hourNum * 60 + Number(parts.minute),
+      };
+    } catch {
+      // Fallback safely to server local time for invalid TZ string
+    }
+  }
+  return {
+    dayStr: toIsoDay(now),
+    isoWeekday: now.getDay() === 0 ? 7 : now.getDay(),
+    minutes: now.getHours() * 60 + now.getMinutes(),
+  };
+}
+
+export function maskDeviceToken(token: string): string {
+  if (token.length <= 8) return '****';
+  return `${token.slice(0, 4)}...${token.slice(-4)}`;
+}
+
+export function saveDevicePushToken(
+  profileId: string,
+  platform: 'android_fcm' | 'ios_apns',
+  rawToken: string,
+  deviceLabel?: string
+): { id: string; platform: string; maskedToken: string } {
+  const token = rawToken.trim();
+  const tokenHmac = blindIndex(`${platform}:${token}`);
+  const now = new Date().toISOString();
+  const existing = db
+    .prepare('SELECT id FROM device_push_tokens WHERE profile_id = ? AND token_hmac = ?')
+    .get(profileId, tokenHmac) as { id: string } | undefined;
+  const id = existing?.id || `dpt_${Date.now()}_${tokenHmac.slice(0, 8)}`;
+  const enc = encryptSensitive(token) || '';
+  const safeLabel = (deviceLabel || '').trim().slice(0, 80);
+  db.prepare(`
+    INSERT INTO device_push_tokens (id, profile_id, platform, token_enc, token_hmac, device_label, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      token_enc = excluded.token_enc,
+      device_label = excluded.device_label,
+      updated_at = excluded.updated_at
+  `).run(id, profileId, platform, enc, tokenHmac, safeLabel, now, now);
+  return { id, platform, maskedToken: maskDeviceToken(token) };
 }
 
 function isWithinQuietHours(nowMinutes: number, startHHMM: string, endHHMM: string): boolean {

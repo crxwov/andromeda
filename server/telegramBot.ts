@@ -371,6 +371,19 @@ async function handleTelegramUpdate(token: string, update: Record<string, unknow
   });
 }
 
+const seenUpdateIds = new Set<number>();
+const seenUpdateQueue: number[] = [];
+function rememberUpdateId(updId: number): boolean {
+  if (seenUpdateIds.has(updId)) return false;
+  seenUpdateIds.add(updId);
+  seenUpdateQueue.push(updId);
+  if (seenUpdateQueue.length > 256) {
+    const oldest = seenUpdateQueue.shift();
+    if (oldest !== undefined) seenUpdateIds.delete(oldest);
+  }
+  return true;
+}
+
 async function pollLoop(): Promise<void> {
   while (pollingActive) {
     const token = getTelegramToken();
@@ -388,6 +401,12 @@ async function pollLoop(): Promise<void> {
         pollingActive = false;
         break;
       }
+      if (res.status === 429) {
+        const retryBody = (await res.json().catch(() => ({}))) as { parameters?: { retry_after?: number } };
+        const waitSec = Math.max(2, Math.min(15, Number(retryBody.parameters?.retry_after || 5)));
+        await new Promise((r) => setTimeout(r, waitSec * 1000));
+        continue;
+      }
       if (!res.ok) {
         await new Promise((r) => setTimeout(r, 4000));
         continue;
@@ -397,6 +416,7 @@ async function pollLoop(): Promise<void> {
         for (const upd of data.result) {
           const updId = Number(upd.update_id || 0);
           if (updId >= updateOffset) updateOffset = updId + 1;
+          if (updId > 0 && !rememberUpdateId(updId)) continue;
           try {
             await handleTelegramUpdate(token, upd);
           } catch {
