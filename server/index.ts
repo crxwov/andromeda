@@ -1576,8 +1576,16 @@ if (fs.existsSync(distDir)) {
   app.use(
     express.static(distDir, {
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('index.html')) {
+        if (
+          filePath.endsWith('index.html') ||
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('offline.html') ||
+          filePath.endsWith('manifest.webmanifest')
+        ) {
           res.setHeader('Cache-Control', 'no-cache');
+        }
+        if (filePath.endsWith('.webmanifest')) {
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
         }
       },
     })
