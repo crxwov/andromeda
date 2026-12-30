@@ -6,6 +6,7 @@ import {
   type DigitalTwinDimensionRecord,
 } from '../../../shared/v2Types';
 import { v2Request } from '../../utils/v2Api';
+import { ConfirmDeleteButton } from '../ConfirmDeleteButton';
 
 interface TwinResponse {
   settings: { updatesFrozen: boolean; hiddenModels: string[] };
@@ -73,12 +74,15 @@ export const DigitalTwinPanel: React.FC = () => {
 
   const toggleFreeze = async () => {
     if (!data) return;
-    await v2Request('/twin/settings', {
-      method: 'PUT',
-      body: JSON.stringify({ updatesFrozen: !data.settings.updatesFrozen }),
-    });
-    setMsg(!data.settings.updatesFrozen ? 'Обновления заморожены.' : 'Обновления разморожены.');
-    await load();
+    try {
+      setErr(null);
+      await v2Request('/twin/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ updatesFrozen: !data.settings.updatesFrozen }),
+      });
+      setMsg(!data.settings.updatesFrozen ? 'Обновления заморожены.' : 'Обновления разморожены.');
+      await load();
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка обновления настроек.'); }
   };
 
   const runAction = async (id: string, action: 'confirm' | 'reject' | 'hide') => {
@@ -91,8 +95,11 @@ export const DigitalTwinPanel: React.FC = () => {
   };
 
   const removeItem = async (id: string) => {
-    await v2Request(`/twin/dimensions/${id}`, { method: 'DELETE' });
-    await load();
+    try {
+      setErr(null);
+      await v2Request(`/twin/dimensions/${id}`, { method: 'DELETE' });
+      await load();
+    } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка удаления записи Digital Twin.'); }
   };
 
   const createSnapshot = async () => {
@@ -195,7 +202,7 @@ export const DigitalTwinPanel: React.FC = () => {
                 <button type="button" className="btn-secondary" onClick={() => runAction(d.id, 'confirm')}>Подтвердить</button>
                 <button type="button" className="btn-secondary" onClick={() => runAction(d.id, 'reject')}>Оспорить</button>
                 <button type="button" className="btn-secondary" onClick={() => runAction(d.id, 'hide')}>Скрыть</button>
-                <button type="button" className="btn-secondary" onClick={() => removeItem(d.id)}>Удалить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить запись модели ${d.title}`} label="Удалить" onConfirm={() => removeItem(d.id)} />
               </div>
             </div>
             {d.summary && <p className="muted-text" style={{ marginTop: 6 }}>{d.summary}</p>}

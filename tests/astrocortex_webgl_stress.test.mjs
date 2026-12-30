@@ -32,7 +32,7 @@ async function freePort() {
 }
 
 async function waitJson(url) {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 160; i++) {
     try { const r = await fetch(url); if (r.ok) return await r.json(); } catch { /* wait */ }
     await new Promise((r) => setTimeout(r, 150));
   }

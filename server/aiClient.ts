@@ -422,7 +422,7 @@ export async function generateStructuredJson<T>(params: {
     }
     throw new AiServiceError(
       'AI_PROVIDER_ERROR',
-      `API вернул HTTP ${response.status}${errText ? `: ${errText.slice(0, 160)}` : '.'}`,
+      `API вернул HTTP ${response.status}${errText ? `: ${sanitizeSensitiveText(errText).slice(0, 160)}` : '.'}`,
       'Проверьте имя модели и адрес конечной точки.',
       502
     );

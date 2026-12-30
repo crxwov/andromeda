@@ -1,6 +1,7 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
 import { DREAM_STAGES_11, LIFE_SIM_DOMAINS_10 } from '../../../shared/v2Types';
 import { v2Request } from '../../utils/v2Api';
+import { ConfirmDeleteButton } from '../ConfirmDeleteButton';
 
 export const DevelopmentPanel: React.FC = () => {
   const [sub, setSub] = useState<'dreams' | 'selflab' | 'simulator' | 'narrative'>('dreams');
@@ -29,16 +30,19 @@ export const DevelopmentPanel: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void load().catch(() => {});
+    void load().catch((ex) => setErr(ex instanceof Error ? ex.message : 'Ошибка загрузки раздела развития.'));
   }, [load]);
 
   const submitDream = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await v2Request('/dreams', { method: 'POST', body: JSON.stringify({ title: title.trim(), description: detail.trim(), stage }) });
-    setTitle('');
-    setDetail('');
-    await load();
+    try {
+      setErr(null);
+      await v2Request('/dreams', { method: 'POST', body: JSON.stringify({ title: title.trim(), description: detail.trim(), stage }) });
+      setTitle('');
+      setDetail('');
+      await load();
+    } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка сохранения замысла.'); }
   };
 
   const submitExp = async (e: React.FormEvent) => {
@@ -58,25 +62,31 @@ export const DevelopmentPanel: React.FC = () => {
   const submitSim = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await v2Request('/simulations', {
-      method: 'POST',
-      body: JSON.stringify({ title: title.trim(), changeDescription: detail.trim(), includedDomains: selDomains }),
-    });
-    setTitle('');
-    setDetail('');
-    await load();
+    try {
+      setErr(null);
+      await v2Request('/simulations', {
+        method: 'POST',
+        body: JSON.stringify({ title: title.trim(), changeDescription: detail.trim(), includedDomains: selDomains }),
+      });
+      setTitle('');
+      setDetail('');
+      await load();
+    } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка сохранения симуляции.'); }
   };
 
   const submitNarrative = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    await v2Request('/narratives', {
-      method: 'POST',
-      body: JSON.stringify({ title: title.trim(), narrativeText: detail.trim(), chapterType: 'chapter' }),
-    });
-    setTitle('');
-    setDetail('');
-    await load();
+    try {
+      setErr(null);
+      await v2Request('/narratives', {
+        method: 'POST',
+        body: JSON.stringify({ title: title.trim(), narrativeText: detail.trim(), chapterType: 'chapter' }),
+      });
+      setTitle('');
+      setDetail('');
+      await load();
+    } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка сохранения главы.'); }
   };
 
   return (
@@ -102,9 +112,9 @@ export const DevelopmentPanel: React.FC = () => {
             <div key={d.id} className="surface-card" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div><span className="pill">{d.stage}</span> <span className="pill">{d.status}</span> <strong>{d.title}</strong></div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/dreams/${d.id}`, { method: 'PATCH', body: JSON.stringify({ promoteToGoal: true }) }); await load(); }}>В цель</button>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/dreams/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'archived_without_shame' }) }); await load(); }}>Отложить</button>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/dreams/${d.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <button type="button" className="btn-secondary" onClick={async () => { try { setErr(null); await v2Request(`/dreams/${d.id}`, { method: 'PATCH', body: JSON.stringify({ promoteToGoal: true }) }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка переноса в цель.'); } }}>В цель</button>
+                <button type="button" className="btn-secondary" onClick={async () => { try { setErr(null); await v2Request(`/dreams/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'archived_without_shame' }) }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка архивирования.'); } }}>Отложить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить замысел ${d.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/dreams/${d.id}`, { method: 'DELETE' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления замысла.'); } }} />
               </div>
             </div>
           ))}
@@ -123,8 +133,8 @@ export const DevelopmentPanel: React.FC = () => {
             <div key={ex.id} className="surface-card" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
               <div><span className="pill">{ex.decision}</span> <strong>{ex.title}</strong> <span className="muted-text">({ex.durationDays} дн., наблюдений: {ex.observations.length})</span></div>
               <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/experiments/${ex.id}`, { method: 'PATCH', body: JSON.stringify({ decision: 'stop' }) }); await load(); }}>Остановить</button>
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/experiments/${ex.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <button type="button" className="btn-secondary" onClick={async () => { try { setErr(null); await v2Request(`/experiments/${ex.id}`, { method: 'PATCH', body: JSON.stringify({ decision: 'stop' }) }); await load(); } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка остановки эксперимента.'); } }}>Остановить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить эксперимент ${ex.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/experiments/${ex.id}`, { method: 'DELETE' }); await load(); } catch (e) { setErr(e instanceof Error ? e.message : 'Ошибка удаления эксперимента.'); } }} />
               </div>
             </div>
           ))}
@@ -152,7 +162,7 @@ export const DevelopmentPanel: React.FC = () => {
                 <strong>{s.title}</strong>
                 <p className="muted-text" style={{ fontSize: 12 }}>Сферы: {s.includedDomains.join(', ')} · {s.nonCausalNotice}</p>
               </div>
-              <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/simulations/${s.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+              <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить симуляцию ${s.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/simulations/${s.id}`, { method: 'DELETE' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления симуляции.'); } }} />
             </div>
           ))}
         </div>
@@ -171,9 +181,9 @@ export const DevelopmentPanel: React.FC = () => {
               <div><span className="pill">{n.approvalState}</span> <strong>{n.title}</strong></div>
               <div style={{ display: 'flex', gap: 6 }}>
                 {n.approvalState !== 'user_approved' && (
-                  <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/narratives/${n.id}/approve`, { method: 'POST' }); await load(); }}>Утвердить</button>
+                  <button type="button" className="btn-secondary" onClick={async () => { try { setErr(null); await v2Request(`/narratives/${n.id}/approve`, { method: 'POST' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка утверждения главы.'); } }}>Утвердить</button>
                 )}
-                <button type="button" className="btn-secondary" onClick={async () => { await v2Request(`/narratives/${n.id}`, { method: 'DELETE' }); await load(); }}>Удалить</button>
+                <ConfirmDeleteButton className="btn-secondary" ariaLabel={`Удалить главу ${n.title}`} label="Удалить" onConfirm={async () => { try { setErr(null); await v2Request(`/narratives/${n.id}`, { method: 'DELETE' }); await load(); } catch (ex) { setErr(ex instanceof Error ? ex.message : 'Ошибка удаления главы.'); } }} />
               </div>
             </div>
           ))}

@@ -1,7 +1,7 @@
 # DEEP DUO — INTEGRATION & CORRECTION REPORT (ROUND 2)
 
 **Дата аудита:** 2026-12-23 (Architecture Correction Round 2)  
-**Первичный источник решений:** [DECISIONS.md](../DECISIONS.md) (`ADR-005`, `ADR-010..013`); детальная архитектура — [docs/DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md).  
+**Первичный источник решений:** [DECISIONS.md](../DECISIONS.md) (`ADR-005`, `ADR-010..013`); детальная архитектура — [docs/DEEP_DUO_SPECIFICATION.md](../docs/DEEP_DUO_SPECIFICATION.md).
 **Состояние кода и БД:** изменений в `src/`, `server/`, `shared/`, `tests/` и `server/data/deep-profile.sqlite` не вносилось; проект остаётся на подтверждённом рубеже **Phase A** (`phaseA_v5`).
 
 ---

@@ -827,21 +827,24 @@
   .universe-toolbar {
     flex-wrap: wrap !important;
     overflow-x: visible !important;
-    padding: 0.5rem 0.65rem !important;
-    gap: 0.35rem !important;
+    justify-content: flex-start !important;
+    padding: 0.45rem 0.65rem !important;
+    gap: 0.32rem !important;
   }
 
   .universe-toolbar-group {
-    flex-wrap: wrap !important;
-    flex-shrink: 1;
-    gap: 0.32rem !important;
+    display: contents !important;
   }
 
   .universe-pill {
     white-space: nowrap;
     flex-shrink: 0;
-    padding: 0.34rem 0.62rem !important;
+    padding: 0.3rem 0.58rem !important;
     font-size: 0.75rem !important;
+  }
+
+  .lr3d-seed-cta {
+    bottom: calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px) + 0.85rem) !important;
   }
 
   .life-rings-folder {
@@ -881,5 +884,17 @@
   .lr3d-label {
     font-size: 0.58rem;
     padding: 0.24rem 0.52rem;
+  }
+}
+
+@media (max-height: 680px) and (max-width: 760px) {
+  .lr3d-seed-cta {
+    position: fixed !important;
+    inset: auto 0 calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px) + 0.75rem) 0 !important;
+    gap: 0.3rem !important;
+  }
+
+  .lr3d-seed-cta .obs-mono-label {
+    display: none;
   }
 }
