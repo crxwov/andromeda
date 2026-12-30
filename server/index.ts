@@ -113,7 +113,7 @@ import {
   upsertHabitAnswer,
 } from './db';
 import { buildCalendarIcs } from './ics';
-import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler } from './pushService';
+import { buildNeutralPushPayload, getPublicVapidKey, sendPushToProfile, startReminderScheduler, stopReminderScheduler } from './pushService';
 import { assertCareAccess, findActiveCareDelegation, isProductionEnvironment, runInSqliteTx, validateBridgeDirection } from './security/core';
 import {
   detectAbuseOrImmediateThreat,
@@ -126,6 +126,7 @@ import {
   createTelegramLinkCode,
   getTelegramLinkStatus,
   startTelegramBotPolling,
+  stopTelegramBotPolling,
   unlinkTelegramProfile,
   verifyAndSaveTelegramToken,
 } from './telegramBot';
@@ -1615,8 +1616,19 @@ const httpServer = app.listen(port, host, () => {
 });
 
 const shutdown = () => {
+  stopReminderScheduler();
+  stopTelegramBotPolling();
   stopBackgroundWorkers();
-  httpServer.close(() => process.exit(0));
+  const forceTimer = setTimeout(() => {
+    try { db.close(); } catch {}
+    process.exit(0);
+  }, 5000);
+  forceTimer.unref();
+  httpServer.close(() => {
+    clearTimeout(forceTimer);
+    try { db.close(); } catch {}
+    process.exit(0);
+  });
 };
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);

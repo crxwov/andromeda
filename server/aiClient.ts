@@ -198,7 +198,7 @@ export function getHealthStatus(): HealthResponse {
   let schemaVersion = 'phaseA_v5';
   try {
     const row = db
-      .prepare('SELECT id FROM migration_history ORDER BY applied_at DESC LIMIT 1')
+      .prepare('SELECT id FROM migration_history ORDER BY applied_at DESC, rowid DESC LIMIT 1')
       .get() as { id: string } | undefined;
     if (row?.id) schemaVersion = row.id;
   } catch {

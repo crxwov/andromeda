@@ -63,6 +63,10 @@ html[data-theme="light"][data-high-contrast="true"] {
   margin-inline: auto;
   padding: clamp(1.25rem, 3vw, 2.25rem) clamp(1rem, 3vw, 2rem) 4rem;
 }
+.page-container h1,
+.page-container h2 {
+  line-height: 1.22;
+}
 .stack {
   display: flex;
   flex-direction: column;
