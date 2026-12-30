@@ -18,8 +18,9 @@
 2. Record current deployed commit SHA (`git rev-parse HEAD`).
 3. Create quiesced SQLite backup outside the repo (`VACUUM INTO '/safe-backup-dir/andromeda-pre-mobile.sqlite'`).
 4. Back up the encryption key separately to an encrypted off-host vault.
-5. Verify read-only decryption:
-   `node tools/verify_backup_decrypt.mjs --check --db /safe-backup-dir/andromeda-pre-mobile.sqlite --key /safe-backup-dir/.encryption.key`
+5. Verify read-only decryption (positional arguments, no `--db`/`--key` flags):
+   `node ./node_modules/tsx/dist/cli.mjs tools/verify_backup_decrypt.mjs --check /safe-backup-dir/andromeda-pre-mobile.sqlite /path/to/.encryption.key`
+   (Or omit the key file path when `DEEP_PROFILE_ENCRYPTION_KEY` is exported in the environment.)
 6. Check disk space, permissions, Node.js version, nginx TLS cert validity.
 7. Pull target `main` SHA, run `npm ci && npm run build`.
 8. Start the server (`DEPLOY_START_CMD`); additive idempotent migrations (`guide_state_v1`, etc.) run on startup after `startupGuard.ts`.
