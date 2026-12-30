@@ -100,6 +100,7 @@ before(async () => {
         contentObj = {
           replyText: 'Тестовый ответ помощника без диагнозов.',
           evidenceBasis: 'mock-test',
+          crisisDetected: false,
           suggestedGoalTitle: null,
           structuredPlan: null,
         };
