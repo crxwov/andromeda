@@ -108,6 +108,8 @@ export async function runNotificationOutboxTick(
     if (!claimed) continue;
 
     // Check cancellation conditions (terminated pair, safety suppression, closed/reconciled thread)
+    // Note: revoked proactive_checkin consent is enforced by sendPushToProfile() returning { suppressed: true },
+    // which immediately cancels the outbox row at line 164 below.
     let shouldCancel = isNotificationsSuppressedForProfile(row.recipient_profile_id);
     if (!shouldCancel && row.pair_id) {
       const v1Pair = db.prepare('SELECT status, participant_a_id, participant_b_id FROM v1_pairs WHERE id = ?').get(row.pair_id) as

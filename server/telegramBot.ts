@@ -371,20 +371,53 @@ async function handleTelegramUpdate(token: string, update: Record<string, unknow
   });
 }
 
-const seenUpdateIds = new Set<number>();
-const seenUpdateQueue: number[] = [];
-function rememberUpdateId(updId: number): boolean {
-  if (seenUpdateIds.has(updId)) return false;
-  seenUpdateIds.add(updId);
-  seenUpdateQueue.push(updId);
-  if (seenUpdateQueue.length > 256) {
-    const oldest = seenUpdateQueue.shift();
-    if (oldest !== undefined) seenUpdateIds.delete(oldest);
+const TG_OFFSET_KEY = 'telegram_update_offset';
+const TG_DEDUP_RETENTION_MS = 7 * 24 * 3600_000;
+const TG_DEDUP_MAX_ROWS = 5000;
+
+export function claimTelegramUpdate(updId: number): boolean {
+  if (!Number.isInteger(updId) || updId <= 0) return false;
+  const nowIso = new Date().toISOString();
+  const res = db
+    .prepare("INSERT OR IGNORE INTO telegram_processed_updates (update_id, status, processed_at) VALUES (?, 'processing', ?)")
+    .run(updId, nowIso);
+  return Boolean(res.changes);
+}
+
+export function completeTelegramUpdate(updId: number): void {
+  db.prepare("UPDATE telegram_processed_updates SET status = 'done', processed_at = ? WHERE update_id = ?").run(
+    new Date().toISOString(),
+    updId
+  );
+  // Bounded retention: purge entries older than 7 days or excess oldest rows
+  const cutoff = new Date(Date.now() - TG_DEDUP_RETENTION_MS).toISOString();
+  db.prepare('DELETE FROM telegram_processed_updates WHERE processed_at < ?').run(cutoff);
+  const count = (db.prepare('SELECT COUNT(*) AS c FROM telegram_processed_updates').get() as { c: number }).c;
+  if (count > TG_DEDUP_MAX_ROWS) {
+    db.prepare(
+      'DELETE FROM telegram_processed_updates WHERE update_id IN (SELECT update_id FROM telegram_processed_updates ORDER BY update_id ASC LIMIT ?)'
+    ).run(count - TG_DEDUP_MAX_ROWS);
   }
-  return true;
+}
+
+export function releaseTelegramUpdateClaim(updId: number): void {
+  db.prepare("DELETE FROM telegram_processed_updates WHERE update_id = ? AND status = 'processing'").run(updId);
+}
+
+function loadPersistedOffset(): number {
+  const raw = getServerSetting(TG_OFFSET_KEY);
+  const parsed = Number(raw || '0');
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function persistOffset(offset: number): void {
+  if (Number.isInteger(offset) && offset > 0) {
+    setServerSetting(TG_OFFSET_KEY, String(offset));
+  }
 }
 
 async function pollLoop(): Promise<void> {
+  updateOffset = Math.max(updateOffset, loadPersistedOffset());
   while (pollingActive) {
     const token = getTelegramToken();
     if (!token) {
@@ -415,12 +448,17 @@ async function pollLoop(): Promise<void> {
       if (data.ok && Array.isArray(data.result)) {
         for (const upd of data.result) {
           const updId = Number(upd.update_id || 0);
-          if (updId >= updateOffset) updateOffset = updId + 1;
-          if (updId > 0 && !rememberUpdateId(updId)) continue;
+          if (updId >= updateOffset) {
+            updateOffset = updId + 1;
+            persistOffset(updateOffset);
+          }
+          if (updId > 0 && !claimTelegramUpdate(updId)) continue;
           try {
             await handleTelegramUpdate(token, upd);
+            if (updId > 0) completeTelegramUpdate(updId);
           } catch {
-            // Isolate single update failure so subsequent updates in the batch still process
+            // Release claim so Telegram can redeliver transient failures without losing updates
+            if (updId > 0) releaseTelegramUpdateClaim(updId);
           }
         }
       }

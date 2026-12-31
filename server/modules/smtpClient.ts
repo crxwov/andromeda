@@ -200,7 +200,8 @@ export async function sendSmtpMail(cfg: SmtpConfig, mail: SmtpSendInput): Promis
   if (
     !attempt.delivered &&
     attempt.errorCode &&
-    (TRANSIENT_SMTP_CODES.test(attempt.errorCode) || attempt.errorCode === 'SMTP_CONNECTION_CLOSED')
+    (TRANSIENT_SMTP_CODES.test(attempt.errorCode) ||
+      (!attempt.dataSent && attempt.errorCode === 'SMTP_CONNECTION_CLOSED'))
   ) {
     await new Promise((r) => setTimeout(r, 250));
     return sendSmtpMailOnce(cfg, mail);
@@ -208,9 +209,10 @@ export async function sendSmtpMail(cfg: SmtpConfig, mail: SmtpSendInput): Promis
   return attempt;
 }
 
-async function sendSmtpMailOnce(cfg: SmtpConfig, mail: SmtpSendInput): Promise<SmtpSendResult> {
+async function sendSmtpMailOnce(cfg: SmtpConfig, mail: SmtpSendInput): Promise<SmtpSendResult & { dataSent?: boolean }> {
   let socket: net.Socket | tls.TLSSocket | null = null;
   let reader: SmtpLineReader | null = null;
+  let dataSent = false;
 
   try {
     const fromAddr = sanitizeEmailAddress(cfg.from);
@@ -342,15 +344,17 @@ async function sendSmtpMailOnce(cfg: SmtpConfig, mail: SmtpSendInput): Promise<S
       'Content-Transfer-Encoding: 8bit',
     ].join('\r\n');
     const body = `${headers}\r\n\r\n${dotStuffBody(mail.text)}\r\n.`;
+    // Mark dataSent BEFORE transmitting payload bytes so dropped ack never triggers duplicate resend
+    dataSent = true;
     await cmd(body, [250], 'SMTP_BODY');
 
     await writeLine(socket, 'QUIT').catch(() => {});
-    return { delivered: true, messageId: msgId };
+    return { delivered: true, messageId: msgId, dataSent: true };
   } catch (err) {
     // Never leak SMTP_PASS or OTP code in returned error codes or logs
     const raw = err instanceof Error ? err.message : 'SMTP_ERROR';
     const safeCode = /^[A-Z0-9_]+$/.test(raw) ? raw : 'SMTP_DELIVERY_FAILED';
-    return { delivered: false, errorCode: safeCode };
+    return { delivered: false, errorCode: safeCode, dataSent };
   } finally {
     try {
       reader?.detach();

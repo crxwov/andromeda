@@ -130,6 +130,7 @@ export const DATA_TABLE_REGISTRY: TableRegistryEntry[] = [
   { table: 'pending_file_deletions', category: 'excluded', exportRule: 'Never exported', wipeRule: 'Written during wipe and cleared after file unlink succeeds', reason: 'Internal durable file cleanup queue' },
   { table: 'deletion_tombstones', category: 'excluded', exportRule: 'Never exported (internal deletion replay ledger)', wipeRule: 'Appended on wipe (metadata only, zero personal text)', reason: 'Post-restore deletion replay journal' },
   { table: 'guide_state_sync', category: 'excluded', exportRule: 'Allowlisted onboarding metadata only (never diary/messages); accessible via GET /api/guide/state', wipeRule: 'Deleted on account wipe (profile:/account: metadata only)', reason: 'Cross-device UI onboarding state' },
+  { table: 'telegram_processed_updates', category: 'excluded', exportRule: 'Never exported (Telegram update ID dedup ledger)', wipeRule: 'Never deleted by profile wipe; pruned by TTL/row cap', reason: 'Persistent webhook/polling idempotency table' },
 ];
 
 export const DATA_REGISTRY_TABLE_NAMES = new Set(DATA_TABLE_REGISTRY.map((e) => e.table));

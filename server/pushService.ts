@@ -11,7 +11,7 @@ import {
   setServerSetting,
 } from './db';
 import { resolveFcmConfigFromEnv, sendFcmV1Message } from './modules/fcmAdapter';
-import { isNotificationsSuppressedForProfile, resolveConsentGranted } from './security/core';
+import { isNotificationsSuppressedForProfile, resolveConsentGranted, runInSqliteTx } from './security/core';
 import { getTelegramAppUrl, sendTelegramNeutralMessage } from './telegramBot';
 
 const VAPID_PUBLIC_KEY_SETTING = 'vapid_public_key';
@@ -193,20 +193,24 @@ export function saveDevicePushToken(
   const token = rawToken.trim();
   const tokenHmac = blindIndex(`${platform}:${token}`);
   const now = new Date().toISOString();
-  const existing = db
-    .prepare('SELECT id FROM device_push_tokens WHERE profile_id = ? AND token_hmac = ?')
-    .get(profileId, tokenHmac) as { id: string } | undefined;
-  const id = existing?.id || `dpt_${Date.now()}_${tokenHmac.slice(0, 8)}`;
+  const newId = `dpt_${Date.now()}_${tokenHmac.slice(0, 8)}`;
   const enc = encryptSensitive(token) || '';
   const safeLabel = (deviceLabel || '').trim().slice(0, 80);
-  db.prepare(`
-    INSERT INTO device_push_tokens (id, profile_id, platform, token_enc, token_hmac, device_label, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      token_enc = excluded.token_enc,
-      device_label = excluded.device_label,
-      updated_at = excluded.updated_at
-  `).run(id, profileId, platform, enc, tokenHmac, safeLabel, now, now);
+  // Atomic upsert keyed on UNIQUE(profile_id, token_hmac) prevents concurrent duplicate-registration 500s
+  const id = runInSqliteTx(() => {
+    db.prepare(`
+      INSERT INTO device_push_tokens (id, profile_id, platform, token_enc, token_hmac, device_label, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(profile_id, token_hmac) DO UPDATE SET
+        token_enc = excluded.token_enc,
+        device_label = excluded.device_label,
+        updated_at = excluded.updated_at
+    `).run(newId, profileId, platform, enc, tokenHmac, safeLabel, now, now);
+    const row = db
+      .prepare('SELECT id FROM device_push_tokens WHERE profile_id = ? AND token_hmac = ?')
+      .get(profileId, tokenHmac) as { id: string };
+    return row.id;
+  });
   return { id, platform, maskedToken: maskDeviceToken(token) };
 }
 
@@ -236,15 +240,19 @@ export async function runReminderSchedulerTick(now = new Date()): Promise<void> 
   tickInFlight = true;
   try {
     const allSettings = listAllReminderSettings();
-    const todayStr = toIsoDay(now);
-    const isoWeekday = now.getDay() === 0 ? 7 : now.getDay();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
     const appUrl = getTelegramAppUrl();
 
     for (const cfg of allSettings) {
       if (!cfg.enabled) continue;
       if (!resolveConsentGranted(cfg.profileId, 'proactive_checkin')) continue;
       if (isNotificationsSuppressedForProfile(cfg.profileId)) continue;
+
+      const tz = (cfg as { timezone?: string | null }).timezone || null;
+      const localNow = resolveZonedDayAndMinutes(now, tz);
+      const todayStr = localNow.dayStr;
+      const isoWeekday = localNow.isoWeekday;
+      const nowMinutes = localNow.minutes;
+
       if (cfg.pausedUntil && todayStr <= cfg.pausedUntil) continue;
       if (!cfg.daysOfWeek.includes(isoWeekday)) continue;
       if (isWithinQuietHours(nowMinutes, cfg.quietHoursStart, cfg.quietHoursEnd)) continue;
@@ -252,9 +260,11 @@ export async function runReminderSchedulerTick(now = new Date()): Promise<void> 
       const [targetH, targetM] = cfg.timeOfDay.split(':').map(Number);
       if (Number.isNaN(targetH) || Number.isNaN(targetM)) continue;
       const targetMinutes = targetH * 60 + targetM;
-      if (Math.abs(nowMinutes - targetMinutes) > 1) continue;
+      const rawDiff = Math.abs(nowMinutes - targetMinutes);
+      if (Math.min(rawDiff, 1440 - rawDiff) > 1) continue;
 
-      const lastDate = cfg.lastNotifiedAt ? cfg.lastNotifiedAt.slice(0, 10) : null;
+      // Compare last notification date in the SAME timezone so DST & UTC midnight never double-fire
+      const lastDate = cfg.lastNotifiedAt ? resolveZonedDayAndMinutes(new Date(cfg.lastNotifiedAt), tz).dayStr : null;
       if (lastDate === todayStr) continue;
 
       if (cfg.cadence === 'every_two_days' && lastDate) {
