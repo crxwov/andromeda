@@ -217,6 +217,12 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_device_push_tokens_profile ON device_push_tokens(profile_id);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_device_push_tokens_hmac ON device_push_tokens(profile_id, token_hmac);
+  CREATE TABLE IF NOT EXISTS telegram_processed_updates (
+    update_id INTEGER PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('processing', 'done')),
+    processed_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_tg_processed_at ON telegram_processed_updates(processed_at);
 `);
 
 if (fs.existsSync(path.resolve(process.cwd(), '.env'))) {

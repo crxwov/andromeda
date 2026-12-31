@@ -446,7 +446,7 @@ test('Phase 10 server push/devices routes, consent gate, masking, APNs honesty, 
 
   // Telegram hardening invariants
   const tg = fs.readFileSync(path.join(ROOT, 'server/telegramBot.ts'), 'utf8');
-  assert.ok(tg.includes('rememberUpdateId'));
+  assert.ok(tg.includes('claimTelegramUpdate'));
   assert.ok(tg.includes('res.status === 429'));
   assert.ok(tg.includes('retry_after'));
   const idx = fs.readFileSync(path.join(ROOT, 'server/index.ts'), 'utf8');

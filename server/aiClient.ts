@@ -268,13 +268,19 @@ function stripJsonFences(raw: string): string {
 }
 
 const MAX_PROMPT_CHARS = 120_000;
+const MAX_SCHEMA_DEPTH = 12;
+const MAX_ARRAY_VALIDATE_ITEMS = 500;
 const TRANSIENT_HTTP_STATUS = new Set([429, 502, 503, 504]);
 
 export function validateJsonAgainstSchema(
   value: unknown,
   schema: Record<string, unknown>,
-  pathLabel = '$'
+  pathLabel = '$',
+  depth = 0
 ): string | null {
+  if (depth > MAX_SCHEMA_DEPTH) {
+    return `${pathLabel}: schema nesting depth exceeded`;
+  }
   if (!schema || typeof schema !== 'object') return null;
   const expectedType = schema.type;
   const allowedTypes = Array.isArray(expectedType)
@@ -301,28 +307,55 @@ export function validateJsonAgainstSchema(
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
     return `${pathLabel}: value not in enum`;
   }
+  if (typeof value === 'string') {
+    if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
+      return `${pathLabel}: string shorter than minLength ${schema.minLength}`;
+    }
+    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
+      return `${pathLabel}: string longer than maxLength ${schema.maxLength}`;
+    }
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return `${pathLabel}: non-finite number`;
+    if (typeof schema.minimum === 'number' && value < schema.minimum) {
+      return `${pathLabel}: number below minimum ${schema.minimum}`;
+    }
+    if (typeof schema.maximum === 'number' && value > schema.maximum) {
+      return `${pathLabel}: number above maximum ${schema.maximum}`;
+    }
+  }
   if (typeof value === 'object' && !Array.isArray(value)) {
     const obj = value as Record<string, unknown>;
     if (Array.isArray(schema.required)) {
       for (const reqKey of schema.required) {
-        if (typeof reqKey === 'string' && !(reqKey in obj)) {
+        if (typeof reqKey === 'string' && !Object.hasOwn(obj, reqKey)) {
           return `${pathLabel}.${reqKey}: required field missing`;
         }
       }
     }
     const props = schema.properties as Record<string, Record<string, unknown>> | undefined;
     if (props && typeof props === 'object') {
+      if (schema.additionalProperties === false) {
+        for (const k of Object.keys(obj)) {
+          if (!Object.hasOwn(props, k)) {
+            return `${pathLabel}.${k}: unexpected additional property`;
+          }
+        }
+      }
       for (const [k, propSchema] of Object.entries(props)) {
-        if (k in obj && propSchema) {
-          const err = validateJsonAgainstSchema(obj[k], propSchema, `${pathLabel}.${k}`);
+        if (Object.hasOwn(obj, k) && propSchema) {
+          const err = validateJsonAgainstSchema(obj[k], propSchema, `${pathLabel}.${k}`, depth + 1);
           if (err) return err;
         }
       }
     }
   } else if (Array.isArray(value) && schema.items && typeof schema.items === 'object') {
+    if (value.length > MAX_ARRAY_VALIDATE_ITEMS) {
+      return `${pathLabel}: array length exceeds validation cap ${MAX_ARRAY_VALIDATE_ITEMS}`;
+    }
     const itemSchema = schema.items as Record<string, unknown>;
-    for (let i = 0; i < Math.min(value.length, 50); i++) {
-      const err = validateJsonAgainstSchema(value[i], itemSchema, `${pathLabel}[${i}]`);
+    for (let i = 0; i < value.length; i++) {
+      const err = validateJsonAgainstSchema(value[i], itemSchema, `${pathLabel}[${i}]`, depth + 1);
       if (err) return err;
     }
   }
